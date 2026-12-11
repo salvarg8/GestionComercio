@@ -247,9 +247,37 @@ acceso si la hora no coincide). Para ver en el log los pedidos y respuestas
 
 ## Cobros con QR de Mercado Pago (en desarrollo)
 
-Por ahora está la base (COM46): la configuración, los cobros (tabla `cobros_qr`)
-y el cifrado del Access Token. El cliente de la API de Orders y la pantalla de
-cobro vienen en tareas siguientes. Requiere el módulo `COBRO_QR` de la licencia.
+Están la base (COM46: configuración, cobros en la tabla `cobros_qr` y cifrado
+del Access Token), el cliente de la API de Orders (COM47.1) y la pantalla de
+configuración (COM47.2: Configuración › Mercado Pago, con el permiso
+`MERCADO_PAGO_CONFIGURAR`). La pantalla de cobro viene en tareas siguientes.
+Requiere el módulo `COBRO_QR` de la licencia.
+
+La pantalla guía la configuración: clave del token en esta PC, ambiente
+(prueba o producción) y Access Token, sucursal y caja en Mercado Pago, caja
+de esta PC (su `external_id`, guardado en las preferencias de Windows como la
+impresora), prueba de conexión y habilitación. La prueba de conexión
+consulta `GET /users/me` (token válido y si la cuenta es de prueba) y
+`GET /v2/pos?external_id=` (que exista la caja), y ofrece abrir el QR de la
+caja para imprimirlo.
+
+Mercado Pago no permite crear sucursales ni cajas desde su sitio, sólo con la
+API: la pantalla las lista y las da de alta (COM47.3) con el Access Token
+guardado (`GET /users/{user_id}/stores/search`, `POST /users/{user_id}/stores`,
+`GET /v2/pos` y `POST /v2/pos`). Cada caja se crea con la clave de idempotencia
+`GC-CAJA-<external_id>` y una sucursal se busca por su `external_id` antes de
+crearla, así reintentar después de un corte no las duplica. Desde la lista se
+elige la caja de cada PC ("Usar en esta PC") y se abre su QR para imprimirlo.
+
+Se usa el QR **estático** de cada caja de Mercado Pago: el sistema crea una
+order (`POST /v1/orders`, `type: qr`) en la caja de la PC (`external_pos_id`)
+con el importe de la venta, y el cliente escanea el QR impreso de esa caja.
+La referencia propia del cobro va como `external_reference` y como
+`X-Idempotency-Key`, así reintentar la creación no duplica la order.
+
+El pago se confirma consultando la order cada pocos segundos
+(`GET /v1/orders/{id}`): la aplicación de escritorio no tiene una dirección
+pública para recibir webhooks.
 
 El Access Token de la cuenta del comercio se guarda en la base **cifrado**
 (AES-256-GCM) con una clave que no está en la base, igual que el certificado
@@ -261,6 +289,7 @@ que descartar el token y volver a cargarlo.
 | `MERCADOPAGO_CLAVE_TOKEN`       | (vacío)           | Clave con que se cifra el Access Token. Opcional: si no está, se carga desde la pantalla en cada PC. Si está, tiene prioridad |
 | `MERCADOPAGO_TIMEOUT`           | `15s`             | Espera máxima de cada llamada a Mercado Pago |
 | `MERCADOPAGO_VENCIMIENTO_COBRO` | `10m`             | Tiempo que tiene el cliente para pagar un cobro |
+| `MERCADOPAGO_INTERVALO_CONSULTA`| `3s`              | Cada cuánto se consulta si el cliente ya pagó (mínimo 1 s) |
 
 Para ver en el log los pedidos y respuestas (sin el Access Token):
 `logging.level.org.gestionComercio.mercadopago=DEBUG`.

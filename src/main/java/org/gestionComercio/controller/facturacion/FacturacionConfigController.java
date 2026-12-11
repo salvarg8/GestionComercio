@@ -3,7 +3,6 @@ package org.gestionComercio.controller.facturacion;
 import javafx.application.HostServices;
 import javafx.application.Platform;
 import javafx.fxml.FXML;
-import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
@@ -35,6 +34,7 @@ import org.gestionComercio.navigation.Navigator;
 import org.gestionComercio.service.ConfiguracionArcaService;
 import org.gestionComercio.service.EmpresaService;
 import org.gestionComercio.util.dialog.Dialogs;
+import org.gestionComercio.view.component.PasoGuia;
 import org.gestionComercio.view.component.TareaEnSegundoPlano;
 import org.kordamp.ikonli.fontawesome6.FontAwesomeSolid;
 import org.kordamp.ikonli.javafx.FontIcon;
@@ -65,7 +65,6 @@ public class FacturacionConfigController extends AbstractController {
 
     private static final DateTimeFormatter FORMATO_FECHA = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
-    private static final String HECHO = "paso-hecho";
 
     @FXML
     private Button btnActualizar;
@@ -94,16 +93,16 @@ public class FacturacionConfigController extends AbstractController {
     private final HostServices hostServices;
 
     // Pasos de la guía
-    private Paso pasoEmpresa;
-    private Paso pasoClave;
-    private Paso pasoAmbiente;
-    private Paso pasoPuntoVenta;
-    private Paso pasoPedido;
-    private Paso pasoObtener;
-    private Paso pasoImportar;
-    private Paso pasoAutorizar;
-    private Paso pasoProbar;
-    private Paso pasoHabilitar;
+    private PasoGuia pasoEmpresa;
+    private PasoGuia pasoClave;
+    private PasoGuia pasoAmbiente;
+    private PasoGuia pasoPuntoVenta;
+    private PasoGuia pasoPedido;
+    private PasoGuia pasoObtener;
+    private PasoGuia pasoImportar;
+    private PasoGuia pasoAutorizar;
+    private PasoGuia pasoProbar;
+    private PasoGuia pasoHabilitar;
 
     private final ComboBox<AmbienteArca> cmbAmbiente = new ComboBox<>();
     private final TextField txtPuntoVenta = new TextField();
@@ -172,7 +171,7 @@ public class FacturacionConfigController extends AbstractController {
         btnIrEmpresa.setOnAction(e -> navigator.navigate(AppView.EMPRESA_CONFIG));
         mostrar(btnIrEmpresa, navigator.puedeAcceder(AppView.EMPRESA_CONFIG));
 
-        pasoEmpresa = new Paso(1, "Datos de la empresa",
+        pasoEmpresa = new PasoGuia(1, "Datos de la empresa",
                 texto("Las facturas usan el CUIT, la razón social, la condición frente al IVA y la fecha de inicio "
                         + "de actividades de la empresa."),
                 lblEmpresa, acciones(btnIrEmpresa));
@@ -185,14 +184,14 @@ public class FacturacionConfigController extends AbstractController {
         txtClaveRepetida.setOnAction(e -> guardarClave());
         camposClave.getChildren().setAll(acciones(txtClave, txtClaveRepetida, btnGuardarClave));
 
-        pasoClave = new Paso(2, "Clave del certificado en esta PC",
+        pasoClave = new PasoGuia(2, "Clave del certificado en esta PC",
                 texto(GuiaArca.clave()),
                 lblClave, camposClave, acciones(btnCambiarClave));
 
         Button btnGuardarAmbiente = boton("Guardar ambiente", "btn-secondary");
         btnGuardarAmbiente.setOnAction(e -> guardar());
 
-        pasoAmbiente = new Paso(3, "Ambiente",
+        pasoAmbiente = new PasoGuia(3, "Ambiente",
                 texto(GuiaArca.ambiente()),
                 acciones(new Label("Ambiente:"), cmbAmbiente, btnGuardarAmbiente));
 
@@ -200,33 +199,33 @@ public class FacturacionConfigController extends AbstractController {
         Button btnGuardarPuntoVenta = boton("Guardar punto de venta", "btn-secondary");
         btnGuardarPuntoVenta.setOnAction(e -> guardar());
 
-        pasoPuntoVenta = new Paso(4, "Punto de venta para factura electrónica",
+        pasoPuntoVenta = new PasoGuia(4, "Punto de venta para factura electrónica",
                 lblInstruccionesPuntoVenta,
                 acciones(btnArcaPuntoVenta, new Label("Número de punto de venta:"), txtPuntoVenta,
                         btnGuardarPuntoVenta));
 
-        pasoPedido = new Paso(5, "Generar el pedido de certificado",
+        pasoPedido = new PasoGuia(5, "Generar el pedido de certificado",
                 texto(GuiaArca.generarPedido()),
                 acciones(btnGenerarPedido));
 
-        pasoObtener = new Paso(6, "Obtener el certificado en ARCA",
+        pasoObtener = new PasoGuia(6, "Obtener el certificado en ARCA",
                 lblInstruccionesObtener,
                 acciones(enlaceArca()));
 
-        pasoImportar = new Paso(7, "Importar el certificado",
+        pasoImportar = new PasoGuia(7, "Importar el certificado",
                 texto(GuiaArca.importarCertificado()),
                 acciones(btnImportarCertificado, btnImportarPkcs12));
 
-        pasoAutorizar = new Paso(8, "Autorizar el certificado para facturar",
+        pasoAutorizar = new PasoGuia(8, "Autorizar el certificado para facturar",
                 lblInstruccionesAutorizar,
                 acciones(enlaceArca()));
 
-        pasoProbar = new Paso(9, "Probar la conexión",
+        pasoProbar = new PasoGuia(9, "Probar la conexión",
                 texto(GuiaArca.probarConexion()),
                 acciones(btnProbar),
                 resultadoPrueba);
 
-        pasoHabilitar = new Paso(10, "Habilitar la facturación electrónica",
+        pasoHabilitar = new PasoGuia(10, "Habilitar la facturación electrónica",
                 texto(GuiaArca.habilitar()),
                 acciones(btnHabilitar));
 
@@ -234,9 +233,9 @@ public class FacturacionConfigController extends AbstractController {
         pasoObtener.estado("Se hace en el sitio de ARCA", false);
         pasoAutorizar.estado("Se hace en el sitio de ARCA (se verifica al probar la conexión)", false);
 
-        contenedorPasos.getChildren().setAll(Arrays.stream(new Paso[]{pasoEmpresa, pasoClave, pasoAmbiente, pasoPuntoVenta,
+        contenedorPasos.getChildren().setAll(Arrays.stream(new PasoGuia[]{pasoEmpresa, pasoClave, pasoAmbiente, pasoPuntoVenta,
                 pasoPedido, pasoObtener, pasoImportar, pasoAutorizar, pasoProbar, pasoHabilitar})
-                .map(Paso::caja)
+                .map(PasoGuia::caja)
                 .toList());
     }
 
@@ -898,61 +897,6 @@ public class FacturacionConfigController extends AbstractController {
     private static void mostrar(Node nodo, boolean visible) {
         nodo.setVisible(visible);
         nodo.setManaged(visible);
-    }
-
-    /** Un paso de la guía: número, título, estado (hecho o no) y su contenido. */
-    private static final class Paso {
-
-        private final VBox caja;
-        private final Label lblEstado = new Label();
-        private final Label lblMotivo = new Label();
-
-        Paso(int numero, String titulo, Node... contenido) {
-
-            Label lblNumero = new Label(String.valueOf(numero));
-            lblNumero.getStyleClass().add("paso-numero");
-
-            Label lblTitulo = new Label(titulo);
-            lblTitulo.getStyleClass().add("paso-titulo");
-
-            lblEstado.getStyleClass().add("paso-estado");
-
-            Region espacio = new Region();
-            HBox.setHgrow(espacio, Priority.ALWAYS);
-
-            HBox encabezado = new HBox(10, lblNumero, lblTitulo, espacio, lblEstado);
-            encabezado.setAlignment(Pos.CENTER_LEFT);
-
-            VBox cuerpo = new VBox(8, contenido);
-            lblMotivo.getStyleClass().add("form-hint");
-            lblMotivo.setWrapText(true);
-            mostrar(lblMotivo, false);
-            cuerpo.getChildren().add(lblMotivo);
-            cuerpo.setPadding(new Insets(0, 0, 0, 38));
-
-            caja = new VBox(8, encabezado, cuerpo);
-            caja.getStyleClass().add("paso-guia");
-        }
-
-        VBox caja() {
-            return caja;
-        }
-
-        /** Por qué las acciones del paso están deshabilitadas; null si no lo están. */
-        void motivo(String texto) {
-            lblMotivo.setText(texto == null ? "" : texto);
-            mostrar(lblMotivo, texto != null);
-        }
-
-        void estado(String texto, boolean hecho) {
-
-            lblEstado.setText(hecho ? "✓ " + texto : texto);
-            caja.getStyleClass().remove(HECHO);
-
-            if (hecho) {
-                caja.getStyleClass().add(HECHO);
-            }
-        }
     }
 
 }

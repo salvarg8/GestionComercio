@@ -294,6 +294,31 @@ class MigracionesIntegrationTest {
         }
     }
 
+    @Test
+    void ambienteMercadoPagoSobreBaseExistente() {
+        // Una configuración de Mercado Pago guardada antes de V12 queda en el ambiente de prueba.
+        String esquema = "prueba_v12";
+
+        try {
+            flyway(esquema).target("11").load().migrate();
+
+            jdbc.update("insert into " + esquema + ".configuracion_mercado_pago (estado_registro, fecha_creacion, "
+                    + "fecha_modificacion, access_token, habilitada) values ('ACTIVO', now(), now(), ?, true)",
+                    (Object) new byte[]{1});
+
+            flyway(esquema).load().migrate();
+
+            assertEquals("PRUEBA", jdbc.queryForObject("select ambiente from " + esquema
+                    + ".configuracion_mercado_pago", String.class));
+            assertEquals(1, jdbc.update("update " + esquema + ".configuracion_mercado_pago set ambiente = "
+                    + "'PRODUCCION'"));
+            assertThrows(DataIntegrityViolationException.class, () -> jdbc.update("update " + esquema
+                    + ".configuracion_mercado_pago set ambiente = 'OTRO'"));
+        } finally {
+            jdbc.execute("drop schema if exists " + esquema + " cascade");
+        }
+    }
+
     private FluentConfiguration flyway(String esquema) {
         return Flyway.configure()
                 .dataSource(dataSource)

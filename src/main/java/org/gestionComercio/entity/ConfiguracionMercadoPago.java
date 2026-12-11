@@ -3,6 +3,8 @@ package org.gestionComercio.entity;
 import jakarta.persistence.Basic;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
@@ -12,6 +14,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.ToString;
 import lombok.experimental.SuperBuilder;
+import org.gestionComercio.enums.AmbienteMercadoPago;
 
 /**
  * Configuración de los cobros con QR de Mercado Pago (un único registro).
@@ -41,5 +44,12 @@ public class ConfiguracionMercadoPago extends BaseEntity {
     @Builder.Default
     @ToString.Include
     private Boolean habilitada = false;
+
+    /** Si el Access Token es de prueba o de producción. */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    @Builder.Default
+    @ToString.Include
+    private AmbienteMercadoPago ambiente = AmbienteMercadoPago.PRUEBA;
 
 }
