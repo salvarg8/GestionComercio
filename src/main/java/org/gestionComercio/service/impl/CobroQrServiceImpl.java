@@ -49,6 +49,7 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -69,6 +70,8 @@ public class CobroQrServiceImpl implements CobroQrService {
 
     static final int MENSAJE_MAX = 500;
     static final int ESTADO_MERCADO_PAGO_MAX = 100;
+    /** Un QR más largo no se guarda (recortarlo lo dejaría inválido): queda el impreso de la caja. */
+    static final int QR_DATA_MAX = 1000;
 
     private final CobroQrRepository cobroRepository;
     private final ProductoRepository productoRepository;
@@ -107,6 +110,14 @@ public class CobroQrServiceImpl implements CobroQrService {
         this.properties = properties;
         this.sesionUsuario = sesionUsuario;
         this.transaccion = new TransactionTemplate(transactionManager);
+    }
+
+    @Override
+    public boolean disponible() {
+
+        sesionUsuario.requerirPermiso(PermisoCodigo.VENTA_CREAR);
+
+        return mercadoPago.habilitada();
     }
 
     @Override
@@ -233,6 +244,13 @@ public class CobroQrServiceImpl implements CobroQrService {
 
         if (result.hasErrors()) {
             throw new ValidationException(result);
+        }
+
+        // Antes de pedir el pago: si falta stock, la venta del cobro no se podría registrar.
+        List<String> faltantes = StockDisponible.faltantes(productoRepository, dto.getDetalles());
+
+        if (!faltantes.isEmpty()) {
+            throw new BusinessException("No se puede cobrar la venta. " + String.join(" ", faltantes));
         }
 
         CobroQr cobro = armarCobro(dto, usuario, caja, externalPosId, configuracion.getRedondeo());
@@ -403,6 +421,11 @@ public class CobroQrServiceImpl implements CobroQrService {
                     + " para el cobro " + cobro.getReferencia() + ", que tiene la order " + cobro.getOrderId() + ".");
         }
 
+        // Mercado Pago informa el QR del cobro sólo al crear la order: se conserva el primero.
+        if (cobro.getQrData() == null && order.qrData() != null && order.qrData().length() <= QR_DATA_MAX) {
+            cobro.setQrData(order.qrData());
+        }
+
         cobro.setEstadoMercadoPago(recortar(order.estadoMercadoPago(), ESTADO_MERCADO_PAGO_MAX));
         cobro.setMensaje(null);
 
@@ -476,6 +499,7 @@ public class CobroQrServiceImpl implements CobroQrService {
                 .referencia(cobro.getReferencia())
                 .orderId(cobro.getOrderId())
                 .externalPosId(cobro.getExternalPosId())
+                .qrData(cobro.getQrData())
                 .estado(cobro.getEstado())
                 .estadoMercadoPago(cobro.getEstadoMercadoPago())
                 .mensaje(cobro.getMensaje())

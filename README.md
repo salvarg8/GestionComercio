@@ -250,8 +250,21 @@ acceso si la hora no coincide). Para ver en el log los pedidos y respuestas
 Están la base (COM46: configuración, cobros en la tabla `cobros_qr` y cifrado
 del Access Token), el cliente de la API de Orders (COM47.1) y la pantalla de
 configuración (COM47.2: Configuración › Mercado Pago, con el permiso
-`MERCADO_PAGO_CONFIGURAR`). La pantalla de cobro viene en tareas siguientes.
-Requiere el módulo `COBRO_QR` de la licencia.
+`MERCADO_PAGO_CONFIGURAR`) y el cobro desde el punto de venta (COM49).
+Faltan la recuperación de cobros pendientes (COM50) y el reembolso al anular
+(COM51). Requiere el módulo `COBRO_QR` de la licencia.
+
+En el punto de venta, si esta PC puede cobrar con QR, Mercado Pago se ofrece
+como "Mercado Pago QR (verificación automática)" y como "Mercado Pago
+(manual, sin verificación)"; la manual se registra como siempre. Con QR, al
+confirmar (F12) se controlan la venta, el stock y la caja, se crea el cobro
+con los precios del momento y se abre la ventana "Esperando pago" (importe,
+QR del cobro para escanear desde la pantalla, estado, tiempo restante; Esc
+cancela). La venta se registra recién cuando
+Mercado Pago acredita el pago, con lo cobrado aunque los precios hayan
+cambiado, y sin movimiento de efectivo en la caja. Al cancelar se vuelve a
+consultar el cobro: si no se puede confirmar la cancelación queda pendiente,
+y antes de volver a cobrar se ofrece retomarlo.
 
 La pantalla guía la configuración: clave del token en esta PC, ambiente
 (prueba o producción) y Access Token, sucursal y caja en Mercado Pago, caja
@@ -269,9 +282,12 @@ guardado (`GET /users/{user_id}/stores/search`, `POST /users/{user_id}/stores`,
 crearla, así reintentar después de un corte no las duplica. Desde la lista se
 elige la caja de cada PC ("Usar en esta PC") y se abre su QR para imprimirlo.
 
-Se usa el QR **estático** de cada caja de Mercado Pago: el sistema crea una
-order (`POST /v1/orders`, `type: qr`) en la caja de la PC (`external_pos_id`)
-con el importe de la venta, y el cliente escanea el QR impreso de esa caja.
+Las orders se crean en modo **híbrido**: el sistema crea una order
+(`POST /v1/orders`, `type: qr`, `mode: hybrid`) en la caja de la PC
+(`external_pos_id`) con el importe de la venta, y el cliente puede escanear
+el QR impreso de esa caja o el QR propio del cobro, que el punto de venta
+dibuja en pantalla. Mercado Pago devuelve ese QR (`type_response.qr_data`)
+sólo al crear la order, así que se guarda en el cobro (`cobros_qr.qr_data`).
 La referencia propia del cobro va como `external_reference` y como
 `X-Idempotency-Key`, así reintentar la creación no duplica la order.
 

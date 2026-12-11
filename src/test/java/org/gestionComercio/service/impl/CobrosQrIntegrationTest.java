@@ -719,6 +719,53 @@ class CobrosQrIntegrationTest {
     }
 
     @Test
+    @DisplayName("el QR del cobro se guarda al crear la order y se conserva al consultarla")
+    void qrDelCobro() {
+        CobroQrDto cobro = cobroEsperandoPago();
+
+        assertThat(cobro.getQrData()).isEqualTo(ClienteMercadoPagoSimulado.qrData(cobro.getOrderId()));
+
+        // La consulta no trae el QR: el guardado no se pierde.
+        CobroQrDto consultado = cobros.actualizar(cobro.getId());
+        assertThat(consultado.getQrData()).isEqualTo(cobro.getQrData());
+        assertThat(cobros.obtener(cobro.getId()).getQrData()).isEqualTo(cobro.getQrData());
+    }
+
+    @Test
+    @DisplayName("sin stock suficiente no se inicia el cobro ni se llama a Mercado Pago")
+    void sinStock() {
+        int antes = cantidadDeCobros();
+        Long sinStock = transaccion.execute(status -> {
+            Producto producto = Producto.builder()
+                    .codigo("S" + sufijo + SECUENCIA.incrementAndGet()).nombre("Sin stock " + sufijo)
+                    .unidadMedida(UnidadMedida.UNIDAD)
+                    .precioVenta(new BigDecimal("100"))
+                    .manejaStock(true)
+                    .categoria(entityManager.merge(categoria))
+                    .marca(entityManager.merge(marca))
+                    .proveedor(entityManager.merge(proveedor))
+                    .build();
+            entityManager.persist(producto);
+            return producto.getId();
+        });
+
+        assertThatThrownBy(() -> cobros.iniciar(venta(sinStock, "1", null)))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("Stock insuficiente");
+        assertThat(cantidadDeCobros()).isEqualTo(antes);
+        assertThat(mercadoPago.pedidos()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("disponible() indica si esta PC puede cobrar con QR")
+    void disponible() {
+        assertThat(cobros.disponible()).isTrue();
+
+        cajaEstaPc.guardar(null);
+        assertThat(cobros.disponible()).isFalse();
+    }
+
+    @Test
     @DisplayName("sin caja abierta no se cobra si la configuración exige caja")
     void sinCaja() {
         Usuario sinCaja = transaccion.execute(status -> {

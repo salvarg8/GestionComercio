@@ -33,6 +33,9 @@ public class CobroQrDto {
     /** Caja de Mercado Pago donde se creó la order. */
     private String externalPosId;
 
+    /** Contenido del QR de este cobro, para mostrarlo; null si Mercado Pago no lo informó. */
+    private String qrData;
+
     private EstadoCobroQr estado;
 
     private String estadoMercadoPago;

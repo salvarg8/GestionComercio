@@ -107,7 +107,7 @@ public class ClienteMercadoPagoSimulado implements ClienteMercadoPago {
         String id = idPorReferencia.computeIfAbsent(pedido.referencia(), referencia -> {
             String nuevo = "ORD" + secuencia.incrementAndGet();
             porId.put(nuevo, new OrderMercadoPago(nuevo, referencia, EstadoCobroQr.ESPERANDO_PAGO,
-                    "created/waiting_payment", pedido.importe()));
+                    "created/waiting_payment", pedido.importe(), qrData(nuevo)));
             return nuevo;
         });
 
@@ -121,7 +121,10 @@ public class ClienteMercadoPagoSimulado implements ClienteMercadoPago {
     @Override
     public OrderMercadoPago consultar(CredencialMercadoPago credencial, String orderId) {
         fallaDeComunicacion();
-        return order(orderId);
+        OrderMercadoPago order = order(orderId);
+        // Como en Mercado Pago, la consulta no devuelve el QR del cobro.
+        return new OrderMercadoPago(order.id(), order.referencia(), order.estado(), order.estadoMercadoPago(),
+                order.importe());
     }
 
     @Override
@@ -180,6 +183,12 @@ public class ClienteMercadoPagoSimulado implements ClienteMercadoPago {
         return order;
     }
 
+    /** Contenido del QR que devuelve la creación de la order (modo híbrido). */
+    public static String qrData(String orderId) {
+        return "00020101021226QRSIMULADO" + orderId + "6304ABCD";
+    }
+
+    /** Como en Mercado Pago, sólo la creación devuelve el QR del cobro. */
     private static OrderMercadoPago conEstado(OrderMercadoPago order, EstadoCobroQr estado, String estadoMp,
                                               BigDecimal importe) {
         return new OrderMercadoPago(order.id(), order.referencia(), estado, estadoMp, importe);
