@@ -63,6 +63,12 @@ public class CobroQrDto {
 
     private Long ventaId;
 
+    /**
+     * Si la venta del cobro se anuló: el dinero se devuelve con el reembolso
+     * del cobro. False si no tiene venta.
+     */
+    private boolean ventaAnulada;
+
     private TipoComprobante tipoComprobante;
 
     private Long clienteId;

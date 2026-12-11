@@ -211,14 +211,31 @@ public class CobrosQrController extends AbstractController {
                 .filter(c -> CobroQrFormato.situacion(c, ahora) == Situacion.PAGADO_SIN_VENTA)
                 .toList();
 
+        List<CobroQrDto> sinReembolsar = lista.stream()
+                .filter(c -> CobroQrFormato.situacion(c, ahora) == Situacion.REEMBOLSO_PENDIENTE)
+                .toList();
+
         lblCantidad.setText(lista.size() + (lista.size() == 1 ? " cobro sin resolver" : " cobros sin resolver")
                 + (pagados.isEmpty() ? "" : " (" + pagados.size() + " pagados sin venta)"));
 
-        boolean hayPagados = !pagados.isEmpty();
-        lblAviso.setText(hayPagados ? avisoPagados(pagados) : "");
+        String aviso = (pagados.isEmpty() ? "" : avisoPagados(pagados))
+                + (pagados.isEmpty() || sinReembolsar.isEmpty() ? "" : "\n")
+                + (sinReembolsar.isEmpty() ? "" : avisoSinReembolsar(sinReembolsar));
+
+        boolean hayAviso = !aviso.isEmpty();
+        lblAviso.setText(aviso);
         lblAviso.getStyleClass().setAll("label", "form-error");
-        lblAviso.setVisible(hayPagados);
-        lblAviso.setManaged(hayPagados);
+        lblAviso.setVisible(hayAviso);
+        lblAviso.setManaged(hayAviso);
+    }
+
+    private static String avisoSinReembolsar(List<CobroQrDto> cobros) {
+
+        BigDecimal total = cobros.stream().map(CobroQrDto::getImporte).reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        return (cobros.size() == 1 ? "Hay 1 venta anulada cobrada" : "Hay " + cobros.size()
+                + " ventas anuladas cobradas") + " con QR sin reembolsar, por " + CurrencyUtils.format(total)
+                + ". Mercado Pago no hizo el reembolso: vuelva a pedirlo.";
     }
 
     private static String avisoPagados(List<CobroQrDto> pagados) {
@@ -324,6 +341,9 @@ public class CobrosQrController extends AbstractController {
             case PAGADO_SIN_VENTA -> Dialogs.advertencia("Cobro pagado",
                     "Mercado Pago acreditó el pago de " + CurrencyUtils.format(cobro.getImporte())
                             + ". Registre la venta o reembolse el cobro." + detalle);
+            case REEMBOLSO_PENDIENTE -> Dialogs.advertencia("Venta anulada sin reembolsar",
+                    "La venta de este cobro está anulada y el dinero (" + CurrencyUtils.format(cobro.getImporte())
+                            + ") sigue sin devolver. Pida el reembolso." + detalle);
             case RESUELTO -> Dialogs.informacion("Cobro resuelto", "El cobro quedó "
                     + cobro.getEstado().getDescripcion().toLowerCase() + "." + detalle);
             default -> Dialogs.informacion("Cobro sin resolver", "Estado: " + situacion.texto() + "." + detalle);
@@ -420,11 +440,19 @@ public class CobrosQrController extends AbstractController {
 
         boolean reintento = cobro.getEstado() == EstadoCobroQr.REEMBOLSO_EN_PROCESO;
 
-        String pregunta = reintento
-                ? "Se vuelve a pedir a Mercado Pago el reembolso del cobro de " + CurrencyUtils.format(cobro.getImporte())
-                + ". Es el mismo pedido: si Mercado Pago ya lo recibió, no se reembolsa dos veces."
-                : "Se devuelven " + CurrencyUtils.format(cobro.getImporte()) + " al cliente desde la cuenta de "
-                + "Mercado Pago y la venta no se registra.\n\nHágalo sólo si el cliente no se llevó los productos.";
+        String pregunta;
+
+        if (reintento) {
+            pregunta = "Se vuelve a pedir a Mercado Pago el reembolso del cobro de "
+                    + CurrencyUtils.format(cobro.getImporte())
+                    + ". Es el mismo pedido: si Mercado Pago ya lo recibió, no se reembolsa dos veces.";
+        } else if (cobro.isVentaAnulada()) {
+            pregunta = "La venta de este cobro está anulada. Se devuelven " + CurrencyUtils.format(cobro.getImporte())
+                    + " al cliente desde la cuenta de Mercado Pago.";
+        } else {
+            pregunta = "Se devuelven " + CurrencyUtils.format(cobro.getImporte()) + " al cliente desde la cuenta de "
+                    + "Mercado Pago y la venta no se registra.\n\nHágalo sólo si el cliente no se llevó los productos.";
+        }
 
         if (!Dialogs.confirmar(reintento ? "Reintentar el reembolso" : "Reembolsar el cobro", pregunta,
                 "Reembolsar", true)) {

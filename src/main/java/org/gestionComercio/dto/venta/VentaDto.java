@@ -8,6 +8,7 @@ import lombok.Setter;
 import lombok.experimental.SuperBuilder;
 import org.gestionComercio.dto.BaseDto;
 import org.gestionComercio.dto.arca.ComprobanteArcaDto;
+import org.gestionComercio.dto.mercadopago.CobroQrDto;
 import org.gestionComercio.enums.EstadoVenta;
 import org.gestionComercio.enums.FormaPago;
 import org.gestionComercio.enums.TipoComprobante;
@@ -91,6 +92,13 @@ public class VentaDto extends BaseDto {
 
     /** Nota de crédito electrónica (sólo en facturas anuladas después de autorizadas). */
     private ComprobanteArcaDto notaCredito;
+
+    /**
+     * Cobro con QR de Mercado Pago con que se pagó la venta (sin renglones):
+     * en una venta anulada, muestra cómo va su reembolso. Null si no se cobró
+     * con QR y en los listados.
+     */
+    private CobroQrDto cobroQr;
 
     /**
      * "Ticket N° 00000012", "Factura B N° 0003-00000123" o "Factura B

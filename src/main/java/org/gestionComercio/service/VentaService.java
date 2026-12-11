@@ -84,15 +84,24 @@ public interface VentaService {
      * registra egreso (su efectivo no entró a ninguna). La venta queda ANULADA con la
      * fecha, el usuario y el motivo, y sigue apareciendo en el listado.
      *
+     * <p>Si se cobró con QR, como último paso deja pedido el reembolso total del
+     * cobro (reembolso en proceso, con su clave de idempotencia), sin llamar a
+     * Mercado Pago: si algo de la anulación falla (por ejemplo, la factura se
+     * envió a ARCA y no se sabe si se autorizó), no se pide nada. El pedido se
+     * envía después con {@link CobroQrService#reembolsar}; mientras tanto, y si
+     * Mercado Pago lo rechaza, el cobro sigue sin resolver. Las ventas cobradas
+     * con Mercado Pago sin verificar (manual) se anulan sin reembolso: el dinero
+     * se devuelve por fuera del sistema.
+     *
      * @param motivo obligatorio, hasta 255 caracteres
-     * @return la venta anulada, con sus renglones
+     * @return la venta anulada, con sus renglones y, si se cobró con QR, su cobro
      * @throws org.gestionComercio.exception.BusinessException si falta el motivo,
      *         la venta ya está anulada, o es en efectivo y no hay caja abierta donde
      *         registrar el egreso o el efectivo de esa caja no alcanza
      */
     VentaDto anular(Long ventaId, String motivo);
 
-    /** Una venta con sus renglones. Requiere VENTA_VER. */
+    /** Una venta con sus renglones y, si se cobró con QR, su cobro (con el estado del reembolso). Requiere VENTA_VER. */
     VentaDto obtener(Long id);
 
     /**

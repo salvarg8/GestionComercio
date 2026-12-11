@@ -2,6 +2,7 @@ package org.gestionComercio.repository;
 
 import org.gestionComercio.entity.CobroQr;
 import org.gestionComercio.enums.EstadoCobroQr;
+import org.gestionComercio.enums.EstadoVenta;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -22,6 +23,10 @@ public interface CobroQrRepository extends JpaRepository<CobroQr, Long> {
 
     Optional<CobroQr> findByReferencia(String referencia);
 
+    /** El cobro con QR con que se pagó la venta, si lo hay. */
+    @EntityGraph(attributePaths = {"usuario", "caja", "venta"})
+    Optional<CobroQr> findByVentaId(Long ventaId);
+
     /**
      * Asigna la venta a un cobro acreditado que todavía no tiene venta. Si dos
      * transacciones lo intentan a la vez, la segunda espera a la primera y no
@@ -37,26 +42,35 @@ public interface CobroQrRepository extends JpaRepository<CobroQr, Long> {
 
     /**
      * Cobros sin resolver, del más antiguo al más reciente: los que hay que
-     * seguir consultando (pendientes) y los acreditados que todavía no tienen venta.
+     * seguir consultando (pendientes) y los acreditados cuyo dinero no está
+     * resuelto: sin venta, o con la venta anulada y sin reembolsar.
      */
-    @Query("select c from CobroQr c join fetch c.usuario left join fetch c.caja "
-            + "where c.estado in :pendientes or (c.estado = :acreditado and c.venta is null) "
+    @Query("select c from CobroQr c join fetch c.usuario left join fetch c.caja left join fetch c.venta v "
+            + "where c.estado in :pendientes "
+            + "or (c.estado = :acreditado and (v is null or v.estadoVenta = :anulada)) "
             + "order by c.fechaCreacion, c.id")
     List<CobroQr> findSinResolver(@Param("pendientes") Collection<EstadoCobroQr> pendientes,
-                                  @Param("acreditado") EstadoCobroQr acreditado);
+                                  @Param("acreditado") EstadoCobroQr acreditado,
+                                  @Param("anulada") EstadoVenta anulada);
 
     /**
-     * Marca como reembolso en proceso un cobro acreditado sin venta, con la
-     * clave de idempotencia y la fecha del pedido. Si a la vez se registra su
-     * venta (o se pide otro reembolso), sólo una de las dos operaciones lo cambia.
+     * Marca como reembolso en proceso un cobro acreditado sin venta o con la
+     * venta anulada, con la clave de idempotencia y la fecha del pedido. Si a
+     * la vez se registra su venta (o se pide otro reembolso), sólo una de las
+     * operaciones lo cambia.
      *
-     * @return 1 si se marcó; 0 si el cobro ya tiene venta o no está acreditado
+     * <p>Dentro de la transacción que anula la venta, ve la venta ya anulada:
+     * el cambio de la venta se envía a la base antes de esta consulta.
+     *
+     * @return 1 si se marcó; 0 si el cobro tiene una venta vigente o no está acreditado
      */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(value = "update cobros_qr set estado = 'REEMBOLSO_EN_PROCESO', clave_reembolso = :clave, "
             + "fecha_pedido_reembolso = :fecha, mensaje = null, version = version + 1, "
             + "fecha_modificacion = now() "
-            + "where id = :cobroId and venta_id is null and estado = 'ACREDITADO'", nativeQuery = true)
+            + "where id = :cobroId and estado = 'ACREDITADO' and (venta_id is null or exists ("
+            + "select 1 from ventas v where v.id = cobros_qr.venta_id and v.estado_venta = 'ANULADA'))",
+            nativeQuery = true)
     int marcarReembolsoEnProceso(@Param("cobroId") Long cobroId, @Param("clave") String clave,
                                  @Param("fecha") LocalDateTime fecha);
 

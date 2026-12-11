@@ -43,6 +43,38 @@ class CobroQrFormatoTest {
     }
 
     @Test
+    @DisplayName("con la venta anulada y el pago sin devolver, se reembolsa pero no se registra otra venta")
+    void ventaAnuladaSinReembolsar() {
+        CobroQrDto cobro = cobro(EstadoCobroQr.ACREDITADO, 10L, AHORA.minusMinutes(5));
+        cobro.setVentaAnulada(true);
+
+        assertThat(CobroQrFormato.situacion(cobro, AHORA)).isEqualTo(Situacion.REEMBOLSO_PENDIENTE);
+        assertThat(CobroQrFormato.puedeReembolsar(cobro)).isTrue();
+        assertThat(CobroQrFormato.puedeRegistrarVenta(cobro)).isFalse();
+        assertThat(CobroQrFormato.reembolso(cobro)).contains("Sin devolver");
+    }
+
+    @Test
+    @DisplayName("el reembolso de una venta anulada sólo figura como hecho cuando Mercado Pago lo confirma")
+    void reembolsoDeVentaAnulada() {
+        CobroQrDto enProceso = cobro(EstadoCobroQr.REEMBOLSO_EN_PROCESO, 10L, AHORA.minusMinutes(5));
+        enProceso.setVentaAnulada(true);
+        CobroQrDto hecho = cobro(EstadoCobroQr.REEMBOLSADO, 10L, AHORA.minusMinutes(5));
+        hecho.setVentaAnulada(true);
+
+        assertThat(CobroQrFormato.situacion(enProceso, AHORA)).isEqualTo(Situacion.REEMBOLSO_EN_PROCESO);
+        assertThat(CobroQrFormato.puedeReembolsar(enProceso)).isTrue();
+        assertThat(CobroQrFormato.reembolso(enProceso)).contains("todavía no confirmó");
+
+        assertThat(CobroQrFormato.situacion(hecho, AHORA)).isEqualTo(Situacion.RESUELTO);
+        assertThat(CobroQrFormato.puedeReembolsar(hecho)).isFalse();
+        assertThat(CobroQrFormato.reembolso(hecho)).contains("confirmó la devolución");
+
+        // Sin anular, no hay reembolso que mostrar.
+        assertThat(CobroQrFormato.reembolso(cobro(EstadoCobroQr.ACREDITADO, 10L, AHORA))).isNull();
+    }
+
+    @Test
     @DisplayName("esperando el pago se consulta o se cancela; pasado el vencimiento y el margen, está vencido sin confirmar")
     void esperandoPago() {
         CobroQrDto enPlazo = cobro(EstadoCobroQr.ESPERANDO_PAGO, null, AHORA.plusMinutes(3));

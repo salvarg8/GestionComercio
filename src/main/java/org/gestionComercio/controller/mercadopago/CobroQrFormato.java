@@ -16,6 +16,8 @@ public final class CobroQrFormato {
     public enum Situacion {
 
         PAGADO_SIN_VENTA("Pagado sin venta", "sin-stock"),
+        /** La venta se anuló y el dinero todavía no se devolvió (el reembolso falló o no se pidió). */
+        REEMBOLSO_PENDIENTE("Venta anulada sin reembolso", "sin-stock"),
         ESPERANDO_PAGO("Esperando pago", "factura-pendiente"),
         VENCIDO_SIN_CONFIRMAR("Vencido sin confirmar", "stock-bajo"),
         CREACION_SIN_CONFIRMAR("Sin confirmar si se creó", "stock-bajo"),
@@ -52,7 +54,10 @@ public final class CobroQrFormato {
         }
 
         if (estado == EstadoCobroQr.ACREDITADO) {
-            return cobro.getVentaId() == null ? Situacion.PAGADO_SIN_VENTA : Situacion.RESUELTO;
+            if (cobro.getVentaId() == null) {
+                return Situacion.PAGADO_SIN_VENTA;
+            }
+            return cobro.isVentaAnulada() ? Situacion.REEMBOLSO_PENDIENTE : Situacion.RESUELTO;
         }
 
         if (estado == EstadoCobroQr.REEMBOLSO_EN_PROCESO) {
@@ -89,9 +94,13 @@ public final class CobroQrFormato {
         return cobro.getEstado() == EstadoCobroQr.ACREDITADO && cobro.getVentaId() == null;
     }
 
-    /** Pedir el reembolso, o repetir el pedido si quedó en proceso. */
+    /**
+     * Pedir el reembolso, o repetir el pedido si quedó en proceso: de un cobro
+     * sin venta o con la venta anulada.
+     */
     public static boolean puedeReembolsar(CobroQrDto cobro) {
-        return cobro.getVentaId() == null && (cobro.getEstado() == EstadoCobroQr.ACREDITADO
+        return (cobro.getVentaId() == null || cobro.isVentaAnulada())
+                && (cobro.getEstado() == EstadoCobroQr.ACREDITADO
                 || cobro.getEstado() == EstadoCobroQr.REEMBOLSO_EN_PROCESO);
     }
 
@@ -107,6 +116,26 @@ public final class CobroQrFormato {
             return "Sin caja";
         }
         return cobro.getCajaAbierta() ? "Abierta" : "Cerrada";
+    }
+
+    /**
+     * Cómo va la devolución del dinero de una venta anulada cobrada con QR,
+     * para el detalle de la venta; null si no corresponde (la venta no está
+     * anulada o no tiene cobro).
+     */
+    public static String reembolso(CobroQrDto cobro) {
+
+        if (cobro == null || !cobro.isVentaAnulada() || cobro.getEstado() == null) {
+            return null;
+        }
+
+        return switch (cobro.getEstado()) {
+            case REEMBOLSADO -> "Mercado Pago confirmó la devolución al cliente.";
+            case REEMBOLSO_EN_PROCESO -> "Pedido a Mercado Pago; todavía no confirmó la devolución. "
+                    + "Se sigue consultando.";
+            case ACREDITADO -> "Sin devolver: Mercado Pago no hizo el reembolso. Vuelva a pedirlo.";
+            default -> cobro.getEstado().getDescripcion();
+        };
     }
 
 }

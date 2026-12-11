@@ -22,6 +22,7 @@ import org.gestionComercio.dto.arca.ComprobanteArcaDto;
 import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.enums.EstadoVenta;
 import org.gestionComercio.enums.PermisoCodigo;
+import org.gestionComercio.exception.BusinessException;
 import org.gestionComercio.navigation.AppView;
 import org.gestionComercio.navigation.Navigator;
 import org.gestionComercio.security.SesionUsuario;
@@ -29,8 +30,10 @@ import org.gestionComercio.service.CobroQrService;
 import org.gestionComercio.service.FacturacionElectronicaService;
 import org.gestionComercio.service.VentaService;
 import org.gestionComercio.util.DateUtils;
+import org.gestionComercio.util.dialog.Dialogs;
 import org.gestionComercio.view.component.ComboBoxBusqueda;
 import org.gestionComercio.view.component.SelectorFecha;
+import org.gestionComercio.view.component.TareaEnSegundoPlano;
 import org.gestionComercio.view.component.table.RowActionsTableCell;
 import org.gestionComercio.view.component.table.RowActionsTableCell.Accion;
 import org.kordamp.ikonli.fontawesome6.FontAwesomeSolid;
@@ -272,8 +275,14 @@ public class VentaListController extends AbstractController {
         });
     }
 
+    /** Quien puede anular puede reintentar el reembolso de una venta anulada cobrada con QR. */
     private void verDetalle(VentaDto venta) {
-        execute(() -> new VentaDetalleDialog(ventaService.obtener(venta.getId())).mostrar());
+
+        boolean puedeReembolsar = sesionUsuario.tienePermiso(PermisoCodigo.VENTA_ANULAR)
+                || sesionUsuario.tienePermiso(PermisoCodigo.COBRO_QR_RESOLVER);
+
+        execute(() -> new VentaDetalleDialog(ventaService.obtener(venta.getId()),
+                puedeReembolsar ? cobroQrService::reembolsar : null, this::cargar).mostrar());
     }
 
     /** Imprime o reimprime el comprobante; si la venta está anulada sale marcado como ANULADA. */
@@ -281,24 +290,64 @@ public class VentaListController extends AbstractController {
         execute(() -> impresionComprobante.imprimir(venta));
     }
 
-    private void anular(VentaDto venta) {
+    /**
+     * Anula la venta (leída de nuevo, con su cobro con QR) y después, fuera de
+     * la transacción de la anulación: envía a Mercado Pago el reembolso que
+     * quedó pedido, si se cobró con QR, y pide el CAE de la nota de crédito,
+     * si era una factura autorizada.
+     */
+    private void anular(VentaDto resumen) {
+        execute(() -> new AnularVentaDialog(ventaService, ventaService.obtener(resumen.getId())).mostrar()
+                .ifPresent(this::despuesDeAnular));
+    }
 
-        new AnularVentaDialog(ventaService, venta).mostrar().ifPresent(anulada -> {
+    private void despuesDeAnular(VentaDto anulada) {
 
-            String anulacion = "Venta " + anulada.getComprobante() + " anulada correctamente.";
+        String anulacion = "Venta " + anulada.getComprobante() + " anulada correctamente.";
 
-            // Anular una factura autorizada emite la nota de crédito: se pide su CAE.
-            if (!FacturaElectronicaFormato.faltaAutorizar(anulada.getNotaCredito())) {
-                cargar();
-                success(anulacion);
-                return;
+        if (!VentaFormato.reembolsoPorEnviar(anulada)) {
+            autorizarNotaCredito(anulada, anulacion, true);
+            return;
+        }
+
+        TareaEnSegundoPlano.ejecutar("Pidiendo el reembolso a Mercado Pago…",
+                () -> cobroQrService.reembolsar(anulada.getCobroQr().getId()),
+                cobro -> {
+                    VentaFormato.ResultadoReembolso reembolso = VentaFormato.resultadoReembolso(cobro);
+                    autorizarNotaCredito(anulada, anulacion + "\n\n" + reembolso.mensaje(), reembolso.hecho());
+                },
+                error -> {
+                    String motivo = error instanceof BusinessException ? error.getMessage()
+                            : "ocurrió un error inesperado";
+                    autorizarNotaCredito(anulada, anulacion + "\n\n"
+                            + VentaFormato.reembolsoNoEnviado(anulada.getCobroQr(), motivo).mensaje(), false);
+                });
+    }
+
+    /**
+     * Anular una factura autorizada emite la nota de crédito: se pide su CAE
+     * y se informa todo junto.
+     *
+     * @param todoBien false para avisar (por ejemplo, el reembolso no se confirmó)
+     */
+    private void autorizarNotaCredito(VentaDto anulada, String mensaje, boolean todoBien) {
+
+        if (!FacturaElectronicaFormato.faltaAutorizar(anulada.getNotaCredito())) {
+            cargar();
+            if (todoBien) {
+                success(mensaje);
+            } else {
+                Dialogs.advertencia("Venta anulada", mensaje);
             }
+            return;
+        }
 
-            autorizacion.autorizar(anulada.getId(), (comprobantes, resultado) -> {
-                cargar();
-                AutorizacionComprobantes.mostrar(new FacturaElectronicaFormato.Resultado(resultado.tipo(),
-                        resultado.titulo(), anulacion + "\n\n" + resultado.mensaje(), false));
-            });
+        autorizacion.autorizar(anulada.getId(), (comprobantes, resultado) -> {
+            cargar();
+            Dialogs.Tipo tipo = todoBien || resultado.tipo() == Dialogs.Tipo.ERROR
+                    ? resultado.tipo() : Dialogs.Tipo.ADVERTENCIA;
+            AutorizacionComprobantes.mostrar(new FacturaElectronicaFormato.Resultado(tipo,
+                    resultado.titulo(), mensaje + "\n\n" + resultado.mensaje(), false));
         });
     }
 

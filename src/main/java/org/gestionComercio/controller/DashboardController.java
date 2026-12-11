@@ -200,21 +200,27 @@ public class DashboardController extends AbstractController {
     }
 
     /**
-     * Indicador en el encabezado: cobros con QR pagados sin venta (en rojo) o,
-     * para quien puede resolverlos, vencidos sin confirmar. Sin ninguno no se muestra.
+     * Indicador en el encabezado: cobros con QR pagados sin venta o ventas
+     * anuladas sin reembolsar (en rojo) o, para quien puede resolverlos,
+     * vencidos sin confirmar. Sin ninguno no se muestra.
      */
     private void mostrarCobrosQr(RecuperacionCobrosQr.Resumen resumen) {
 
         int pagados = resumen.pagadosSinVenta();
+        int reembolsos = resumen.reembolsosPendientes();
         int sinConfirmar = navigator.puedeAcceder(AppView.COBROS_QR) ? resumen.sinConfirmar() : 0;
 
-        boolean visible = pagados > 0 || sinConfirmar > 0;
+        boolean visible = pagados > 0 || reembolsos > 0 || sinConfirmar > 0;
         lblCobrosQr.setVisible(visible);
         lblCobrosQr.setManaged(visible);
 
         if (pagados > 0) {
             lblCobrosQr.setText(pagados == 1 ? "1 cobro con QR pagado sin venta"
                     : pagados + " cobros con QR pagados sin venta");
+            lblCobrosQr.getStyleClass().setAll("label", "form-error");
+        } else if (reembolsos > 0) {
+            lblCobrosQr.setText(reembolsos == 1 ? "1 venta anulada sin reembolsar"
+                    : reembolsos + " ventas anuladas sin reembolsar");
             lblCobrosQr.getStyleClass().setAll("label", "form-error");
         } else if (sinConfirmar > 0) {
             lblCobrosQr.setText(sinConfirmar == 1 ? "1 cobro con QR sin confirmar"

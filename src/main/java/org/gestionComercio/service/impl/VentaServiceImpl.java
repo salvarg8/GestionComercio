@@ -5,6 +5,7 @@ import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.caja.EstadoEfectivoCaja;
 import org.gestionComercio.dto.configuracion.ConfiguracionDto;
 import org.gestionComercio.dto.inventario.LineaInventario;
+import org.gestionComercio.dto.mercadopago.CobroQrDto;
 import org.gestionComercio.dto.producto.ProductoDto;
 import org.gestionComercio.dto.venta.DetalleVentaDto;
 import org.gestionComercio.dto.venta.ResumenVentas;
@@ -65,6 +66,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -271,7 +273,46 @@ public class VentaServiceImpl implements VentaService {
         venta.setMotivoAnulacion(motivoAnulacion);
         venta.setUsuarioAnulacion(usuario);
 
-        return ventaMapper.toDto(ventaRepository.save(venta));
+        // Antes de pedir el reembolso: esa actualización vacía el contexto de persistencia.
+        VentaDto anulada = ventaMapper.toDto(ventaRepository.save(venta));
+
+        // Último paso: el reembolso queda pedido sólo si todo lo anterior se pudo hacer.
+        anulada.setCobroQr(pedirReembolso(venta.getId(), referencia, ahora));
+
+        return anulada;
+    }
+
+    /**
+     * Si la venta se cobró con QR, deja pedido el reembolso total del cobro:
+     * lo marca como reembolso en proceso con su clave de idempotencia, en esta
+     * misma transacción y sin llamar a Mercado Pago. Si la anulación se
+     * revierte, no queda nada pedido. El pedido se envía después, fuera de la
+     * transacción ({@link org.gestionComercio.service.CobroQrService#reembolsar}).
+     *
+     * @return el cobro de la venta, o null si no se cobró con QR
+     */
+    private CobroQrDto pedirReembolso(Long ventaId, String referencia, LocalDateTime ahora) {
+
+        CobroQr cobro = cobroQrRepository.findByVentaId(ventaId).orElse(null);
+
+        if (cobro == null) {
+            return null;
+        }
+
+        // Un reembolso ya en proceso o hecho (por ejemplo, desde Mercado Pago) no se vuelve a pedir.
+        if (cobro.getEstado() == EstadoCobroQr.ACREDITADO) {
+
+            String clave = CobroQrServiceImpl.PREFIJO_REEMBOLSO + UUID.randomUUID();
+
+            if (cobroQrRepository.marcarReembolsoEnProceso(cobro.getId(), clave, ahora) == 0) {
+                throw new BusinessException("El cobro con QR de la " + referencia
+                        + " cambió mientras se anulaba. Vuelva a intentarlo.");
+            }
+        }
+
+        return cobroQrRepository.findByVentaId(ventaId)
+                .map(c -> CobroQrServiceImpl.toDto(c, false))
+                .orElseThrow();
     }
 
     @Transactional(readOnly = true)
@@ -284,9 +325,15 @@ public class VentaServiceImpl implements VentaService {
             throw new BusinessException("La venta es obligatoria.");
         }
 
-        return ventaRepository.findConDetalles(id)
+        VentaDto venta = ventaRepository.findConDetalles(id)
                 .map(ventaMapper::toDto)
                 .orElseThrow(() -> new EntityNotFoundException("No existe una venta con ID: " + id));
+
+        venta.setCobroQr(cobroQrRepository.findByVentaId(id)
+                .map(c -> CobroQrServiceImpl.toDto(c, false))
+                .orElse(null));
+
+        return venta;
     }
 
     @Transactional(readOnly = true)

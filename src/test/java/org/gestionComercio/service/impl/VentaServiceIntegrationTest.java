@@ -1441,4 +1441,96 @@ class VentaServiceIntegrationTest {
         assertThat(ventaService.registrarCobroQr(cobroId).getTotal()).isEqualByComparingTo("2800");
     }
 
+    // ------------------------------------------------------------------
+    // Anulación de ventas cobradas con QR (COM51)
+    // ------------------------------------------------------------------
+
+    private CobroQr cobroLeido(Long cobroId) {
+        return transaccion.execute(status -> entityManager.find(CobroQr.class, cobroId));
+    }
+
+    @Test
+    @DisplayName("anular una venta cobrada con QR deja pedido el reembolso total, sin mover la caja")
+    void anularVentaCobradaConQr() {
+        Long cajaId = abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        Long cobroId = crearCobroQr(EstadoCobroQr.ACREDITADO, cajaId, gaseosa);
+        Long ventaId = ventaService.registrarCobroQr(cobroId).getId();
+
+        assertThat(ventaService.obtener(ventaId).getCobroQr()).satisfies(c -> {
+            assertThat(c.getId()).isEqualTo(cobroId);
+            assertThat(c.getEstado()).isEqualTo(EstadoCobroQr.ACREDITADO);
+            assertThat(c.isVentaAnulada()).isFalse();
+        });
+
+        VentaDto anulada = ventaService.anular(ventaId, "Devolución");
+
+        assertThat(anulada.getEstadoVenta()).isEqualTo(EstadoVenta.ANULADA);
+        assertThat(anulada.getCobroQr()).satisfies(c -> {
+            assertThat(c.getId()).isEqualTo(cobroId);
+            assertThat(c.getEstado()).isEqualTo(EstadoCobroQr.REEMBOLSO_EN_PROCESO);
+            assertThat(c.isVentaAnulada()).isTrue();
+            assertThat(c.getImporte()).isEqualByComparingTo("2800");
+        });
+
+        // Pedido guardado con su clave, listo para enviarlo a Mercado Pago fuera de esta transacción.
+        CobroQr cobro = cobroLeido(cobroId);
+        assertThat(cobro.getEstado()).isEqualTo(EstadoCobroQr.REEMBOLSO_EN_PROCESO);
+        assertThat(cobro.getClaveReembolso()).startsWith(CobroQrServiceImpl.PREFIJO_REEMBOLSO);
+        assertThat(cobro.getFechaPedidoReembolso()).isNotNull();
+
+        assertThat(stockDe(gaseosa)).isEqualByComparingTo("10");
+        assertThat(movimientosDeCaja(cajaId)).isEmpty();
+        assertThat(ventaService.obtener(ventaId).getCobroQr().getEstado())
+                .isEqualTo(EstadoCobroQr.REEMBOLSO_EN_PROCESO);
+    }
+
+    @Test
+    @DisplayName("si el cobro ya tiene un reembolso (por ejemplo, hecho desde Mercado Pago), anular no pide otro")
+    void anularVentaConCobroYaReembolsado() {
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        Long cobroId = crearCobroQr(EstadoCobroQr.ACREDITADO, abrirCaja(), gaseosa);
+        Long ventaId = ventaService.registrarCobroQr(cobroId).getId();
+        transaccion.executeWithoutResult(status ->
+                entityManager.find(CobroQr.class, cobroId).setEstado(EstadoCobroQr.REEMBOLSADO));
+
+        VentaDto anulada = ventaService.anular(ventaId, "Devolución");
+
+        assertThat(anulada.getEstadoVenta()).isEqualTo(EstadoVenta.ANULADA);
+        assertThat(anulada.getCobroQr().getEstado()).isEqualTo(EstadoCobroQr.REEMBOLSADO);
+        assertThat(cobroLeido(cobroId).getClaveReembolso()).isNull();
+    }
+
+    @Test
+    @DisplayName("una venta con Mercado Pago manual se anula como antes, sin cobro con QR que reembolsar")
+    void anularVentaMercadoPagoManual() {
+        Long cajaId = abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        Long ventaId = ventaService.registrar(venta(FormaPago.MERCADO_PAGO, renglon(gaseosa, "1"))).getId();
+
+        VentaDto anulada = ventaService.anular(ventaId, "Devolución");
+
+        assertThat(anulada.getEstadoVenta()).isEqualTo(EstadoVenta.ANULADA);
+        assertThat(anulada.getCobroQr()).isNull();
+        assertThat(ventaService.obtener(ventaId).getCobroQr()).isNull();
+        assertThat(stockDe(gaseosa)).isEqualByComparingTo("10");
+        assertThat(movimientosDeCaja(cajaId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("una venta cobrada con QR ya anulada no se vuelve a anular ni a reembolsar")
+    void anularDosVecesVentaCobradaConQr() {
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        Long cobroId = crearCobroQr(EstadoCobroQr.ACREDITADO, abrirCaja(), gaseosa);
+        Long ventaId = ventaService.registrarCobroQr(cobroId).getId();
+        ventaService.anular(ventaId, "Devolución");
+        String clave = cobroLeido(cobroId).getClaveReembolso();
+
+        assertThatThrownBy(() -> ventaService.anular(ventaId, "Otra vez"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("ya está anulada");
+
+        assertThat(cobroLeido(cobroId).getClaveReembolso()).isEqualTo(clave);
+    }
+
 }

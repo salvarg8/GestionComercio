@@ -1,5 +1,8 @@
 package org.gestionComercio.controller.venta;
 
+import org.gestionComercio.dto.mercadopago.CobroQrDto;
+import org.gestionComercio.dto.venta.VentaDto;
+import org.gestionComercio.enums.EstadoCobroQr;
 import org.gestionComercio.enums.EstadoVenta;
 import org.gestionComercio.enums.FormaPago;
 import org.junit.jupiter.api.DisplayName;
@@ -48,7 +51,55 @@ class VentaFormatoTest {
         assertThat(VentaFormato.efectosAnulacion(FormaPago.EFECTIVO, new BigDecimal("1500")))
                 .contains("vuelven al stock").contains("egreso de " + VentaFormato.importe(new BigDecimal("1500")));
         assertThat(VentaFormato.efectosAnulacion(FormaPago.TARJETA_DEBITO, new BigDecimal("1500")))
-                .contains("vuelven al stock").contains("ningún movimiento de caja");
+                .contains("vuelven al stock").contains("ningún movimiento de caja").contains("por fuera del sistema");
+    }
+
+    @Test
+    @DisplayName("efectosAnulacion() informa el reembolso por Mercado Pago de un cobro con QR y la devolución por fuera del manual")
+    void efectosAnulacionMercadoPago() {
+        BigDecimal total = new BigDecimal("2800");
+        CobroQrDto acreditado = CobroQrDto.builder().id(1L).estado(EstadoCobroQr.ACREDITADO).importe(total).build();
+        CobroQrDto reembolsado = CobroQrDto.builder().id(1L).estado(EstadoCobroQr.REEMBOLSADO).importe(total).build();
+
+        assertThat(VentaFormato.efectosAnulacion(FormaPago.MERCADO_PAGO, total, acreditado))
+                .contains("Se devolverán " + VentaFormato.importe(total))
+                .contains("reembolso total")
+                .contains("ningún movimiento de caja");
+        assertThat(VentaFormato.efectosAnulacion(FormaPago.MERCADO_PAGO, total, reembolsado))
+                .contains("no se pide otro");
+        assertThat(VentaFormato.efectosAnulacion(FormaPago.MERCADO_PAGO, total, null))
+                .contains("sin verificar").contains("por fuera del sistema");
+    }
+
+    @Test
+    @DisplayName("resultadoReembolso() sólo da por hecho el reembolso que Mercado Pago confirmó")
+    void resultadoReembolso() {
+        CobroQrDto cobro = CobroQrDto.builder().id(1L).importe(new BigDecimal("2800")).build();
+
+        cobro.setEstado(EstadoCobroQr.REEMBOLSADO);
+        assertThat(VentaFormato.resultadoReembolso(cobro).hecho()).isTrue();
+
+        cobro.setEstado(EstadoCobroQr.REEMBOLSO_EN_PROCESO);
+        assertThat(VentaFormato.resultadoReembolso(cobro)).satisfies(r -> {
+            assertThat(r.hecho()).isFalse();
+            assertThat(r.mensaje()).contains("todavía no lo confirmó").contains("no se reembolsa dos veces");
+        });
+
+        cobro.setEstado(EstadoCobroQr.ACREDITADO);
+        cobro.setMensaje("Mercado Pago no hizo el reembolso: saldo insuficiente.");
+        assertThat(VentaFormato.resultadoReembolso(cobro)).satisfies(r -> {
+            assertThat(r.hecho()).isFalse();
+            assertThat(r.mensaje()).contains("sigue sin devolver").contains("saldo insuficiente")
+                    .contains("Vuelva a pedirlo");
+        });
+
+        assertThat(VentaFormato.reembolsoNoEnviado(cobro, "Sin conexión").mensaje())
+                .contains("Sin conexión").contains("reembolso pendiente");
+
+        VentaDto anulada = VentaDto.builder().cobroQr(CobroQrDto.builder()
+                .estado(EstadoCobroQr.REEMBOLSO_EN_PROCESO).build()).build();
+        assertThat(VentaFormato.reembolsoPorEnviar(anulada)).isTrue();
+        assertThat(VentaFormato.reembolsoPorEnviar(VentaDto.builder().build())).isFalse();
     }
 
     @Test

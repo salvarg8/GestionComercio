@@ -41,8 +41,10 @@ public class ClienteMercadoPagoSimulado implements ClienteMercadoPago {
     private final AtomicLong secuencia = new AtomicLong();
     private final AtomicReference<Falla> proxima = new AtomicReference<>(Falla.NINGUNA);
     private volatile Consumer<PedidoOrder> alCrear = pedido -> { };
+    private volatile boolean reembolsoEnProceso;
 
     public void reiniciar() {
+        reembolsoEnProceso = false;
         porId.clear();
         idPorReferencia.clear();
         synchronized (this) {
@@ -180,19 +182,37 @@ public class ClienteMercadoPagoSimulado implements ClienteMercadoPago {
         fallaDeComunicacion();
         OrderMercadoPago order = order(orderId);
 
-        if (order.estado() != EstadoCobroQr.ACREDITADO && order.estado() != EstadoCobroQr.REEMBOLSADO) {
+        if (!order.estado().conPago()) {
             throw new MercadoPagoException("La order no está pagada (simulado).");
         }
 
-        // Una order ya reembolsada no se reembolsa de nuevo (Mercado Pago informa su estado).
+        // Una order ya reembolsada (o reembolsándose) no se reembolsa de nuevo: Mercado Pago informa su estado.
+        OrderMercadoPago reembolsada = order;
+
         if (order.estado() == EstadoCobroQr.ACREDITADO) {
             reembolsosPorClave.putIfAbsent(claveIdempotencia, orderId);
+            reembolsada = reembolsoEnProceso
+                    ? conEstado(order, EstadoCobroQr.REEMBOLSO_EN_PROCESO, "refunded/in_process", order.importe())
+                    : conEstado(order, EstadoCobroQr.REEMBOLSADO, "refunded/refunded", order.importe());
+            porId.put(orderId, reembolsada);
         }
 
-        OrderMercadoPago reembolsada = conEstado(order, EstadoCobroQr.REEMBOLSADO, "refunded/refunded",
-                order.importe());
-        porId.put(orderId, reembolsada);
+        if (proxima.compareAndSet(Falla.CORTE_DESPUES_DE_PROCESAR, Falla.NINGUNA)) {
+            throw new MercadoPagoComunicacionException("Mercado Pago no respondió a tiempo (simulado).");
+        }
+
         return reembolsada;
+    }
+
+    /** Si los próximos reembolsos quedan en proceso (hasta {@link #confirmarReembolso}) en lugar de hacerse. */
+    public void reembolsoEnProceso(boolean enProceso) {
+        this.reembolsoEnProceso = enProceso;
+    }
+
+    /** Mercado Pago termina de procesar el reembolso de la order. */
+    public void confirmarReembolso(String orderId) {
+        OrderMercadoPago order = order(orderId);
+        porId.put(orderId, conEstado(order, EstadoCobroQr.REEMBOLSADO, "refunded/refunded", order.importe()));
     }
 
     private void fallaDeComunicacion() {

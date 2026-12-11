@@ -6,6 +6,7 @@ import ch.qos.logback.core.read.ListAppender;
 import jakarta.persistence.EntityManager;
 import org.gestionComercio.config.AuditorProvider;
 import org.gestionComercio.config.JpaAuditingConfig;
+import org.gestionComercio.controller.mercadopago.CobroQrFormato;
 import org.gestionComercio.dto.mercadopago.CobroQrDto;
 import org.gestionComercio.dto.mercadopago.ConfiguracionMercadoPagoDto;
 import org.gestionComercio.dto.venta.DetalleVentaDto;
@@ -47,6 +48,7 @@ import org.gestionComercio.mercadopago.VerificadorMercadoPagoSimulado;
 import org.gestionComercio.dto.mercadopago.PruebaConexionMercadoPago;
 import org.gestionComercio.dto.mercadopago.PruebaConexionMercadoPago.Resultado;
 import org.gestionComercio.enums.AmbienteMercadoPago;
+import org.gestionComercio.repository.CobroQrRepository;
 import org.gestionComercio.repository.EmpresaRepository;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.CobroQrService;
@@ -166,6 +168,7 @@ class CobrosQrIntegrationTest {
     @Autowired private VerificadorMercadoPagoSimulado verificador;
     @Autowired private ModulosDePrueba modulos;
     @Autowired private EmpresaRepository empresaRepository;
+    @Autowired private CobroQrRepository cobroRepository;
     @Autowired private SesionUsuario sesionUsuario;
     @Autowired private EntityManager entityManager;
     @Autowired private JdbcTemplate jdbc;
@@ -1221,6 +1224,217 @@ class CobrosQrIntegrationTest {
         assertThatThrownBy(() -> cobros.descartar(esperando.getId()))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("Sólo se descarta");
+    }
+
+    // ------------------------------------------------------------------
+    // Reembolso al anular la venta (COM51)
+    // ------------------------------------------------------------------
+
+    /** Un cobro acreditado con su venta registrada. */
+    private CobroQrDto cobroConVenta() {
+        CobroQrDto cobro = cobroAcreditado();
+        Long venta = crearVenta();
+        transaccion.executeWithoutResult(status -> cobros.vincularVenta(cobro.getId(), venta));
+        return cobros.obtener(cobro.getId());
+    }
+
+    /**
+     * Lo que deja {@code VentaService.anular} en la base: la venta anulada y, en
+     * la misma transacción, el reembolso pedido (en proceso, con su clave),
+     * sin llamar a Mercado Pago.
+     *
+     * @return la clave de idempotencia del reembolso
+     */
+    private String anularVenta(CobroQrDto cobro) {
+        String clave = CobroQrServiceImpl.PREFIJO_REEMBOLSO + java.util.UUID.randomUUID();
+        int pedidos = mercadoPago.reembolsos().size();
+        transaccion.executeWithoutResult(status -> {
+            jdbc.update("update ventas set estado_venta = 'ANULADA', fecha_anulacion = now(), "
+                    + "motivo_anulacion = 'Devolución', usuario_anulacion_id = ? where id = ?",
+                    usuario.getId(), cobro.getVentaId());
+            assertThat(cobroRepository.marcarReembolsoEnProceso(cobro.getId(), clave, LocalDateTime.now()))
+                    .isEqualTo(1);
+        });
+        assertThat(mercadoPago.reembolsos()).hasSize(pedidos);
+        return clave;
+    }
+
+    @Test
+    @DisplayName("el reembolso de una venta anulada se envía con la clave que guardó la anulación y la deja reembolsada")
+    void reembolsoDeVentaAnulada() {
+        CobroQrDto cobro = cobroConVenta();
+        String clave = anularVenta(cobro);
+
+        assertThat(sinResolver(cobro.getId())).isNotNull()
+                .satisfies(c -> assertThat(c.getEstado()).isEqualTo(EstadoCobroQr.REEMBOLSO_EN_PROCESO));
+
+        CobroQrDto reembolsado = cobros.reembolsar(cobro.getId());
+
+        assertThat(reembolsado.getEstado()).isEqualTo(EstadoCobroQr.REEMBOLSADO);
+        assertThat(reembolsado.isVentaAnulada()).isTrue();
+        assertThat(reembolsado.getVentaId()).isEqualTo(cobro.getVentaId());
+        assertThat(mercadoPago.reembolsos()).containsExactly(clave);
+        assertThat(mercadoPago.reembolsosHechos()).isEqualTo(1);
+        assertThat(sinResolver(cobro.getId())).isNull();
+        assertThatThrownBy(() -> cobros.reembolsar(cobro.getId()))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("reembolsado");
+    }
+
+    @Test
+    @DisplayName("un reembolso rechazado de una venta anulada queda visible como pendiente y el reintento es un pedido nuevo")
+    void reembolsoDeVentaAnuladaRechazado() {
+        CobroQrDto cobro = cobroConVenta();
+        anularVenta(cobro);
+        mercadoPago.fallarProxima(Falla.RECHAZO);
+
+        CobroQrDto rechazado = cobros.reembolsar(cobro.getId());
+
+        assertThat(rechazado.getEstado()).isEqualTo(EstadoCobroQr.ACREDITADO);
+        assertThat(rechazado.getMensaje()).contains("no hizo el reembolso");
+        assertThat(jdbc.queryForObject("select clave_reembolso from cobros_qr where id = ?", String.class,
+                cobro.getId())).isNull();
+
+        // No se muestra como reembolsado ni desaparece: sigue sin resolver, como venta anulada sin reembolsar.
+        CobroQrDto pendiente = sinResolver(cobro.getId());
+        assertThat(pendiente).isNotNull();
+        assertThat(pendiente.isVentaAnulada()).isTrue();
+        assertThat(CobroQrFormato.situacion(pendiente, LocalDateTime.now()))
+                .isEqualTo(CobroQrFormato.Situacion.REEMBOLSO_PENDIENTE);
+        assertThat(CobroQrFormato.puedeReembolsar(pendiente)).isTrue();
+        assertThat(CobroQrFormato.puedeRegistrarVenta(pendiente)).isFalse();
+        Long otraVenta = crearVenta();
+        assertThatThrownBy(() -> transaccion.executeWithoutResult(status ->
+                cobros.vincularVenta(cobro.getId(), otraVenta)))
+                .isInstanceOf(BusinessException.class);
+
+        assertThat(cobros.reembolsar(cobro.getId()).getEstado()).isEqualTo(EstadoCobroQr.REEMBOLSADO);
+        assertThat(mercadoPago.reembolsos()).hasSize(2).doesNotHaveDuplicates();
+        assertThat(mercadoPago.reembolsosHechos()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("si se corta la conexión al reembolsar una venta anulada, queda en proceso y nunca se reembolsa dos veces")
+    void reembolsoDeVentaAnuladaSinConexion() {
+        // Corte antes de llegar a Mercado Pago: el reintento repite el mismo pedido.
+        CobroQrDto antes = cobroConVenta();
+        String clave = anularVenta(antes);
+        mercadoPago.fallarProxima(Falla.SIN_CONEXION);
+
+        CobroQrDto enProceso = cobros.reembolsar(antes.getId());
+
+        assertThat(enProceso.getEstado()).isEqualTo(EstadoCobroQr.REEMBOLSO_EN_PROCESO);
+        assertThat(enProceso.getMensaje()).contains("Vuelva a pedirlo");
+        assertThat(cobros.reembolsar(antes.getId()).getEstado()).isEqualTo(EstadoCobroQr.REEMBOLSADO);
+        assertThat(mercadoPago.reembolsos()).containsExactly(clave, clave);
+
+        // Corte después de que Mercado Pago lo procesó: la consulta lo confirma, sin otro pedido.
+        CobroQrDto despues = cobroConVenta();
+        anularVenta(despues);
+        mercadoPago.fallarProxima(Falla.CORTE_DESPUES_DE_PROCESAR);
+
+        assertThat(cobros.reembolsar(despues.getId()).getEstado()).isEqualTo(EstadoCobroQr.REEMBOLSO_EN_PROCESO);
+        int pedidos = mercadoPago.reembolsos().size();
+
+        assertThat(cobros.actualizarPendientes(List.of())).noneMatch(c -> c.getId().equals(despues.getId()));
+        assertThat(cobros.obtener(despues.getId()).getEstado()).isEqualTo(EstadoCobroQr.REEMBOLSADO);
+        assertThat(mercadoPago.reembolsos()).hasSize(pedidos);
+        assertThat(mercadoPago.reembolsosHechos()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("un reembolso que Mercado Pago deja en proceso no se muestra como reembolsado hasta que lo confirma")
+    void reembolsoDeVentaAnuladaEnProceso() {
+        CobroQrDto cobro = cobroConVenta();
+        anularVenta(cobro);
+        mercadoPago.reembolsoEnProceso(true);
+
+        assertThat(cobros.reembolsar(cobro.getId()).getEstado()).isEqualTo(EstadoCobroQr.REEMBOLSO_EN_PROCESO);
+
+        // La recuperación lo sigue consultando mientras Mercado Pago no lo confirma.
+        assertThat(cobros.actualizarPendientes(List.of())).filteredOn(c -> c.getId().equals(cobro.getId()))
+                .singleElement()
+                .satisfies(c -> assertThat(c.getEstado()).isEqualTo(EstadoCobroQr.REEMBOLSO_EN_PROCESO));
+        // Repetirlo es el mismo pedido.
+        assertThat(cobros.reembolsar(cobro.getId()).getEstado()).isEqualTo(EstadoCobroQr.REEMBOLSO_EN_PROCESO);
+
+        mercadoPago.confirmarReembolso(cobro.getOrderId());
+
+        assertThat(cobros.actualizarPendientes(List.of())).noneMatch(c -> c.getId().equals(cobro.getId()));
+        assertThat(cobros.obtener(cobro.getId()).getEstado()).isEqualTo(EstadoCobroQr.REEMBOLSADO);
+        assertThat(mercadoPago.reembolsosHechos()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("un reembolso pedido al anular que nunca llegó a Mercado Pago vuelve a quedar pendiente, visible")
+    void reembolsoDeVentaAnuladaNoEnviado() {
+        CobroQrDto cobro = cobroConVenta();
+        anularVenta(cobro);
+        jdbc.update("update cobros_qr set fecha_pedido_reembolso = now() - interval '10 minutes' where id = ?",
+                cobro.getId());
+
+        assertThat(cobros.actualizarPendientes(List.of())).filteredOn(c -> c.getId().equals(cobro.getId()))
+                .singleElement().satisfies(c -> {
+                    assertThat(c.getEstado()).isEqualTo(EstadoCobroQr.ACREDITADO);
+                    assertThat(c.isVentaAnulada()).isTrue();
+                    assertThat(c.getMensaje()).contains("la venta está anulada");
+                });
+
+        assertThat(cobros.reembolsar(cobro.getId()).getEstado()).isEqualTo(EstadoCobroQr.REEMBOLSADO);
+        assertThat(mercadoPago.reembolsosHechos()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("dos PC que reintentan a la vez el reembolso de una venta anulada piden un solo reembolso")
+    void reembolsoDeVentaAnuladaSimultaneo() throws Exception {
+        CobroQrDto cobro = cobroConVenta();
+        mercadoPago.fallarProxima(Falla.RECHAZO);
+        anularVenta(cobro);
+        cobros.reembolsar(cobro.getId()); // rechazado: queda pendiente, sin clave
+
+        java.util.concurrent.CountDownLatch largada = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+
+        try {
+            List<java.util.concurrent.Future<?>> intentos = new java.util.ArrayList<>();
+            for (int i = 0; i < 2; i++) {
+                intentos.add(pool.submit(() -> {
+                    largada.await();
+                    try {
+                        cobros.reembolsar(cobro.getId());
+                    } catch (BusinessException e) {
+                        // La otra PC lo marcó primero.
+                    }
+                    return null;
+                }));
+            }
+            largada.countDown();
+
+            for (java.util.concurrent.Future<?> intento : intentos) {
+                intento.get(30, java.util.concurrent.TimeUnit.SECONDS);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(mercadoPago.reembolsosHechos()).isEqualTo(1);
+        assertThat(cobros.obtener(cobro.getId()).getEstado()).isEqualTo(EstadoCobroQr.REEMBOLSADO);
+    }
+
+    @Test
+    @DisplayName("quien puede anular ventas reembolsa una venta anulada, pero no un cobro sin venta")
+    void permisoDeReembolsoDeVentaAnulada() {
+        CobroQrDto anulada = cobroConVenta();
+        anularVenta(anulada);
+        CobroQrDto sinVenta = cobroAcreditado();
+
+        sesionUsuario.iniciarSesion(usuario, EnumSet.of(PermisoCodigo.VENTA_CREAR, PermisoCodigo.VENTA_VER));
+        assertThatThrownBy(() -> cobros.reembolsar(anulada.getId())).isInstanceOf(AuthorizationException.class);
+
+        sesionUsuario.iniciarSesion(usuario, EnumSet.of(PermisoCodigo.VENTA_ANULAR));
+        assertThatThrownBy(() -> cobros.reembolsar(sinVenta.getId())).isInstanceOf(AuthorizationException.class);
+        assertThat(cobros.reembolsar(anulada.getId()).getEstado()).isEqualTo(EstadoCobroQr.REEMBOLSADO);
+        assertThat(mercadoPago.reembolsosHechos()).isEqualTo(1);
     }
 
 }

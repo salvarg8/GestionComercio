@@ -20,6 +20,8 @@ import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.entity.Caja;
 import org.gestionComercio.entity.Categoria;
 import org.gestionComercio.entity.Cliente;
+import org.gestionComercio.entity.CobroQr;
+import org.gestionComercio.entity.DetalleCobroQr;
 import org.gestionComercio.entity.Empresa;
 import org.gestionComercio.entity.Marca;
 import org.gestionComercio.entity.Producto;
@@ -29,6 +31,7 @@ import org.gestionComercio.entity.Usuario;
 import org.gestionComercio.enums.AmbienteArca;
 import org.gestionComercio.enums.CondicionIVA;
 import org.gestionComercio.enums.EstadoCaja;
+import org.gestionComercio.enums.EstadoCobroQr;
 import org.gestionComercio.enums.EstadoComprobanteArca;
 import org.gestionComercio.enums.EstadoVenta;
 import org.gestionComercio.enums.FormaPago;
@@ -574,6 +577,62 @@ class FacturacionElectronicaIntegrationTest {
 
         // Se confirma la que quedó enviada para no dejarla colgada para los otros tests.
         facturacion.autorizar(enviada.getId());
+    }
+
+    /** Factura B de un cobro con QR acreditado: 1 unidad a 1210, sin caja. */
+    private VentaDto facturaBCobradaConQr() {
+        Long productoId = crearProducto("1210.00");
+        Long cobroId = transaccion.execute(status -> {
+            LocalDateTime ahora = LocalDateTime.now();
+            CobroQr cobro = CobroQr.builder()
+                    .referencia("GC-TEST-" + sufijo + "-" + SECUENCIA.incrementAndGet())
+                    .orderId("ORD" + SECUENCIA.incrementAndGet())
+                    .externalPosId("CAJA001")
+                    .estado(EstadoCobroQr.ACREDITADO)
+                    .importe(new BigDecimal("1210.00"))
+                    .vencimiento(ahora.plusMinutes(5))
+                    .fechaAcreditacion(ahora)
+                    .usuario(entityManager.merge(usuario))
+                    .tipoComprobante(TipoComprobante.FACTURA_B)
+                    .subtotal(new BigDecimal("1210.00"))
+                    .descuento(BigDecimal.ZERO.setScale(2))
+                    .build();
+            cobro.getDetalles().add(DetalleCobroQr.builder()
+                    .cobro(cobro)
+                    .producto(entityManager.find(Producto.class, productoId))
+                    .cantidad(new BigDecimal("1.000"))
+                    .precioUnitario(new BigDecimal("1210.00"))
+                    .subtotal(new BigDecimal("1210.00"))
+                    .build());
+            entityManager.persist(cobro);
+            return cobro.getId();
+        });
+        return ventaService.registrarCobroQr(cobroId);
+    }
+
+    private EstadoCobroQr estadoDelCobro(Long ventaId) {
+        return ventaService.obtener(ventaId).getCobroQr().getEstado();
+    }
+
+    @Test
+    @DisplayName("Una factura cobrada con QR sin respuesta de ARCA no se anula ni se reembolsa; confirmada, sí, con nota de crédito")
+    void anulacionConReembolsoSegunArca() {
+        VentaDto venta = facturaBCobradaConQr();
+        arca.proximo(ArcaSimulado.Proximo.CORTAR_DESPUES_DE_AUTORIZAR);
+        facturacion.autorizar(venta.getId());
+
+        assertThatThrownBy(() -> ventaService.anular(venta.getId(), "Devolución"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("Reintente la autorización");
+        assertThat(estadoDelCobro(venta.getId())).isEqualTo(EstadoCobroQr.ACREDITADO);
+
+        // Con el CAE confirmado, la anulación emite la nota de crédito y pide el reembolso juntos.
+        facturacion.autorizar(venta.getId());
+        VentaDto anulada = ventaService.anular(venta.getId(), "Devolución");
+
+        assertThat(anulada.getNotaCredito().getEstado()).isEqualTo(EstadoComprobanteArca.PENDIENTE);
+        assertThat(anulada.getCobroQr().getEstado()).isEqualTo(EstadoCobroQr.REEMBOLSO_EN_PROCESO);
+        assertThat(anulada.getCobroQr().isVentaAnulada()).isTrue();
     }
 
     @Test
