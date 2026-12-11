@@ -5,6 +5,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.gestionComercio.enums.AmbienteMercadoPago;
 import org.gestionComercio.enums.OrigenClaveMercadoPago;
 
 /**
@@ -25,6 +26,9 @@ public class ConfiguracionMercadoPagoDto {
     private String externalPosId;
 
     private boolean habilitada;
+
+    /** Si las credenciales son de prueba o de producción. Al guardar, null conserva el actual. */
+    private AmbienteMercadoPago ambiente;
 
     /** Sólo lectura: hay un Access Token guardado. */
     private boolean tokenCargado;

@@ -51,6 +51,7 @@ public enum AppView {
             PermisoCodigo.EMPRESA_VER,
             PermisoCodigo.CONFIGURACION_VER,
             PermisoCodigo.FACTURACION_CONFIGURAR,
+            PermisoCodigo.MERCADO_PAGO_CONFIGURAR,
             PermisoCodigo.USUARIO_VER,
             PermisoCodigo.ROL_VER,
             PermisoCodigo.BACKUP_CREAR,
@@ -326,6 +327,16 @@ public enum AppView {
             WindowMode.MAXIMIZED,
             false,
             PermisoCodigo.FACTURACION_CONFIGURAR
+    ),
+
+    /** Cobros con QR de Mercado Pago: habilitación, ambiente, Access Token, caja de esta PC y guía. */
+    MERCADO_PAGO_CONFIG(
+            "/org/gestionComercio/view/mercadopago/MercadoPagoConfig.fxml",
+            "Mercado Pago",
+            NavigationType.CONTENT,
+            WindowMode.MAXIMIZED,
+            false,
+            PermisoCodigo.MERCADO_PAGO_CONFIGURAR
     ),
 
     /** Comprobantes electrónicos sin CAE (pendientes, sin respuesta o rechazados) y su reintento. */

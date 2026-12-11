@@ -24,6 +24,8 @@ public enum PestanaConfiguracion {
 
     FACTURACION("Facturación electrónica", AppView.FACTURACION_CONFIG),
 
+    MERCADO_PAGO("Mercado Pago", AppView.MERCADO_PAGO_CONFIG),
+
     USUARIOS("Usuarios y roles", AppView.USUARIO_LIST, AppView.ROL_LIST),
 
     BACKUP("Copias de seguridad", AppView.BACKUP),

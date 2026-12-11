@@ -77,6 +77,25 @@ public class ConfiguracionMercadoPagoVigente {
         return new CredencialMercadoPago(descifrar(config.getAccessToken(), clave), externalPosId);
     }
 
+    /**
+     * Access Token guardado, descifrado, para configurar la cuenta (sucursales y
+     * cajas): no exige que los cobros estén habilitados ni que esta PC tenga caja.
+     *
+     * @throws BusinessException si no hay token guardado o esta PC no tiene la clave que lo abre
+     */
+    public CredencialMercadoPago credencialGuardada() {
+
+        ConfiguracionMercadoPago config = configuracionRepository.findFirstByOrderByIdAsc()
+                .filter(c -> c.getAccessToken() != null)
+                .orElseThrow(() -> new BusinessException("Falta cargar el Access Token de Mercado Pago (paso 2)."));
+
+        char[] clave = claveToken.obtener().orElseThrow(() -> new BusinessException(
+                "Esta PC no tiene la clave del Access Token de Mercado Pago (paso 1)."));
+
+        return new CredencialMercadoPago(descifrar(config.getAccessToken(), clave),
+                cajaEstaPc.leer().orElse(null));
+    }
+
     private String descifrar(byte[] cifrado, char[] clave) {
 
         Descifrado anterior = ultimo;

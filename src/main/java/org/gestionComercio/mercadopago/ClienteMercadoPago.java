@@ -2,7 +2,7 @@ package org.gestionComercio.mercadopago;
 
 /**
  * Operaciones con las orders de cobro con QR de Mercado Pago. Separada de su
- * implementación (API de Orders, COM47.1) para poder simularla en los tests.
+ * implementación ({@link ClienteMercadoPagoOrders}) para poder simularla en los tests.
  *
  * <p>Todas las operaciones lanzan:
  * <ul>

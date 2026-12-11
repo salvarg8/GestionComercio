@@ -9,21 +9,26 @@ import java.time.Duration;
  * application.properties). Los datos del comercio (Access Token, caja) están
  * en la base: ver {@code ConfiguracionMercadoPago}.
  *
- * @param claveToken       clave con que se cifra el Access Token guardado en la base;
- *                         la misma en todas las PC del comercio
- * @param timeout          tiempo máximo de espera de cada llamada a Mercado Pago
- * @param vencimientoCobro tiempo que tiene el cliente para pagar un cobro
- * @param url              reemplaza la dirección de la API (vacía: la oficial)
+ * @param claveToken        clave con que se cifra el Access Token guardado en la base;
+ *                          la misma en todas las PC del comercio
+ * @param timeout           tiempo máximo de espera de cada llamada a Mercado Pago
+ * @param vencimientoCobro  tiempo que tiene el cliente para pagar un cobro
+ * @param intervaloConsulta cada cuánto se consulta a Mercado Pago un cobro que espera el pago
+ * @param url               reemplaza la dirección de la API (vacía: la oficial)
  */
 @ConfigurationProperties(prefix = "mercadopago")
 public record MercadoPagoProperties(
         String claveToken,
         Duration timeout,
         Duration vencimientoCobro,
+        Duration intervaloConsulta,
         String url
 ) {
 
     public static final String URL_OFICIAL = "https://api.mercadopago.com";
+
+    /** Intervalo mínimo entre consultas, para no superar el límite de pedidos de Mercado Pago. */
+    public static final Duration INTERVALO_MINIMO = Duration.ofSeconds(1);
 
     public MercadoPagoProperties {
         if (timeout == null || timeout.isZero() || timeout.isNegative()) {
@@ -31,6 +36,11 @@ public record MercadoPagoProperties(
         }
         if (vencimientoCobro == null || vencimientoCobro.isZero() || vencimientoCobro.isNegative()) {
             vencimientoCobro = Duration.ofMinutes(10);
+        }
+        if (intervaloConsulta == null || intervaloConsulta.isZero() || intervaloConsulta.isNegative()) {
+            intervaloConsulta = Duration.ofSeconds(3);
+        } else if (intervaloConsulta.compareTo(INTERVALO_MINIMO) < 0) {
+            intervaloConsulta = INTERVALO_MINIMO;
         }
         url = url == null || url.isBlank() ? URL_OFICIAL : url.strip().replaceAll("/+$", "");
     }
@@ -44,6 +54,7 @@ public record MercadoPagoProperties(
     public String toString() {
         // Nunca mostrar la clave.
         return "MercadoPagoProperties[timeout=" + timeout + ", vencimientoCobro=" + vencimientoCobro
+                + ", intervaloConsulta=" + intervaloConsulta
                 + ", url=" + url + ", claveToken=" + (tieneClaveToken() ? "***" : "") + "]";
     }
 

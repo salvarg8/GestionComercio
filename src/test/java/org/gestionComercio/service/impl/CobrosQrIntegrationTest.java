@@ -42,6 +42,11 @@ import org.gestionComercio.mercadopago.ClienteMercadoPagoSimulado.Falla;
 import org.gestionComercio.mercadopago.CredencialMercadoPago;
 import org.gestionComercio.mercadopago.MercadoPagoConfig;
 import org.gestionComercio.mercadopago.PedidoOrder;
+import org.gestionComercio.mercadopago.VerificadorMercadoPago;
+import org.gestionComercio.mercadopago.VerificadorMercadoPagoSimulado;
+import org.gestionComercio.dto.mercadopago.PruebaConexionMercadoPago;
+import org.gestionComercio.dto.mercadopago.PruebaConexionMercadoPago.Resultado;
+import org.gestionComercio.enums.AmbienteMercadoPago;
 import org.gestionComercio.repository.EmpresaRepository;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.CobroQrService;
@@ -142,6 +147,11 @@ class CobrosQrIntegrationTest {
         }
 
         @Bean
+        VerificadorMercadoPagoSimulado verificadorMercadoPagoSimulado() {
+            return new VerificadorMercadoPagoSimulado();
+        }
+
+        @Bean
         ModulosDePrueba modulosDePrueba() {
             return new ModulosDePrueba();
         }
@@ -153,6 +163,7 @@ class CobrosQrIntegrationTest {
     @Autowired private AlmacenClaveTokenEnMemoria almacenClave;
     @Autowired private AlmacenCajaMercadoPagoEnMemoria cajaEstaPc;
     @Autowired private ClienteMercadoPagoSimulado mercadoPago;
+    @Autowired private VerificadorMercadoPagoSimulado verificador;
     @Autowired private ModulosDePrueba modulos;
     @Autowired private EmpresaRepository empresaRepository;
     @Autowired private SesionUsuario sesionUsuario;
@@ -176,6 +187,7 @@ class CobrosQrIntegrationTest {
         transaccion = new TransactionTemplate(transactionManager);
         sesionUsuario.cerrarSesion();
         mercadoPago.reiniciar();
+        verificador.reiniciar();
         modulos.cobroQr(true);
         sufijo = String.valueOf(SECUENCIA.incrementAndGet());
 
@@ -234,6 +246,7 @@ class CobrosQrIntegrationTest {
         configuracion.descartarToken();
         configuracion.guardarClaveEnEstaPc(CLAVE.toCharArray());
         configuracion.guardar(ConfiguracionMercadoPagoDto.builder()
+                .ambiente(AmbienteMercadoPago.PRUEBA)
                 .externalPosId(CAJA_MP).habilitada(true).build(), TOKEN.toCharArray());
     }
 
@@ -421,6 +434,146 @@ class CobrosQrIntegrationTest {
         sesionUsuario.iniciarSesion(usuario, EnumSet.of(PermisoCodigo.VENTA_CREAR));
 
         assertThatThrownBy(() -> configuracion.obtener()).isInstanceOf(AuthorizationException.class);
+        assertThatThrownBy(() -> configuracion.guardar(ConfiguracionMercadoPagoDto.builder().build(), null))
+                .isInstanceOf(AuthorizationException.class);
+        assertThatThrownBy(() -> configuracion.probarConexion(null, TOKEN.toCharArray()))
+                .isInstanceOf(AuthorizationException.class);
+        assertThat(verificador.tokensUsados()).isEmpty();
+    }
+
+    // ------------------------------------------------------------------
+    // Ambiente y prueba de conexión
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("el ambiente se guarda; para cambiarlo hay que cargar el Access Token del ambiente nuevo")
+    void ambiente() {
+        assertThat(configuracion.obtener().getAmbiente()).isEqualTo(AmbienteMercadoPago.PRUEBA);
+
+        assertThatThrownBy(() -> configuracion.guardar(ConfiguracionMercadoPagoDto.builder()
+                .ambiente(AmbienteMercadoPago.PRODUCCION).externalPosId(CAJA_MP).habilitada(true).build(), null))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("cargue también el Access Token de producción");
+        assertThat(configuracion.obtener().getAmbiente()).isEqualTo(AmbienteMercadoPago.PRUEBA);
+
+        ConfiguracionMercadoPagoDto produccion = configuracion.guardar(ConfiguracionMercadoPagoDto.builder()
+                .ambiente(AmbienteMercadoPago.PRODUCCION).externalPosId(CAJA_MP).habilitada(true).build(),
+                "APP_USR-produccion".toCharArray());
+        assertThat(produccion.getAmbiente()).isEqualTo(AmbienteMercadoPago.PRODUCCION);
+        assertThat(vigente.credencial().accessToken()).isEqualTo("APP_USR-produccion");
+
+        // Sin indicar el ambiente se conserva el guardado.
+        assertThat(configuracion.guardar(ConfiguracionMercadoPagoDto.builder().externalPosId(CAJA_MP)
+                .habilitada(true).build(), null).getAmbiente()).isEqualTo(AmbienteMercadoPago.PRODUCCION);
+        assertThat(jdbc.queryForObject("select ambiente from configuracion_mercado_pago", String.class))
+                .isEqualTo("PRODUCCION");
+    }
+
+    @Test
+    @DisplayName("probar la conexión: token válido, ambiente que corresponde y caja existente, con su QR")
+    void pruebaCorrecta() {
+        verificador.cuenta(TOKEN, new VerificadorMercadoPago.Cuenta("123", "COMERCIO_PRUEBA", true));
+        verificador.caja(TOKEN, new VerificadorMercadoPago.Caja("9", "Caja 1", CAJA_MP, "1", true, "https://qr/pdf"));
+
+        // Sin token escrito, prueba el guardado (descifrado con la clave de esta PC).
+        PruebaConexionMercadoPago prueba = configuracion.probarConexion(ConfiguracionMercadoPagoDto.builder()
+                .ambiente(AmbienteMercadoPago.PRUEBA).externalPosId(CAJA_MP).build(), new char[0]);
+
+        assertThat(prueba.exitosa()).isTrue();
+        assertThat(prueba.pasos()).extracting(PruebaConexionMercadoPago.Paso::resultado)
+                .containsExactly(Resultado.CORRECTO, Resultado.CORRECTO, Resultado.CORRECTO);
+        assertThat(prueba.pasos().get(0).detalle()).contains("COMERCIO_PRUEBA");
+        assertThat(prueba.pasos().get(2).detalle()).contains("Caja 1");
+        assertThat(prueba.qrImprimir()).isEqualTo("https://qr/pdf");
+        assertThat(verificador.tokensUsados()).containsExactly(TOKEN);
+    }
+
+    @Test
+    @DisplayName("probar la conexión con un token escrito y todavía no guardado no cambia la configuración")
+    void pruebaSinGuardar() {
+        verificador.cuenta("APP_USR-nuevo", new VerificadorMercadoPago.Cuenta("5", "OTRA", false));
+        verificador.caja("APP_USR-nuevo", new VerificadorMercadoPago.Caja("1", "Caja", "CAJA9", "1", true, null));
+
+        PruebaConexionMercadoPago prueba = configuracion.probarConexion(ConfiguracionMercadoPagoDto.builder()
+                .ambiente(AmbienteMercadoPago.PRODUCCION).externalPosId("CAJA9").build(),
+                "APP_USR-nuevo".toCharArray());
+
+        assertThat(prueba.exitosa()).isTrue();
+        assertThat(verificador.tokensUsados()).containsExactly("APP_USR-nuevo");
+        assertThat(configuracion.obtener().getAmbiente()).isEqualTo(AmbienteMercadoPago.PRUEBA);
+        assertThat(configuracion.obtener().getExternalPosId()).isEqualTo(CAJA_MP);
+        assertThat(vigente.credencial().accessToken()).isEqualTo(TOKEN);
+    }
+
+    @Test
+    @DisplayName("un token inválido se informa al probar la conexión y lo demás queda sin verificar")
+    void pruebaTokenInvalido() {
+        PruebaConexionMercadoPago prueba = configuracion.probarConexion(ConfiguracionMercadoPagoDto.builder()
+                .externalPosId(CAJA_MP).build(), "APP_USR-invalido".toCharArray());
+
+        assertThat(prueba.exitosa()).isFalse();
+        assertThat(prueba.primerError().nombre()).isEqualTo("Access Token");
+        assertThat(prueba.primerError().detalle()).contains("rechazó las credenciales");
+        assertThat(prueba.pasos()).extracting(PruebaConexionMercadoPago.Paso::resultado)
+                .containsExactly(Resultado.ERROR, Resultado.SIN_VERIFICAR, Resultado.SIN_VERIFICAR);
+
+        verificador.sinConexion(true);
+        assertThat(configuracion.probarConexion(null, null).primerError().detalle()).contains("No se pudo conectar");
+    }
+
+    @Test
+    @DisplayName("para sucursales y cajas se usa el token guardado, aunque esté deshabilitado y la PC no tenga caja")
+    void credencialGuardada() {
+        configuracion.guardar(ConfiguracionMercadoPagoDto.builder().habilitada(false).build(), null);
+
+        assertThat(vigente.credencialGuardada().accessToken()).isEqualTo(TOKEN);
+        assertThat(vigente.credencialGuardada().externalPosId()).isNull();
+
+        almacenClave.borrar();
+        assertThatThrownBy(() -> vigente.credencialGuardada())
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("clave");
+
+        configuracion.descartarToken();
+        assertThatThrownBy(() -> vigente.credencialGuardada())
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("Falta cargar el Access Token");
+    }
+
+    @Test
+    @DisplayName("una cuenta de prueba en producción es un error; una caja inexistente también")
+    void pruebaAmbienteYCaja() {
+        verificador.cuenta(TOKEN, new VerificadorMercadoPago.Cuenta("123", "COMERCIO_PRUEBA", true));
+
+        PruebaConexionMercadoPago prueba = configuracion.probarConexion(ConfiguracionMercadoPagoDto.builder()
+                .ambiente(AmbienteMercadoPago.PRODUCCION).externalPosId("NOEXISTE").build(), null);
+
+        assertThat(prueba.pasos()).extracting(PruebaConexionMercadoPago.Paso::resultado)
+                .containsExactly(Resultado.CORRECTO, Resultado.ERROR, Resultado.ERROR);
+        assertThat(prueba.pasos().get(1).detalle()).contains("cuenta de prueba");
+        assertThat(prueba.pasos().get(2).detalle()).contains("NOEXISTE");
+        assertThat(prueba.qrImprimir()).isNull();
+
+        // Una cuenta real en el ambiente de prueba: advertencia (los cobros serían reales).
+        verificador.cuenta(TOKEN, new VerificadorMercadoPago.Cuenta("123", "COMERCIO", false));
+        PruebaConexionMercadoPago real = configuracion.probarConexion(ConfiguracionMercadoPagoDto.builder()
+                .ambiente(AmbienteMercadoPago.PRUEBA).externalPosId("").build(), null);
+        assertThat(real.pasos().get(1).resultado()).isEqualTo(Resultado.ADVERTENCIA);
+        assertThat(real.pasos().get(2).detalle()).contains("Falta indicar la caja");
+    }
+
+    @Test
+    @DisplayName("sin token guardado ni escrito, o sin la clave en esta PC, la prueba lo informa")
+    void pruebaSinToken() {
+        almacenClave.borrar();
+
+        assertThat(configuracion.probarConexion(null, null).primerError().detalle())
+                .contains("no tiene la clave");
+
+        configuracion.descartarToken();
+        assertThat(configuracion.probarConexion(null, null).primerError().detalle())
+                .contains("Falta cargar el Access Token");
+        assertThat(verificador.tokensUsados()).isEmpty();
     }
 
     // ------------------------------------------------------------------
@@ -477,7 +630,7 @@ class CobrosQrIntegrationTest {
 
     @Test
     @DisplayName("si se corta después de que Mercado Pago creó la order, reintentar no la duplica")
-    void resultadoDesconocidoSinDuplicar() {
+    void resultadoDesconocidoSinDuplicar() throws InterruptedException {
         mercadoPago.fallarProxima(Falla.CORTE_DESPUES_DE_PROCESAR);
 
         CobroQrDto cobro = cobros.iniciar(venta(crearProducto("700"), "1", null));
@@ -486,6 +639,8 @@ class CobrosQrIntegrationTest {
         assertThat(cobro.getOrderId()).isNull();
         assertThat(cobro.getMensaje()).contains("no respondió");
 
+        // El reintento tiene que ser el mismo pedido aunque pase el tiempo (misma clave de idempotencia).
+        Thread.sleep(1100);
         CobroQrDto reintento = cobros.actualizar(cobro.getId());
 
         assertThat(reintento.getEstado()).isEqualTo(EstadoCobroQr.ESPERANDO_PAGO);
@@ -494,6 +649,7 @@ class CobrosQrIntegrationTest {
         assertThat(mercadoPago.cantidadDeOrders()).isEqualTo(1);
         assertThat(mercadoPago.pedidos()).extracting(PedidoOrder::referencia)
                 .containsExactly(cobro.getReferencia(), cobro.getReferencia());
+        assertThat(mercadoPago.pedidos().get(1)).isEqualTo(mercadoPago.pedidos().get(0));
     }
 
     @Test

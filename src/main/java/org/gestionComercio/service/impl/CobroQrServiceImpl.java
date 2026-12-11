@@ -330,9 +330,9 @@ public class CobroQrServiceImpl implements CobroQrService {
     private CobroQrDto crearOrder(Long cobroId, CredencialMercadoPago credencial) {
 
         CobroQr cobro = transaccion.execute(status -> buscar(cobroId));
-        Duration vigencia = Duration.between(LocalDateTime.now(), cobro.getVencimiento());
+        Duration restante = Duration.between(LocalDateTime.now(), cobro.getVencimiento());
 
-        if (vigencia.isNegative() || vigencia.isZero()) {
+        if (restante.isNegative() || restante.isZero()) {
             // No se pide una order nueva para un cobro vencido: si existía, ya venció también.
             return guardar(cobroId, c -> c.setMensaje("El cobro venció sin que se confirmara si Mercado Pago "
                     + "lo había creado. Búsquelo en Mercado Pago por la referencia " + c.getReferencia() + "."));
@@ -341,6 +341,13 @@ public class CobroQrServiceImpl implements CobroQrService {
         // Siempre en la caja donde se inició el cobro, aunque se reintente desde otra PC.
         CredencialMercadoPago enSuCaja =
                 new CredencialMercadoPago(credencial.accessToken(), cobro.getExternalPosId());
+
+        // La vigencia sale de datos guardados (no de la hora actual): un reintento con la misma
+        // clave de idempotencia tiene que ser el mismo pedido, o Mercado Pago lo rechaza.
+        Duration vigencia = cobro.getFechaCreacion() == null
+                ? properties.vencimientoCobro()
+                : Duration.between(cobro.getFechaCreacion(), cobro.getVencimiento());
+
         PedidoOrder pedido = new PedidoOrder(cobro.getReferencia(), cobro.getImporte(),
                 "Compra " + CurrencyUtils.format(cobro.getImporte()), vigencia);
 

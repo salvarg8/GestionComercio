@@ -16,4 +16,8 @@ public class MercadoPagoComunicacionException extends MercadoPagoException {
         super(message, cause);
     }
 
+    public MercadoPagoComunicacionException(String message, int status, String codigo) {
+        super(message, status, codigo);
+    }
+
 }

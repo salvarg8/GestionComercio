@@ -14,6 +14,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
@@ -35,6 +37,30 @@ public class MercadoPagoHttp {
     /** Campos JSON cuyo valor no se registra en el log. */
     private static final Pattern SENSIBLES = Pattern.compile(
             "(?i)(\"(?:access_token|refresh_token|client_secret|token)\"\\s*:\\s*\")[^\"]*(\")");
+
+    /** Mensajes para el usuario de los códigos de error más comunes de la API de Orders. */
+    private static final Map<String, String> MENSAJES = Map.ofEntries(
+            Map.entry("pos_not_found", "Mercado Pago no encontró la caja indicada."
+                    + " Verifique el identificador (external_id) de la caja de Mercado Pago de esta PC"),
+            Map.entry("order_not_found", "Mercado Pago no encontró el cobro"),
+            Map.entry("idempotency_key_already_used", "Mercado Pago ya recibió un pedido distinto con la"
+                    + " misma referencia. Busque el cobro en Mercado Pago antes de volver a cobrar"),
+            Map.entry("instore_order_locked_error", "El cliente está pagando en este momento y el cobro no se"
+                    + " puede cancelar. Espere unos segundos y vuelva a consultarlo"),
+            Map.entry("cannot_cancel_order", "El cobro ya no se puede cancelar"),
+            Map.entry("order_already_canceled", "El cobro ya estaba cancelado"),
+            Map.entry("cannot_refund_order", "Sólo se puede reembolsar un cobro pagado"),
+            Map.entry("order_already_refunded", "El cobro ya estaba reembolsado"),
+            Map.entry("order_refund_already_in_process", "Ya hay un reembolso en proceso para este cobro"),
+            Map.entry("refund_in_progress", "Ya hay un reembolso en proceso para este cobro"),
+            Map.entry("refund_period_exceeded", "Venció el plazo para reembolsar este cobro"),
+            Map.entry("in_store_payment_refund_order", "Venció el plazo para reembolsar este cobro"),
+            Map.entry("insufficient_money_for_refund", "No hay saldo suficiente en la cuenta de Mercado Pago"
+                    + " para reembolsar el cobro"),
+            Map.entry("order_payment_not_yet_enabled_for_refund", "Mercado Pago todavía no permite reembolsar"
+                    + " este pago. Vuelva a intentarlo más tarde"),
+            Map.entry("invalid_total_amount", "Mercado Pago rechazó el importe del cobro")
+    );
 
     private final HttpClient http;
     private final MercadoPagoProperties properties;
@@ -143,27 +169,53 @@ public class MercadoPagoHttp {
     /** Traduce una respuesta de error a la excepción que corresponde, con un mensaje para el usuario. */
     MercadoPagoException error(int status, String respuesta, String token) {
 
+        String codigo = codigo(respuesta);
         String detalle = sinDatosSensibles(detalle(respuesta), token);
+        String sufijo = detalle.isEmpty() ? "" : " Detalle: " + detalle;
+        String conocido = MENSAJES.get(codigo.toLowerCase(Locale.ROOT));
 
         if (status == 401 || status == 403) {
             return new MercadoPagoException("Mercado Pago rechazó las credenciales (HTTP " + status
-                    + "). Verifique el Access Token en la configuración de Mercado Pago."
-                    + (detalle.isEmpty() ? "" : " Detalle: " + detalle));
+                    + "). Verifique el Access Token en la configuración de Mercado Pago"
+                    + ("invalid_credentials".equalsIgnoreCase(codigo)
+                            ? " (las credenciales de prueba no sirven en producción, ni al revés)." : ".")
+                    + sufijo, status, codigo);
         }
 
-        if (status == 408 || status == 429 || status >= 500) {
+        // 423: la clave de idempotencia está tomada por un pedido que todavía se procesa.
+        if (status == 408 || status == 423 || status == 429 || status >= 500) {
             return new MercadoPagoComunicacionException("Mercado Pago no pudo procesar el pedido en este momento"
-                    + " (HTTP " + status + "). Vuelva a consultar el cobro antes de reintentarlo."
-                    + (detalle.isEmpty() ? "" : " Detalle: " + detalle));
+                    + " (HTTP " + status + "). Vuelva a consultar el cobro antes de reintentarlo." + sufijo,
+                    status, codigo);
+        }
+
+        if (conocido != null) {
+            return new MercadoPagoException(conocido + " (HTTP " + status + ")." + sufijo, status, codigo);
         }
 
         if (status == 404) {
-            return new MercadoPagoException("Mercado Pago no encontró el cobro (HTTP 404)."
-                    + (detalle.isEmpty() ? "" : " Detalle: " + detalle));
+            return new MercadoPagoException("Mercado Pago no encontró el cobro (HTTP 404)." + sufijo,
+                    status, codigo);
         }
 
         return new MercadoPagoException("Mercado Pago rechazó el pedido (HTTP " + status + ")"
-                + (detalle.isEmpty() ? "." : ": " + detalle));
+                + (detalle.isEmpty() ? "." : ": " + detalle), status, codigo);
+    }
+
+    /** Código de error de la respuesta: el del primero de "errors", o "error"; vacío si no hay. */
+    private String codigo(String respuesta) {
+
+        if (respuesta == null || respuesta.isBlank()) {
+            return "";
+        }
+
+        try {
+            JsonNode nodo = json.readTree(respuesta);
+            String codigo = nodo.path("errors").path(0).path("code").asText("");
+            return codigo.isBlank() ? nodo.path("error").asText("") : codigo;
+        } catch (JsonProcessingException e) {
+            return "";
+        }
     }
 
     /** Mensaje de error de la respuesta: "message", o el primero de "errors"; si no es JSON, el texto recortado. */

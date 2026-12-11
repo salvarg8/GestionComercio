@@ -87,7 +87,7 @@ class MercadoPagoHttpTest {
 
     private MercadoPagoHttp cliente(Duration timeout) {
         String url = "http://127.0.0.1:" + servidor.getAddress().getPort();
-        return new MercadoPagoHttp(new MercadoPagoProperties(null, timeout, null, url));
+        return new MercadoPagoHttp(new MercadoPagoProperties(null, timeout, null, null, url));
     }
 
     private MercadoPagoHttp cliente() {
@@ -179,7 +179,7 @@ class MercadoPagoHttpTest {
             puertoLibre = socket.getLocalPort();
         }
         MercadoPagoHttp http = new MercadoPagoHttp(
-                new MercadoPagoProperties(null, Duration.ofSeconds(2), null, "http://127.0.0.1:" + puertoLibre));
+                new MercadoPagoProperties(null, Duration.ofSeconds(2), null, null, "http://127.0.0.1:" + puertoLibre));
 
         assertThatThrownBy(() -> http.enviar(CREDENCIAL, "GET", "/v1/orders/1", null, null))
                 .isInstanceOf(MercadoPagoComunicacionException.class)
@@ -225,7 +225,7 @@ class MercadoPagoHttpTest {
     @DisplayName("la credencial y las propiedades no muestran secretos en toString")
     void toStringSinSecretos() {
         assertThat(CREDENCIAL.toString()).doesNotContain(TOKEN).contains("CAJA001");
-        assertThat(new MercadoPagoProperties("clave-secreta", null, null, null).toString())
+        assertThat(new MercadoPagoProperties("clave-secreta", null, null, null, null).toString())
                 .doesNotContain("clave-secreta")
                 .contains(MercadoPagoProperties.URL_OFICIAL);
     }
