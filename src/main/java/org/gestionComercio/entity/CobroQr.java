@@ -75,6 +75,14 @@ public class CobroQr extends BaseEntity {
     @Column(nullable = false, length = 30)
     private EstadoCobroQr estado;
 
+    /**
+     * Contenido del QR de este cobro (modo híbrido), para mostrarlo en
+     * pantalla. Mercado Pago lo devuelve sólo al crear la order; null si no
+     * lo informó.
+     */
+    @Column(length = 1000)
+    private String qrData;
+
     /** Último estado informado por Mercado Pago (status y status_detail). */
     @Column(length = 100)
     private String estadoMercadoPago;

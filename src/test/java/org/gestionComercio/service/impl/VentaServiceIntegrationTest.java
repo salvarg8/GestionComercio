@@ -15,6 +15,8 @@ import org.gestionComercio.dto.venta.VentasPorCaja;
 import org.gestionComercio.entity.Caja;
 import org.gestionComercio.entity.Categoria;
 import org.gestionComercio.entity.Cliente;
+import org.gestionComercio.entity.CobroQr;
+import org.gestionComercio.entity.DetalleCobroQr;
 import org.gestionComercio.entity.Empresa;
 import org.gestionComercio.entity.Marca;
 import org.gestionComercio.entity.MovimientoCaja;
@@ -25,6 +27,7 @@ import org.gestionComercio.entity.Usuario;
 import org.gestionComercio.entity.Venta;
 import org.gestionComercio.enums.CondicionIVA;
 import org.gestionComercio.enums.EstadoCaja;
+import org.gestionComercio.enums.EstadoCobroQr;
 import org.gestionComercio.enums.EstadoRegistro;
 import org.gestionComercio.enums.EstadoVenta;
 import org.gestionComercio.enums.FormaPago;
@@ -1214,6 +1217,199 @@ class VentaServiceIntegrationTest {
         assertThat(faltantes).hasSize(2);
         assertThat(faltantes.get(0)).contains("Gaseosa " + sufijo).contains("disponible 3").contains("solicitado 4");
         assertThat(faltantes.get(1)).contains("Queso " + sufijo);
+    }
+
+    // ------------------------------------------------------------------
+    // Venta de un cobro con QR (COM49)
+    // ------------------------------------------------------------------
+
+    /**
+     * Un cobro con QR como lo deja CobroQrService: 2 unidades a 1500 cobradas,
+     * con 200 de descuento (total 2800).
+     */
+    private Long crearCobroQr(EstadoCobroQr estado, Long cajaId, Long productoId) {
+        return transaccion.execute(status -> {
+            LocalDateTime ahora = LocalDateTime.now();
+            CobroQr cobro = CobroQr.builder()
+                    .referencia("GC-TEST-" + sufijo + "-" + SECUENCIA.incrementAndGet())
+                    .orderId("ORD" + SECUENCIA.incrementAndGet())
+                    .externalPosId("CAJA001")
+                    .estado(estado)
+                    .importe(new BigDecimal("2800.00"))
+                    .vencimiento(ahora.plusMinutes(5))
+                    .fechaAcreditacion(estado.conPago() ? ahora : null)
+                    .usuario(entityManager.merge(usuario))
+                    .caja(cajaId == null ? null : entityManager.find(Caja.class, cajaId))
+                    .tipoComprobante(TipoComprobante.TICKET)
+                    .subtotal(new BigDecimal("3000.00"))
+                    .descuento(new BigDecimal("200.00"))
+                    .build();
+            cobro.getDetalles().add(DetalleCobroQr.builder()
+                    .cobro(cobro)
+                    .producto(entityManager.find(Producto.class, productoId))
+                    .cantidad(new BigDecimal("2.000"))
+                    .precioUnitario(new BigDecimal("1500.00"))
+                    .subtotal(new BigDecimal("3000.00"))
+                    .build());
+            entityManager.persist(cobro);
+            return cobro.getId();
+        });
+    }
+
+    private Long ventaDelCobro(Long cobroId) {
+        return transaccion.execute(status -> {
+            Venta venta = entityManager.find(CobroQr.class, cobroId).getVenta();
+            return venta == null ? null : venta.getId();
+        });
+    }
+
+    @Test
+    @DisplayName("registrarCobroQr() registra lo cobrado aunque el precio haya cambiado, sin sumar efectivo a la caja")
+    void ventaDeCobroQr() {
+        Long cajaId = abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        Long cobroId = crearCobroQr(EstadoCobroQr.ACREDITADO, cajaId, gaseosa);
+
+        // Cambio de precio durante la espera: no cambia el importe de la venta.
+        transaccion.executeWithoutResult(status ->
+                entityManager.find(Producto.class, gaseosa).setPrecioVenta(new BigDecimal("9999.00")));
+
+        VentaDto guardada = ventaService.registrarCobroQr(cobroId);
+
+        assertThat(guardada.getFormaPago()).isEqualTo(FormaPago.MERCADO_PAGO);
+        assertThat(guardada.getEstadoVenta()).isEqualTo(EstadoVenta.PAGADA);
+        assertThat(guardada.getCajaId()).isEqualTo(cajaId);
+        assertThat(guardada.getUsuarioId()).isEqualTo(usuario.getId());
+        assertThat(guardada.getTipoComprobante()).isEqualTo(TipoComprobante.TICKET);
+        assertThat(guardada.getNumeroComprobante()).isNotNull();
+        assertThat(guardada.getSubtotal()).isEqualByComparingTo("3000");
+        assertThat(guardada.getDescuento()).isEqualByComparingTo("200");
+        assertThat(guardada.getTotal()).isEqualByComparingTo("2800");
+        assertThat(guardada.getDetalles()).singleElement().satisfies(d -> {
+            assertThat(d.getPrecioUnitario()).isEqualByComparingTo("1500");
+            assertThat(d.getCantidad()).isEqualByComparingTo("2");
+        });
+
+        assertThat(stockDe(gaseosa)).isEqualByComparingTo("8");
+        assertThat(movimientosDeCaja(cajaId)).isEmpty();
+        assertThat(ventaDelCobro(cobroId)).isEqualTo(guardada.getId());
+    }
+
+    @Test
+    @DisplayName("un cobro con QR acreditado genera una sola venta")
+    void unaSolaVentaPorCobroQr() {
+        Long cajaId = abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        Long cobroId = crearCobroQr(EstadoCobroQr.ACREDITADO, cajaId, gaseosa);
+
+        VentaDto primera = ventaService.registrarCobroQr(cobroId);
+        long ventas = ventaRepository.count();
+
+        assertThatThrownBy(() -> ventaService.registrarCobroQr(cobroId))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("ya tiene una venta");
+
+        assertThat(ventaRepository.count()).isEqualTo(ventas);
+        assertThat(stockDe(gaseosa)).isEqualByComparingTo("8");
+        assertThat(ventaDelCobro(cobroId)).isEqualTo(primera.getId());
+    }
+
+    @Test
+    @DisplayName("dos registros simultáneos del mismo cobro con QR generan una sola venta")
+    void cobroQrSimultaneo() throws Exception {
+        Long cajaId = abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        Long cobroId = crearCobroQr(EstadoCobroQr.ACREDITADO, cajaId, gaseosa);
+        long ventas = ventaRepository.count();
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch largada = new CountDownLatch(1);
+
+        try {
+            List<Future<Boolean>> intentos = new ArrayList<>();
+            for (int i = 0; i < 2; i++) {
+                intentos.add(pool.submit(() -> {
+                    largada.await();
+                    try {
+                        ventaService.registrarCobroQr(cobroId);
+                        return true;
+                    } catch (RuntimeException e) {
+                        return false;
+                    }
+                }));
+            }
+            largada.countDown();
+
+            int registradas = 0;
+            for (Future<Boolean> intento : intentos) {
+                registradas += intento.get(30, TimeUnit.SECONDS) ? 1 : 0;
+            }
+
+            assertThat(registradas).isEqualTo(1);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(ventaRepository.count()).isEqualTo(ventas + 1);
+        assertThat(stockDe(gaseosa)).isEqualByComparingTo("8");
+        assertThat(ventaDelCobro(cobroId)).isNotNull();
+    }
+
+    @Test
+    @DisplayName("sin pago acreditado no se registra la venta de un cobro con QR")
+    void cobroQrSinAcreditar() {
+        Long cajaId = abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        long ventas = ventaRepository.count();
+
+        for (EstadoCobroQr estado : List.of(EstadoCobroQr.ESPERANDO_PAGO, EstadoCobroQr.CANCELADO,
+                EstadoCobroQr.VENCIDO, EstadoCobroQr.RECHAZADO)) {
+
+            Long cobroId = crearCobroQr(estado, cajaId, gaseosa);
+
+            assertThatThrownBy(() -> ventaService.registrarCobroQr(cobroId))
+                    .isInstanceOf(BusinessException.class)
+                    .hasMessageContaining("no está acreditado");
+        }
+
+        assertThat(ventaRepository.count()).isEqualTo(ventas);
+        assertThat(stockDe(gaseosa)).isEqualByComparingTo("10");
+    }
+
+    @Test
+    @DisplayName("la venta de un cobro con QR no se registra si su caja ya se cerró o falta stock")
+    void cobroQrCajaCerradaOSinStock() {
+        Long cajaId = abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        Long cobroCajaCerrada = crearCobroQr(EstadoCobroQr.ACREDITADO, cajaId, gaseosa);
+        cerrarCaja(cajaId);
+
+        assertThatThrownBy(() -> ventaService.registrarCobroQr(cobroCajaCerrada))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("ya está cerrada");
+
+        Long poco = crearProducto("Poco", "1500.00", "1", UnidadMedida.UNIDAD, true);
+        Long cobroSinStock = crearCobroQr(EstadoCobroQr.ACREDITADO, null, poco);
+
+        assertThatThrownBy(() -> ventaService.registrarCobroQr(cobroSinStock))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("Stock insuficiente");
+
+        assertThat(ventaDelCobro(cobroCajaCerrada)).isNull();
+        assertThat(ventaDelCobro(cobroSinStock)).isNull();
+        assertThat(stockDe(poco)).isEqualByComparingTo("1");
+    }
+
+    @Test
+    @DisplayName("registrarCobroQr() requiere VENTA_CREAR")
+    void cobroQrRequierePermiso() {
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        Long cobroId = crearCobroQr(EstadoCobroQr.ACREDITADO, null, gaseosa);
+
+        sesionUsuario.iniciarSesion(usuario, EnumSet.of(PermisoCodigo.VENTA_VER));
+
+        assertThatThrownBy(() -> ventaService.registrarCobroQr(cobroId))
+                .isInstanceOf(AuthorizationException.class);
     }
 
 }

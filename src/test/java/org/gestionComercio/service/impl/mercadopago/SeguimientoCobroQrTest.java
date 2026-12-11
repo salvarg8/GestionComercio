@@ -40,6 +40,11 @@ class SeguimientoCobroQrTest {
         }
 
         @Override
+        public boolean disponible() {
+            return true;
+        }
+
+        @Override
         public CobroQrDto iniciar(VentaDto venta) {
             throw new UnsupportedOperationException();
         }

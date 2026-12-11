@@ -17,8 +17,10 @@ import java.util.regex.Pattern;
 
 /**
  * Cliente de la API de Orders de Mercado Pago para cobros con QR, en modo
- * estático (decisión de COM45): la order se asocia a la caja por su
- * external_id y el cliente escanea el QR impreso de esa caja.
+ * híbrido: la order se asocia a la caja por su external_id, así que el
+ * cliente puede escanear el QR impreso de esa caja (como en el modo estático
+ * decidido en COM45), y además Mercado Pago devuelve el QR propio del cobro
+ * (type_response.qr_data) para mostrarlo en el punto de venta (COM49).
  *
  * <p>Documentación:
  * <a href="https://www.mercadopago.com.ar/developers/es/reference/in-person-payments/qr-code/orders/create-order/post">crear order</a>,
@@ -29,7 +31,7 @@ import java.util.regex.Pattern;
 public class ClienteMercadoPagoOrders implements ClienteMercadoPago {
 
     static final String RUTA = "/v1/orders";
-    static final String MODO_QR = "static";
+    static final String MODO_QR = "hybrid";
 
     /** Límites de la API. */
     static final int DESCRIPCION_MAX = 150;
@@ -214,8 +216,10 @@ public class ClienteMercadoPagoOrders implements ClienteMercadoPago {
                     + status + "/" + detalle + "). Vuelva a consultarlo.");
         }
 
+        // El QR del cobro viene sólo en la respuesta de la creación.
         return new OrderMercadoPago(id, texto(nodo, "external_reference"), estado,
-                status + (detalle == null ? "" : "/" + detalle), importe(nodo));
+                status + (detalle == null ? "" : "/" + detalle), importe(nodo),
+                texto(nodo.path("type_response"), "qr_data"));
     }
 
     /**

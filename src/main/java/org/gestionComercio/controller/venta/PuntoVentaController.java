@@ -8,6 +8,8 @@ import javafx.css.PseudoClass;
 import javafx.fxml.FXML;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBar;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TableCell;
@@ -32,22 +34,27 @@ import org.gestionComercio.dto.arca.ComprobanteArcaDto;
 import org.gestionComercio.dto.caja.EstadoEfectivoCaja;
 import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.configuracion.ConfiguracionDto;
+import org.gestionComercio.dto.mercadopago.CobroQrDto;
 import org.gestionComercio.dto.producto.ProductoDto;
 import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.enums.ComprobantePorDefecto;
+import org.gestionComercio.enums.EstadoCobroQr;
 import org.gestionComercio.enums.FormaPago;
 import org.gestionComercio.enums.TipoComprobante;
 import org.gestionComercio.exception.BusinessException;
 import org.gestionComercio.navigation.AppView;
 import org.gestionComercio.navigation.Navigator;
+import org.gestionComercio.service.CobroQrService;
 import org.gestionComercio.service.ConfiguracionService;
 import org.gestionComercio.service.FacturacionElectronicaService;
 import org.gestionComercio.service.VentaService;
+import org.gestionComercio.service.impl.mercadopago.SeguimientoCobroQr;
 import org.gestionComercio.util.CantidadUtils;
 import org.gestionComercio.util.NumberUtils;
 import org.gestionComercio.util.dialog.Dialogs;
 import org.gestionComercio.view.component.ComboBoxBusqueda;
 import org.gestionComercio.view.component.SeleccionProductoDialog;
+import org.gestionComercio.view.component.TareaEnSegundoPlano;
 import org.gestionComercio.view.component.table.RowActionsTableCell;
 import org.gestionComercio.view.component.table.RowActionsTableCell.Accion;
 import org.kordamp.ikonli.fontawesome6.FontAwesomeSolid;
@@ -72,6 +79,12 @@ import java.util.stream.Collectors;
  * la caja. La forma de pago, el comprobante y el redondeo del total salen de
  * la configuración. Antes de confirmar vuelve a controlar el stock y, si
  * falta para algún producto, los informa todos juntos sin registrar nada.
+ *
+ * <p>Si esta PC puede cobrar con QR de Mercado Pago, Mercado Pago se ofrece
+ * con verificación automática (se crea el cobro, se espera el pago en
+ * {@link EsperaCobroQrDialog} y la venta se registra recién cuando se
+ * acredita, con {@link VentaService#registrarCobroQr}) o manual, sin
+ * verificación, que se registra como hasta ahora.
  */
 @Controller
 @RequiredArgsConstructor
@@ -156,7 +169,7 @@ public class PuntoVentaController extends AbstractController {
     private ComboBox<ClienteDto> cmbCliente;
 
     @FXML
-    private ComboBox<FormaPago> cmbFormaPago;
+    private ComboBox<OpcionPago> cmbFormaPago;
 
     @FXML
     private Label lblSubtotal;
@@ -192,8 +205,20 @@ public class PuntoVentaController extends AbstractController {
     private final AutorizacionComprobantes autorizacion;
 
     private final ConfiguracionService configuracionService;
+    private final CobroQrService cobroQrService;
+    private final SeguimientoCobroQr seguimientoCobroQr;
 
     private final CarritoVenta carrito = new CarritoVenta();
+
+    /** Si esta PC puede cobrar con QR de Mercado Pago (se consulta al abrir la pantalla). */
+    private boolean qrDisponible;
+
+    /**
+     * Último cobro con QR de esta venta que no se resolvió: quedó pendiente
+     * (no se pudo confirmar el pago ni la cancelación) o se acreditó y no se
+     * pudo registrar su venta. Antes de volver a cobrar se avisa y se ofrece retomarlo.
+     */
+    private CobroQrDto cobroSinResolver;
 
     /** Si se ofrecen facturas electrónicas (se consulta al abrir la pantalla). */
     private boolean facturacionHabilitada;
@@ -212,7 +237,9 @@ public class PuntoVentaController extends AbstractController {
         configurarTabla();
         configurarCliente();
 
-        cmbFormaPago.getItems().setAll(FormaPago.delPuntoDeVenta());
+        execute(() -> qrDisponible = cobroQrService.disponible());
+
+        cmbFormaPago.getItems().setAll(OpcionPago.delPuntoDeVenta(qrDisponible));
         cmbFormaPago.setValue(formaPagoPorDefecto());
 
         configurarComprobantes();
@@ -253,7 +280,7 @@ public class PuntoVentaController extends AbstractController {
         cmbTipoComprobante.valueProperty().addListener((obs, o, n) -> mostrarAvisoFactura());
 
         cmbFormaPago.valueProperty().addListener((obs, o, n) -> {
-            mostrar(panelEfectivo, n == FormaPago.EFECTIVO);
+            mostrar(panelEfectivo, n != null && n.efectivo());
             actualizarTotales();
         });
 
@@ -444,9 +471,19 @@ public class PuntoVentaController extends AbstractController {
         };
     }
 
-    private FormaPago formaPagoPorDefecto() {
-        FormaPago forma = configuracion.getFormaPagoPorDefecto();
-        return forma != null && cmbFormaPago.getItems().contains(forma) ? forma : FormaPago.EFECTIVO;
+    /** La de la configuración; Mercado Pago es con QR si esta PC puede cobrar con QR. */
+    private OpcionPago formaPagoPorDefecto() {
+        return OpcionPago.porDefecto(cmbFormaPago.getItems(), configuracion.getFormaPagoPorDefecto());
+    }
+
+    private FormaPago formaPagoElegida() {
+        OpcionPago opcion = cmbFormaPago.getValue();
+        return opcion == null ? null : opcion.formaPago();
+    }
+
+    private boolean cobraConQr() {
+        OpcionPago opcion = cmbFormaPago.getValue();
+        return opcion != null && opcion.conQr();
     }
 
     private void mostrarAvisoFactura() {
@@ -463,7 +500,7 @@ public class PuntoVentaController extends AbstractController {
      * ofrece imprimirla. Si no, la venta queda registrada con la factura
      * pendiente y se informa el motivo.
      */
-    private void autorizarFactura(VentaDto guardada, Cobro cobro) {
+    private void autorizarFactura(VentaDto guardada, String encabezado, String totales) {
 
         autorizacion.autorizar(guardada.getId(), (comprobantes, resultado) -> {
 
@@ -472,7 +509,7 @@ public class PuntoVentaController extends AbstractController {
                     .findFirst()
                     .orElse(null);
 
-            String registro = "Se registró la venta.\n" + totales(guardada, cobro) + "\n\n" + resultado.mensaje();
+            String registro = encabezado + "Se registró la venta.\n" + totales + "\n\n" + resultado.mensaje();
 
             if (factura != null && factura.isAutorizado()) {
 
@@ -710,7 +747,7 @@ public class PuntoVentaController extends AbstractController {
 
     private Cobro calcularCobro() {
         return CarritoVenta.cobrar(carrito.subtotal(), txtDescuento.getText(),
-                cmbFormaPago.getValue() == FormaPago.EFECTIVO, txtPagaCon.getText(), configuracion.getRedondeo());
+                formaPagoElegida() == FormaPago.EFECTIVO, txtPagaCon.getText(), configuracion.getRedondeo());
     }
 
     private void actualizarTotales() {
@@ -734,6 +771,11 @@ public class PuntoVentaController extends AbstractController {
             return;
         }
 
+        // Antes de volver a cobrar, el cobro con QR anterior se retoma o se deja de lado a sabiendas.
+        if (cobroSinResolver != null && !resolverCobroAnterior()) {
+            return;
+        }
+
         // Con la caja bloqueada se vuelve a consultar: pudo haberse retirado dinero desde otra pantalla.
         if (cajaBloqueada()) {
 
@@ -752,7 +794,9 @@ public class PuntoVentaController extends AbstractController {
             return;
         }
 
+        boolean conQr = cobraConQr();
         boolean[] registrada = {false};
+        boolean[] cobrando = {false};
 
         execute(() -> {
 
@@ -766,41 +810,44 @@ public class PuntoVentaController extends AbstractController {
                 return;
             }
 
-            if (!confirm("Confirmar venta", resumen(cobro))) {
+            if (conQr) {
+                if (!Dialogs.confirmar("Cobrar con QR", resumen(cobro) + "\n\nSe crea el cobro en Mercado Pago "
+                        + "y se espera el pago: la venta se registra cuando se acredita.", "Cobrar", false)) {
+                    return;
+                }
+            } else if (!confirm("Confirmar venta", resumen(cobro))) {
                 return;
             }
 
             ClienteDto cliente = cmbCliente.getValue();
 
-            VentaDto guardada = ventaService.registrar(VentaDto.builder()
+            VentaDto pedido = VentaDto.builder()
                     .tipoComprobante(cmbTipoComprobante.getValue())
                     .clienteId(cliente == null ? null : cliente.getId())
-                    .formaPago(cmbFormaPago.getValue())
+                    .formaPago(formaPagoElegida())
                     .descuento(cobro.descuento())
                     .detalles(new ArrayList<>(carrito.toDetalles()))
-                    .build());
+                    .build();
+
+            if (conQr) {
+                cobrando[0] = true;
+                iniciarCobroQr(pedido);
+                return;
+            }
+
+            VentaDto guardada = ventaService.registrar(pedido);
 
             registrada[0] = true;
 
             nuevaVenta();
 
-            if (guardada.getTipoComprobante() != null && guardada.getTipoComprobante().esElectronico()) {
-                autorizarFactura(guardada, cobro);
-                return;
-            }
-
-            String registro = "Se registró la venta " + guardada.getComprobante() + ".\n\n"
-                    + totales(guardada, cobro)
-                    + "\n\n¿Desea imprimir el comprobante?";
-
-            // La venta ya quedó registrada: si falla la impresión se avisa aparte
-            // y se puede reimprimir desde el listado de ventas.
-            if (Dialogs.confirmar("Venta registrada", registro, "Imprimir", false)) {
-                execute(() -> impresionComprobante.imprimir(guardada));
-            }
-
-            enfocarBusqueda();
+            mostrarRegistrada(guardada, "", totales(guardada, cobro));
         });
+
+        // El cobro con QR sigue en segundo plano: él se ocupa de lo que viene después.
+        if (cobrando[0]) {
+            return;
+        }
 
         // Si se cerró la caja (o se bloqueó por exceso de efectivo) mientras tanto, la pantalla lo muestra.
         if (!registrada[0]) {
@@ -810,6 +857,179 @@ public class PuntoVentaController extends AbstractController {
 
         // Después de la venta (y de sus carteles), avisa si recién se alcanzó el monto o se bloqueó la caja.
         execute(() -> actualizarEfectivo(true));
+    }
+
+    /**
+     * Factura electrónica: pide el CAE. Si no, ofrece imprimir el comprobante.
+     *
+     * @param encabezado texto antes de "Se registró la venta" (vacío o terminado en salto de línea)
+     */
+    private void mostrarRegistrada(VentaDto guardada, String encabezado, String totales) {
+
+        if (guardada.getTipoComprobante() != null && guardada.getTipoComprobante().esElectronico()) {
+            autorizarFactura(guardada, encabezado, totales);
+            return;
+        }
+
+        String registro = encabezado + "Se registró la venta " + guardada.getComprobante() + ".\n\n"
+                + totales
+                + "\n\n¿Desea imprimir el comprobante?";
+
+        // La venta ya quedó registrada: si falla la impresión se avisa aparte
+        // y se puede reimprimir desde el listado de ventas.
+        if (Dialogs.confirmar("Venta registrada", registro, "Imprimir", false)) {
+            execute(() -> impresionComprobante.imprimir(guardada));
+        }
+
+        enfocarBusqueda();
+    }
+
+    // ------------------------------------------------------------------
+    // Cobro con QR de Mercado Pago
+    // ------------------------------------------------------------------
+
+    /**
+     * Crea el cobro en Mercado Pago (fuera del hilo de la interfaz) y espera
+     * el pago. El servicio vuelve a validar la venta, el stock y la caja, y
+     * fija los precios: un cambio de precio durante la espera no cambia lo cobrado.
+     */
+    private void iniciarCobroQr(VentaDto pedido) {
+
+        TareaEnSegundoPlano.ejecutar("Creando el cobro en Mercado Pago…",
+                () -> cobroQrService.iniciar(pedido),
+                cobroQr -> esperarPago(cobroQr, false),
+                error -> {
+                    TareaEnSegundoPlano.mostrarError(error);
+                    // Si se cerró la caja o se bloqueó por exceso de efectivo, la pantalla lo muestra.
+                    verificarCaja();
+                });
+    }
+
+    /**
+     * Muestra la ventana "Esperando pago". Con el pago acreditado registra la
+     * venta; si el cobro queda pendiente, lo recuerda para avisar antes de
+     * volver a cobrar.
+     *
+     * @param retomar true si es un cobro anterior: se consulta su estado apenas se abre
+     */
+    private void esperarPago(CobroQrDto cobroQr, boolean retomar) {
+
+        EsperaCobroQrDialog.Salida salida =
+                new EsperaCobroQrDialog(cobroQrService, seguimientoCobroQr, cobroQr, retomar).mostrar();
+
+        CobroQrDto resultado = salida.cobro();
+
+        switch (salida.resultado()) {
+
+            case ACREDITADO -> registrarCobroQr(resultado);
+
+            case DESCARTADO -> {
+                cobroSinResolver = null;
+                if (resultado.getEstado() == EstadoCobroQr.CANCELADO) {
+                    info("Se canceló el cobro con QR. La venta no se registró: puede cobrarla de nuevo "
+                            + "o con otra forma de pago.");
+                }
+                enfocarBusqueda();
+            }
+
+            case PENDIENTE -> {
+                cobroSinResolver = resultado;
+                warning("El cobro con QR de " + VentaFormato.importe(resultado.getImporte()) + " (referencia "
+                        + resultado.getReferencia() + ") quedó pendiente y la venta no se registró.\n\n"
+                        + "Antes de volver a cobrar esta venta se le ofrecerá retomarlo.");
+                enfocarBusqueda();
+            }
+        }
+    }
+
+    /**
+     * Registra la venta del cobro acreditado con lo cobrado. Si no se puede,
+     * el cobro queda acreditado sin venta y se ofrece registrarla de nuevo
+     * antes del próximo cobro.
+     */
+    private void registrarCobroQr(CobroQrDto cobroQr) {
+
+        VentaDto guardada;
+
+        try {
+            guardada = ventaService.registrarCobroQr(cobroQr.getId());
+        } catch (BusinessException e) {
+            noSeRegistroLaVenta(cobroQr, e.getMessage());
+            return;
+        } catch (RuntimeException e) {
+            noSeRegistroLaVenta(cobroQr, "ocurrió un error inesperado. Si el problema persiste, comuníquese "
+                    + "con soporte.");
+            return;
+        }
+
+        cobroSinResolver = null;
+
+        nuevaVenta();
+
+        mostrarRegistrada(guardada, "Mercado Pago acreditó el pago.\n",
+                "Total cobrado: " + VentaFormato.importe(guardada.getTotal()));
+
+        // Mantiene el comportamiento de una venta normal (el aviso del efectivo de la caja).
+        execute(() -> actualizarEfectivo(true));
+    }
+
+    private void noSeRegistroLaVenta(CobroQrDto cobroQr, String motivo) {
+
+        cobroSinResolver = cobroQr;
+
+        Dialogs.error("Pago acreditado sin venta", "Mercado Pago acreditó el pago de "
+                + VentaFormato.importe(cobroQr.getImporte()) + " (referencia " + cobroQr.getReferencia()
+                + "), pero no se pudo registrar la venta: " + motivo
+                + "\n\nNo vuelva a cobrarle al cliente. Al confirmar de nuevo se le ofrecerá registrar la "
+                + "venta de este cobro.");
+    }
+
+    /**
+     * Avisa que hay un cobro con QR anterior sin resolver y ofrece retomarlo
+     * (o registrar su venta, si ya se acreditó).
+     *
+     * @return true si se decide cobrar de nuevo igual
+     */
+    private boolean resolverCobroAnterior() {
+
+        CobroQrDto anterior = cobroSinResolver;
+        boolean acreditado = anterior.getEstado() == EstadoCobroQr.ACREDITADO;
+        String importe = VentaFormato.importe(anterior.getImporte());
+
+        ButtonType retomar = new ButtonType(acreditado ? "Registrar su venta" : "Retomar cobro",
+                ButtonBar.ButtonData.OK_DONE);
+        ButtonType cobrarIgual = new ButtonType("Cobrar de nuevo igual", ButtonBar.ButtonData.OTHER);
+
+        Label texto = new Label(acreditado
+                ? "Mercado Pago acreditó un cobro con QR de " + importe + " (referencia " + anterior.getReferencia()
+                        + ") y su venta no se registró.\n\nRegístrela antes de volver a cobrar: se registra con "
+                        + "los productos y precios cobrados, y la pantalla queda lista para otra venta."
+                : "Hay un cobro con QR de " + importe + " (referencia " + anterior.getReferencia()
+                        + ") que no se resolvió. Si el cliente lo paga, el dinero ingresa aunque se le cobre "
+                        + "de nuevo.\n\nRetómelo para ver si se pagó o para cancelarlo. Si se pagó, se registra "
+                        + "la venta con los productos y precios de ese cobro.");
+        texto.setWrapText(true);
+        texto.setMaxWidth(380);
+
+        Optional<ButtonType> respuesta = Dialogs.crear(Dialogs.Tipo.ADVERTENCIA, "Cobro con QR sin resolver",
+                texto, Dialogs.CANCELAR, cobrarIgual, retomar).showAndWait();
+
+        if (respuesta.isEmpty() || respuesta.get() == Dialogs.CANCELAR) {
+            return false;
+        }
+
+        if (respuesta.get() == retomar) {
+            if (acreditado) {
+                registrarCobroQr(anterior);
+            } else {
+                esperarPago(anterior, true);
+            }
+            return false;
+        }
+
+        // Advertido: el cobro anterior se deja de lado (queda registrado en la base).
+        cobroSinResolver = null;
+        return true;
     }
 
     private String resumen(Cobro cobro) {
@@ -843,10 +1063,19 @@ public class PuntoVentaController extends AbstractController {
 
     private void vaciar() {
 
-        if (!carrito.estaVacio()
-                && !confirm("Vaciar venta", "¿Quitar todos los productos de la venta actual?")) {
+        String pregunta = "¿Quitar todos los productos de la venta actual?";
+
+        if (cobroSinResolver != null) {
+            pregunta += "\n\nEl cobro con QR de " + VentaFormato.importe(cobroSinResolver.getImporte())
+                    + " (referencia " + cobroSinResolver.getReferencia() + ") sigue sin resolver y esta "
+                    + "pantalla deja de seguirlo. Si el cliente lo paga, revíselo en Mercado Pago.";
+        }
+
+        if ((!carrito.estaVacio() || cobroSinResolver != null) && !confirm("Vaciar venta", pregunta)) {
             return;
         }
+
+        cobroSinResolver = null;
 
         nuevaVenta();
         enfocarBusqueda();

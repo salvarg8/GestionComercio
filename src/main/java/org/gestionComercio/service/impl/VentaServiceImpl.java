@@ -12,13 +12,16 @@ import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.dto.venta.VentasPorCaja;
 import org.gestionComercio.entity.Caja;
 import org.gestionComercio.entity.Cliente;
+import org.gestionComercio.entity.CobroQr;
 import org.gestionComercio.entity.ComprobanteArca;
+import org.gestionComercio.entity.DetalleCobroQr;
 import org.gestionComercio.entity.DetalleVenta;
 import org.gestionComercio.entity.MovimientoCaja;
 import org.gestionComercio.entity.Producto;
 import org.gestionComercio.entity.Usuario;
 import org.gestionComercio.entity.Venta;
 import org.gestionComercio.enums.EstadoCaja;
+import org.gestionComercio.enums.EstadoCobroQr;
 import org.gestionComercio.enums.EstadoRegistro;
 import org.gestionComercio.enums.EstadoVenta;
 import org.gestionComercio.enums.FormaPago;
@@ -35,6 +38,7 @@ import org.gestionComercio.mapper.ProductoMapper;
 import org.gestionComercio.mapper.VentaMapper;
 import org.gestionComercio.repository.CajaRepository;
 import org.gestionComercio.repository.ClienteRepository;
+import org.gestionComercio.repository.CobroQrRepository;
 import org.gestionComercio.repository.MovimientoCajaRepository;
 import org.gestionComercio.repository.NumeradorComprobanteRepository;
 import org.gestionComercio.repository.ProductoRepository;
@@ -91,6 +95,7 @@ public class VentaServiceImpl implements VentaService {
     private final SesionUsuario sesionUsuario;
     private final ConfiguracionService configuracionService;
     private final ControlEfectivoCaja controlEfectivoCaja;
+    private final CobroQrRepository cobroQrRepository;
 
     @Override
     public VentaDto registrar(VentaDto dto) {
@@ -127,7 +132,56 @@ public class VentaServiceImpl implements VentaService {
             throw new ValidationException(result);
         }
 
-        Venta venta = armarVenta(dto, usuario, caja, configuracion.getRedondeo());
+        return ventaMapper.toDto(guardar(armarVenta(dto, usuario, caja, configuracion.getRedondeo())));
+    }
+
+    @Override
+    public VentaDto registrarCobroQr(Long cobroId) {
+
+        sesionUsuario.requerirPermiso(PermisoCodigo.VENTA_CREAR);
+
+        if (cobroId == null) {
+            throw new BusinessException("Debe indicar el cobro con QR.");
+        }
+
+        CobroQr cobro = cobroQrRepository.findConDetallesById(cobroId)
+                .orElseThrow(() -> new EntityNotFoundException("No existe un cobro con QR con ID: " + cobroId));
+
+        if (cobro.getVenta() != null) {
+            throw new BusinessException("El cobro con QR " + cobro.getReferencia()
+                    + " ya tiene una venta registrada.");
+        }
+
+        if (cobro.getEstado() != EstadoCobroQr.ACREDITADO) {
+            throw new BusinessException("El cobro con QR " + cobro.getReferencia() + " no está acreditado ("
+                    + cobro.getEstado().getDescripcion().toLowerCase() + "): no se puede registrar su venta.");
+        }
+
+        // No se controla el efectivo de la caja: un cobro con QR no le suma efectivo.
+        if (cobro.getCaja() != null && cobro.getCaja().getEstadoCaja() != EstadoCaja.ABIERTA) {
+            throw new BusinessException("La caja en la que se inició el cobro con QR " + cobro.getReferencia()
+                    + " ya está cerrada. El pago quedó acreditado sin venta.");
+        }
+
+        Venta venta = guardar(armarVenta(cobro));
+
+        // Antes de asignar la venta al cobro: esa actualización vacía el contexto de persistencia.
+        VentaDto guardada = ventaMapper.toDto(venta);
+
+        // Si otra transacción registró la venta de este cobro a la vez, ésta se revierte entera.
+        if (cobroQrRepository.asignarVenta(cobro.getId(), venta.getId()) == 0) {
+            throw new BusinessException("El cobro con QR " + cobro.getReferencia()
+                    + " no está acreditado o ya tiene una venta registrada.");
+        }
+
+        return guardada;
+    }
+
+    /**
+     * Numera (salvo las facturas), guarda la venta, registra su factura, la
+     * salida de stock y, si es en efectivo con caja, el ingreso en la caja.
+     */
+    private Venta guardar(Venta venta) {
 
         // Las facturas no usan la numeración interna: su número lo da ARCA al autorizarlas.
         if (!venta.getTipoComprobante().esFactura()) {
@@ -145,6 +199,8 @@ public class VentaServiceImpl implements VentaService {
         inventarioComprobanteService.registrarSalidas(
                 OrigenMovimientoInventario.VENTA, venta.getId(), lineasDeInventario(venta), referencia);
 
+        Caja caja = venta.getCaja();
+
         if (caja != null && venta.getFormaPago() == FormaPago.EFECTIVO && venta.getTotal().signum() > 0) {
 
             movimientoCajaRepository.save(MovimientoCaja.builder()
@@ -153,11 +209,11 @@ public class VentaServiceImpl implements VentaService {
                     .descripcion(referencia)
                     .importe(venta.getTotal())
                     .caja(caja)
-                    .usuario(usuario)
+                    .usuario(venta.getUsuario())
                     .build());
         }
 
-        return ventaMapper.toDto(venta);
+        return venta;
     }
 
     @Override
@@ -387,40 +443,7 @@ public class VentaServiceImpl implements VentaService {
 
         sesionUsuario.requerirPermiso(PermisoCodigo.VENTA_CREAR);
 
-        if (detalles == null || detalles.isEmpty()) {
-            return List.of();
-        }
-
-        Map<Long, BigDecimal> cantidades = new LinkedHashMap<>();
-
-        for (DetalleVentaDto detalle : detalles) {
-            if (detalle != null && detalle.getProductoId() != null && detalle.getCantidad() != null) {
-                cantidades.merge(detalle.getProductoId(), detalle.getCantidad(), BigDecimal::add);
-            }
-        }
-
-        Map<Long, Producto> productos = productoRepository.findAllById(cantidades.keySet()).stream()
-                .collect(Collectors.toMap(Producto::getId, Function.identity()));
-
-        List<String> faltantes = new ArrayList<>();
-
-        cantidades.forEach((productoId, cantidad) -> {
-
-            Producto producto = productos.get(productoId);
-
-            if (producto == null
-                    || !Boolean.TRUE.equals(producto.getManejaStock())
-                    || Boolean.TRUE.equals(producto.getPermiteStockNegativo())
-                    || producto.getStock().compareTo(cantidad) >= 0) {
-                return;
-            }
-
-            faltantes.add("Stock insuficiente para \"" + producto.getNombre() + "\": disponible "
-                    + CantidadUtils.formatear(producto.getStock()) + ", solicitado "
-                    + CantidadUtils.formatear(cantidad) + ".");
-        });
-
-        return faltantes;
+        return StockDisponible.faltantes(productoRepository, detalles);
     }
 
     /** @return el motivo recortado */
@@ -561,6 +584,39 @@ public class VentaServiceImpl implements VentaService {
         venta.setSubtotal(subtotal);
         venta.setDescuento(descuento.add(total.subtract(redondeado)));
         venta.setTotal(redondeado);
+
+        return venta;
+    }
+
+    /**
+     * Arma la venta de un cobro con QR acreditado con lo que se cobró: los
+     * renglones con su precio, el descuento y el total del cobro (no los
+     * precios actuales), su cliente, comprobante, vendedor y caja.
+     */
+    private static Venta armarVenta(CobroQr cobro) {
+
+        Venta venta = Venta.builder()
+                .fecha(LocalDateTime.now())
+                .tipoComprobante(cobro.getTipoComprobante())
+                .formaPago(FormaPago.MERCADO_PAGO)
+                .cliente(cobro.getCliente())
+                .usuario(cobro.getUsuario())
+                .caja(cobro.getCaja())
+                .estadoVenta(EstadoVenta.PAGADA)
+                .subtotal(cobro.getSubtotal())
+                .descuento(cobro.getDescuento())
+                .total(cobro.getImporte())
+                .build();
+
+        for (DetalleCobroQr renglon : cobro.getDetalles()) {
+            venta.getDetalles().add(DetalleVenta.builder()
+                    .venta(venta)
+                    .producto(renglon.getProducto())
+                    .cantidad(renglon.getCantidad())
+                    .precioUnitario(renglon.getPrecioUnitario())
+                    .subtotal(renglon.getSubtotal())
+                    .build());
+        }
 
         return venta;
     }

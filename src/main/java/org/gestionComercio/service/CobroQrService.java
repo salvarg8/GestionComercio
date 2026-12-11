@@ -18,10 +18,18 @@ import org.gestionComercio.dto.venta.VentaDto;
 public interface CobroQrService {
 
     /**
+     * Si en esta PC se puede cobrar con QR: la licencia incluye el módulo, los
+     * cobros con QR están habilitados y la PC tiene una caja de Mercado Pago.
+     * No controla la clave del token ni consulta a Mercado Pago. Requiere VENTA_CREAR.
+     */
+    boolean disponible();
+
+    /**
      * Inicia el cobro de una venta todavía no registrada. Requiere VENTA_CREAR,
      * el módulo COBRO_QR y los cobros con QR habilitados.
      *
-     * <p>Valida la venta y la caja como al registrarla, toma el precio actual
+     * <p>Valida la venta y la caja como al registrarla y el stock actual (para
+     * no cobrar una venta que después no se podría registrar), toma el precio actual
      * de cada producto y calcula los totales como la venta; esos precios e
      * importe quedan fijos en el cobro. La forma de pago es MERCADO_PAGO.
      *
@@ -29,7 +37,7 @@ public interface CobroQrService {
      *         RESULTADO_DESCONOCIDO si no se sabe, ERROR si la rechazó
      * @throws org.gestionComercio.exception.ValidationException si la venta no es válida
      * @throws org.gestionComercio.exception.BusinessException si falta la caja, la caja está
-     *         bloqueada por efectivo, el total es cero o Mercado Pago no está configurado
+     *         bloqueada por efectivo, falta stock, el total es cero o Mercado Pago no está configurado
      */
     CobroQrDto iniciar(VentaDto venta);
 

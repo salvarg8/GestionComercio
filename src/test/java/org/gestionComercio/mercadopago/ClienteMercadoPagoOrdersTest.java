@@ -38,6 +38,7 @@ class ClienteMercadoPagoOrdersTest {
     private static final String TOKEN = "APP_USR-1234-tokendeprueba";
     private static final CredencialMercadoPago CREDENCIAL = new CredencialMercadoPago(TOKEN, "CAJA001");
     private static final String REFERENCIA = "GC-6f1c1a3e-6a59-4c55-9d3b-2b0f8b0c1d2e";
+    private static final String QR_DATA = "00020101021243650016COM.MERCADOLIBRE0201306364";
 
     private final ObjectMapper json = new ObjectMapper();
 
@@ -124,7 +125,7 @@ class ClienteMercadoPagoOrdersTest {
             String[] previo = idempotencia.get(clave);
             if (previo != null) {
                 return previo[0].equals(cuerpo)
-                        ? new Object[]{201, orders.get(previo[1]).toString()}
+                        ? new Object[]{201, conQr(orders.get(previo[1]), json.readTree(cuerpo)).toString()}
                         : error(409, "idempotency_key_already_used", "idempotency key already used");
             }
             JsonNode pedido = json.readTree(cuerpo);
@@ -144,7 +145,7 @@ class ClienteMercadoPagoOrdersTest {
                     .put("status", "created").put("status_detail", "ready_to_process");
             orders.put(id, order);
             idempotencia.put(clave, new String[]{cuerpo, id});
-            return new Object[]{201, order.toString()};
+            return new Object[]{201, conQr(order, pedido).toString()};
         }
 
         String[] partes = ruta.split("/");
@@ -192,6 +193,20 @@ class ClienteMercadoPagoOrdersTest {
         }
 
         return error(404, "not_found", "not found");
+    }
+
+    /**
+     * La respuesta de la creación: en modo híbrido o dinámico incluye el QR
+     * del cobro (type_response.qr_data). La consulta de la order no lo trae.
+     */
+    private static ObjectNode conQr(ObjectNode order, JsonNode pedido) {
+        String modo = pedido.path("config").path("qr").path("mode").asText();
+        if (!modo.equals("hybrid") && !modo.equals("dynamic")) {
+            return order;
+        }
+        ObjectNode respuesta = order.deepCopy();
+        respuesta.putObject("type_response").put("qr_data", QR_DATA + order.path("id").asText());
+        return respuesta;
     }
 
     private Object[] error(int status, String codigo, String mensaje) {
@@ -259,7 +274,8 @@ class ClienteMercadoPagoOrdersTest {
         assertThat(cuerpo.path("expiration_time").asText()).isEqualTo("PT600S");
         assertThat(cuerpo.path("description").asText()).isEqualTo("Compra $ 1.500,50");
         assertThat(cuerpo.path("config").path("qr").path("external_pos_id").asText()).isEqualTo("CAJA001");
-        assertThat(cuerpo.path("config").path("qr").path("mode").asText()).isEqualTo("static");
+        assertThat(cuerpo.path("config").path("qr").path("mode").asText()).isEqualTo("hybrid");
+        assertThat(order.qrData()).isEqualTo(QR_DATA + order.id());
         assertThat(cuerpo.path("transactions").path("payments")).hasSize(1);
         assertThat(cuerpo.path("transactions").path("payments").path(0).path("amount").asText()).isEqualTo("1500.50");
         assertThat(cuerpo.path("items")).hasSize(1);
@@ -275,7 +291,11 @@ class ClienteMercadoPagoOrdersTest {
         OrderMercadoPago segunda = cliente.crear(CREDENCIAL, pedido());
 
         assertThat(segunda.id()).isEqualTo(primera.id());
+        assertThat(segunda.qrData()).isEqualTo(primera.qrData()).isNotNull();
         assertThat(orders).hasSize(1);
+
+        // La consulta de la order no trae el QR del cobro.
+        assertThat(cliente.consultar(CREDENCIAL, primera.id()).qrData()).isNull();
     }
 
     @Test
