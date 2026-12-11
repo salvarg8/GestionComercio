@@ -46,7 +46,7 @@ class SucursalesMercadoPagoHttpTest {
         servidor.createContext("/", this::responder);
         servidor.start();
         api = new SucursalesMercadoPagoHttp(new MercadoPagoHttp(new MercadoPagoProperties(null,
-                Duration.ofSeconds(5), null, null, "http://127.0.0.1:" + servidor.getAddress().getPort())));
+                Duration.ofSeconds(5), null, null, null, "http://127.0.0.1:" + servidor.getAddress().getPort())));
     }
 
     @AfterEach

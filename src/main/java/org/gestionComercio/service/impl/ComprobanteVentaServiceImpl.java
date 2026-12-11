@@ -51,7 +51,9 @@ public class ComprobanteVentaServiceImpl implements ComprobanteVentaService {
     @Override
     public byte[] generarPdf(Long ventaId) {
 
-        sesionUsuario.requerirAlgunPermiso(PermisoCodigo.VENTA_VER, PermisoCodigo.VENTA_CREAR);
+        // COBRO_QR_RESOLVER: imprime el comprobante de la venta que registró desde un cobro con QR.
+        sesionUsuario.requerirAlgunPermiso(PermisoCodigo.VENTA_VER, PermisoCodigo.VENTA_CREAR,
+                PermisoCodigo.COBRO_QR_RESOLVER);
 
         if (ventaId == null) {
             throw new BusinessException("La venta es obligatoria.");

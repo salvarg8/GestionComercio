@@ -72,6 +72,8 @@ class PermisosLicenciaTest {
 
         assertFalse(habilitados.contains(PermisoCodigo.FACTURACION_CONFIGURAR));
         assertFalse(habilitados.contains(PermisoCodigo.FACTURACION_REINTENTAR));
+        assertFalse(habilitados.contains(PermisoCodigo.MERCADO_PAGO_CONFIGURAR));
+        assertFalse(habilitados.contains(PermisoCodigo.COBRO_QR_RESOLVER));
         assertTrue(habilitados.contains(PermisoCodigo.VENTA_CREAR));
     }
 

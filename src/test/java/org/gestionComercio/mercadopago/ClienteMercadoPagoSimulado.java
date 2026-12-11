@@ -33,6 +33,11 @@ public class ClienteMercadoPagoSimulado implements ClienteMercadoPago {
     private final Map<String, String> idPorReferencia = new ConcurrentHashMap<>();
     private final List<PedidoOrder> pedidos = new ArrayList<>();
     private final List<CredencialMercadoPago> credenciales = new ArrayList<>();
+    /** Claves de idempotencia de los reembolsos recibidos, en orden. */
+    private final List<String> reembolsos = new ArrayList<>();
+    /** Reembolsos que Mercado Pago aceptó, por clave: repetir una clave no reembolsa de nuevo. */
+    private final Map<String, String> reembolsosPorClave = new ConcurrentHashMap<>();
+    private final AtomicLong consultas = new AtomicLong();
     private final AtomicLong secuencia = new AtomicLong();
     private final AtomicReference<Falla> proxima = new AtomicReference<>(Falla.NINGUNA);
     private volatile Consumer<PedidoOrder> alCrear = pedido -> { };
@@ -43,7 +48,10 @@ public class ClienteMercadoPagoSimulado implements ClienteMercadoPago {
         synchronized (this) {
             pedidos.clear();
             credenciales.clear();
+            reembolsos.clear();
         }
+        reembolsosPorClave.clear();
+        consultas.set(0);
         proxima.set(Falla.NINGUNA);
         alCrear = pedido -> { };
     }
@@ -67,6 +75,20 @@ public class ClienteMercadoPagoSimulado implements ClienteMercadoPago {
 
     public int cantidadDeOrders() {
         return porId.size();
+    }
+
+    /** Claves de idempotencia de los pedidos de reembolso recibidos (también los que fallaron). */
+    public synchronized List<String> reembolsos() {
+        return List.copyOf(reembolsos);
+    }
+
+    /** Reembolsos distintos que Mercado Pago hizo (uno por clave). */
+    public int reembolsosHechos() {
+        return reembolsosPorClave.size();
+    }
+
+    public long consultas() {
+        return consultas.get();
     }
 
     /** El cliente paga la order por su importe. */
@@ -120,6 +142,7 @@ public class ClienteMercadoPagoSimulado implements ClienteMercadoPago {
 
     @Override
     public OrderMercadoPago consultar(CredencialMercadoPago credencial, String orderId) {
+        consultas.incrementAndGet();
         fallaDeComunicacion();
         OrderMercadoPago order = order(orderId);
         // Como en Mercado Pago, la consulta no devuelve el QR del cobro.
@@ -150,11 +173,20 @@ public class ClienteMercadoPagoSimulado implements ClienteMercadoPago {
     @Override
     public OrderMercadoPago reembolsar(CredencialMercadoPago credencial, String orderId, String claveIdempotencia) {
 
+        synchronized (this) {
+            reembolsos.add(claveIdempotencia);
+        }
+
         fallaDeComunicacion();
         OrderMercadoPago order = order(orderId);
 
         if (order.estado() != EstadoCobroQr.ACREDITADO && order.estado() != EstadoCobroQr.REEMBOLSADO) {
             throw new MercadoPagoException("La order no está pagada (simulado).");
+        }
+
+        // Una order ya reembolsada no se reembolsa de nuevo (Mercado Pago informa su estado).
+        if (order.estado() == EstadoCobroQr.ACREDITADO) {
+            reembolsosPorClave.putIfAbsent(claveIdempotencia, orderId);
         }
 
         OrderMercadoPago reembolsada = conEstado(order, EstadoCobroQr.REEMBOLSADO, "refunded/refunded",

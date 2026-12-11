@@ -250,9 +250,9 @@ acceso si la hora no coincide). Para ver en el log los pedidos y respuestas
 Están la base (COM46: configuración, cobros en la tabla `cobros_qr` y cifrado
 del Access Token), el cliente de la API de Orders (COM47.1) y la pantalla de
 configuración (COM47.2: Configuración › Mercado Pago, con el permiso
-`MERCADO_PAGO_CONFIGURAR`) y el cobro desde el punto de venta (COM49).
-Faltan la recuperación de cobros pendientes (COM50) y el reembolso al anular
-(COM51). Requiere el módulo `COBRO_QR` de la licencia.
+`MERCADO_PAGO_CONFIGURAR`), el cobro desde el punto de venta (COM49) y la
+recuperación de cobros pendientes o sin venta (COM50). Falta el reembolso al
+anular una venta (COM51). Requiere el módulo `COBRO_QR` de la licencia.
 
 En el punto de venta, si esta PC puede cobrar con QR, Mercado Pago se ofrece
 como "Mercado Pago QR (verificación automática)" y como "Mercado Pago
@@ -265,6 +265,53 @@ Mercado Pago acredita el pago, con lo cobrado aunque los precios hayan
 cambiado, y sin movimiento de efectivo en la caja. Al cancelar se vuelve a
 consultar el cobro: si no se puede confirmar la cancelación queda pendiente,
 y antes de volver a cobrar se ofrece retomarlo.
+
+### Cobros sin resolver (COM50)
+
+Ningún cobro se pierde si se corta la luz o internet, se cierra la
+aplicación, falla el registro de la venta o el cliente paga después de
+cancelar:
+
+- **Recuperación automática:** al iniciar sesión y después cada
+  `MERCADOPAGO_INTERVALO_RECUPERACION` (1 minuto), cada PC vuelve a consultar
+  en Mercado Pago los cobros que esperan el pago o el reembolso, de todas las
+  PC, salvo los que ella misma está siguiendo en la ventana "Esperando pago".
+  No reenvía los cobros de los que no se sabe si Mercado Pago creó la order
+  (crearía un cobro nuevo en la caja). Una PC sin la clave del token no
+  consulta, sólo avisa.
+- **Aviso:** el encabezado muestra en rojo los cobros pagados sin venta (sin
+  contar los acreditados hace menos de un minuto: los está registrando su
+  punto de venta) y, para quien puede resolverlos, los vencidos sin confirmar.
+  También Inicio y el listado de ventas.
+- **Pantalla "Cobros con QR sin resolver"** (Ventas, permiso
+  `COBRO_QR_RESOLVER`, que se agrega al rol ADMIN y se quita sin el módulo):
+  estado, importe, fecha, cajero, caja y detalle de cada cobro, con las
+  acciones según el estado: ver productos, consultar de nuevo, cancelar,
+  registrar la venta, reembolsar (o reintentar el reembolso) y descartar. Un
+  cobro pagado sin venta no desaparece hasta registrar la venta o reembolsarlo.
+  Funciona desde cualquier PC con la clave del token, aunque no tenga caja de
+  Mercado Pago o los cobros se hayan deshabilitado.
+
+| Situación | Qué pasa |
+|-----------|----------|
+| La caja del cobro ya se cerró | La venta se registra en la caja abierta de quien la registra (sin movimiento de efectivo: el pago es por Mercado Pago). El vendedor sigue siendo quien cobró. Sin caja abierta, si la configuración exige caja, hay que abrirla. Un cobro iniciado sin caja da una venta sin caja. |
+| Falta stock | La venta no se registra. Si el cliente se llevó los productos, el stock del sistema está mal: se corrige con un ajuste y se vuelve a registrar. Si no se los llevó, se reembolsa el cobro. |
+| No se sabe si Mercado Pago creó el cobro | Mientras no vence, "Consultar de nuevo" lo reenvía con la misma referencia. Vencido, se busca en la actividad de Mercado Pago por la referencia y, si no hay pago, se descarta (queda como error, con quién y cuándo). |
+| El cliente paga después de cancelar | La cancelación consulta el cobro: queda pagado sin venta, no cancelado. |
+
+**Dos PC a la vez:** un cobro genera una sola venta y un solo reembolso.
+Registrar la venta sólo asigna un cobro acreditado sin venta; reembolsar
+primero marca el cobro como reembolso en proceso (si en el mismo momento se
+registró la venta, no lo marca y no llama a Mercado Pago). Desde ese momento
+no se le puede registrar la venta. La clave de idempotencia del reembolso
+(`GC-R-…`) se guarda (`cobros_qr.clave_reembolso`, migración V14) y se repite
+en cada reintento, así Mercado Pago no reembolsa dos veces. Mientras el pedido
+puede estar en camino (2 minutos), una consulta que todavía no muestra el
+reembolso no devuelve el cobro a "pagado sin venta"; si Mercado Pago lo
+rechaza, vuelve a estarlo con el motivo y el próximo intento es un pedido
+nuevo. Un cobro que dos PC modifican a la vez se vuelve a leer y a guardar.
+
+### Configuración y funcionamiento
 
 La pantalla guía la configuración: clave del token en esta PC, ambiente
 (prueba o producción) y Access Token, sucursal y caja en Mercado Pago, caja
@@ -306,6 +353,7 @@ que descartar el token y volver a cargarlo.
 | `MERCADOPAGO_TIMEOUT`           | `15s`             | Espera máxima de cada llamada a Mercado Pago |
 | `MERCADOPAGO_VENCIMIENTO_COBRO` | `10m`             | Tiempo que tiene el cliente para pagar un cobro |
 | `MERCADOPAGO_INTERVALO_CONSULTA`| `3s`              | Cada cuánto se consulta si el cliente ya pagó (mínimo 1 s) |
+| `MERCADOPAGO_INTERVALO_RECUPERACION` | `1m`         | Cada cuánto se vuelven a consultar los cobros sin resolver mientras la aplicación está abierta (mínimo 15 s) |
 
 Para ver en el log los pedidos y respuestas (sin el Access Token):
 `logging.level.org.gestionComercio.mercadopago=DEBUG`.

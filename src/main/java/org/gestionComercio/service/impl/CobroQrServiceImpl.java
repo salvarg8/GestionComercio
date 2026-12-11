@@ -37,8 +37,10 @@ import org.gestionComercio.service.ConfiguracionService;
 import org.gestionComercio.service.impl.mercadopago.ConfiguracionMercadoPagoVigente;
 import org.gestionComercio.util.CantidadUtils;
 import org.gestionComercio.util.CurrencyUtils;
+import org.gestionComercio.util.DateUtils;
 import org.gestionComercio.validation.ValidationResult;
 import org.gestionComercio.validation.VentaValidator;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
@@ -49,8 +51,13 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -67,6 +74,23 @@ public class CobroQrServiceImpl implements CobroQrService {
 
     /** Prefijo de las referencias propias (external_reference en Mercado Pago). */
     static final String PREFIJO_REFERENCIA = "GC-";
+
+    /** Prefijo de las claves de idempotencia de los reembolsos. */
+    static final String PREFIJO_REEMBOLSO = "GC-R-";
+
+    /**
+     * Tiempo en que un reembolso recién pedido puede no aparecer todavía en
+     * Mercado Pago (el pedido sigue en camino). Mayor que la espera de cada llamada.
+     */
+    static final Duration MARGEN_PEDIDO_REEMBOLSO = Duration.ofMinutes(2);
+
+    /** Intentos de guardar un cambio cuando otra PC modificó el cobro a la vez. */
+    static final int INTENTOS_GUARDAR = 3;
+
+    /** Los estados que hay que seguir consultando. */
+    private static final Set<EstadoCobroQr> PENDIENTES = Arrays.stream(EstadoCobroQr.values())
+            .filter(EstadoCobroQr::pendiente)
+            .collect(Collectors.toCollection(() -> EnumSet.noneOf(EstadoCobroQr.class)));
 
     static final int MENSAJE_MAX = 500;
     static final int ESTADO_MERCADO_PAGO_MAX = 100;
@@ -140,34 +164,38 @@ public class CobroQrServiceImpl implements CobroQrService {
     @Override
     public CobroQrDto actualizar(Long cobroId) {
 
-        sesionUsuario.requerirPermiso(PermisoCodigo.VENTA_CREAR);
+        sesionUsuario.requerirAlgunPermiso(PermisoCodigo.VENTA_CREAR, PermisoCodigo.COBRO_QR_RESOLVER);
 
         CobroQr cobro = transaccion.execute(status -> buscar(cobroId));
 
         if (cobro.getEstado().sinOrderConfirmada()) {
             // Mismo pedido, misma clave de idempotencia: si la order existe, Mercado Pago la devuelve.
-            return crearOrder(cobroId, mercadoPago.credencial());
+            return crearOrder(cobroId, mercadoPago.credencialParaResolver());
         }
 
         if (!cobro.getEstado().pendiente()) {
             return obtenerDto(cobroId);
         }
 
-        CredencialMercadoPago credencial = mercadoPago.credencial();
+        return consultar(cobro, mercadoPago.credencialParaResolver());
+    }
+
+    /** Consulta la order de un cobro que ya la tiene y guarda lo que informa Mercado Pago. */
+    private CobroQrDto consultar(CobroQr cobro, CredencialMercadoPago credencial) {
 
         try {
             OrderMercadoPago order = cliente.consultar(credencial, cobro.getOrderId());
-            return guardar(cobroId, c -> aplicar(c, order));
+            return guardar(cobro.getId(), c -> aplicar(c, order, false));
         } catch (MercadoPagoException e) {
             log.warn("No se pudo consultar el cobro con QR {}: {}", cobro.getReferencia(), e.getMessage());
-            return guardar(cobroId, c -> c.setMensaje(recortar(e.getMessage(), MENSAJE_MAX)));
+            return guardar(cobro.getId(), c -> c.setMensaje(recortar(e.getMessage(), MENSAJE_MAX)));
         }
     }
 
     @Override
     public CobroQrDto cancelar(Long cobroId) {
 
-        sesionUsuario.requerirPermiso(PermisoCodigo.VENTA_CREAR);
+        sesionUsuario.requerirAlgunPermiso(PermisoCodigo.VENTA_CREAR, PermisoCodigo.COBRO_QR_RESOLVER);
 
         CobroQr cobro = transaccion.execute(status -> buscar(cobroId));
 
@@ -181,11 +209,11 @@ public class CobroQrServiceImpl implements CobroQrService {
                     + cobro.getEstado().getDescripcion().toLowerCase() + ".");
         }
 
-        CredencialMercadoPago credencial = mercadoPago.credencial();
+        CredencialMercadoPago credencial = mercadoPago.credencialParaResolver();
 
         try {
             OrderMercadoPago order = cliente.cancelar(credencial, cobro.getOrderId());
-            return guardar(cobroId, c -> aplicar(c, order));
+            return guardar(cobroId, c -> aplicar(c, order, false));
         } catch (MercadoPagoException e) {
             log.warn("No se pudo cancelar el cobro con QR {}: {}", cobro.getReferencia(), e.getMessage());
             return guardar(cobroId, c -> c.setMensaje(recortar(e.getMessage(), MENSAJE_MAX)));
@@ -195,7 +223,8 @@ public class CobroQrServiceImpl implements CobroQrService {
     @Override
     public CobroQrDto obtener(Long cobroId) {
 
-        sesionUsuario.requerirAlgunPermiso(PermisoCodigo.VENTA_CREAR, PermisoCodigo.VENTA_VER);
+        sesionUsuario.requerirAlgunPermiso(PermisoCodigo.VENTA_CREAR, PermisoCodigo.VENTA_VER,
+                PermisoCodigo.COBRO_QR_RESOLVER);
 
         return obtenerDto(cobroId);
     }
@@ -213,6 +242,158 @@ public class CobroQrServiceImpl implements CobroQrService {
         if (cobroRepository.asignarVenta(cobroId, ventaId) == 0) {
             throw new BusinessException("El cobro con QR no está acreditado o ya tiene una venta registrada.");
         }
+    }
+
+    // ------------------------------------------------------------------
+    // Recuperación de cobros pendientes o sin venta
+    // ------------------------------------------------------------------
+
+    @Override
+    public List<CobroQrDto> listarSinResolver() {
+
+        sesionUsuario.requerirAlgunPermiso(PermisoCodigo.COBRO_QR_RESOLVER, PermisoCodigo.VENTA_CREAR);
+
+        return sinResolver();
+    }
+
+    @Override
+    public List<CobroQrDto> actualizarPendientes(Collection<Long> excluidos) {
+
+        sesionUsuario.requerirAlgunPermiso(PermisoCodigo.COBRO_QR_RESOLVER, PermisoCodigo.VENTA_CREAR);
+
+        List<CobroQrDto> sinResolver = sinResolver();
+
+        List<CobroQrDto> aConsultar = sinResolver.stream()
+                .filter(c -> c.getEstado() == EstadoCobroQr.ESPERANDO_PAGO
+                        || c.getEstado() == EstadoCobroQr.REEMBOLSO_EN_PROCESO)
+                .filter(c -> excluidos == null || !excluidos.contains(c.getId()))
+                .toList();
+
+        if (aConsultar.isEmpty()) {
+            return sinResolver;
+        }
+
+        CredencialMercadoPago credencial;
+
+        try {
+            credencial = mercadoPago.credencialParaResolver();
+        } catch (BusinessException e) {
+            // Esta PC no puede consultar (sin módulo, token o clave): lo hará otra.
+            log.debug("No se consultan los cobros con QR pendientes desde esta PC: {}", e.getMessage());
+            return sinResolver;
+        }
+
+        for (CobroQrDto pendiente : aConsultar) {
+            try {
+                consultar(transaccion.execute(status -> buscar(pendiente.getId())), credencial);
+            } catch (RuntimeException e) {
+                log.warn("No se pudo actualizar el cobro con QR {}: {}", pendiente.getReferencia(), e.getMessage());
+            }
+        }
+
+        return sinResolver();
+    }
+
+    @Override
+    public CobroQrDto reembolsar(Long cobroId) {
+
+        sesionUsuario.requerirPermiso(PermisoCodigo.COBRO_QR_RESOLVER);
+
+        CobroQr cobro = transaccion.execute(status -> buscar(cobroId));
+
+        if (cobro.getVenta() != null) {
+            throw new BusinessException("El cobro con QR " + cobro.getReferencia() + " tiene una venta registrada: "
+                    + "el dinero se devuelve al anular esa venta.");
+        }
+
+        // Antes de marcarlo: un problema de configuración no lo deja marcado.
+        CredencialMercadoPago credencial = mercadoPago.credencialParaResolver();
+        LocalDateTime ahora = LocalDateTime.now();
+        String clave;
+
+        if (cobro.getEstado() == EstadoCobroQr.ACREDITADO) {
+
+            String nueva = PREFIJO_REEMBOLSO + UUID.randomUUID();
+
+            // Desde acá no se puede registrar la venta del cobro ni pedir otro reembolso.
+            Integer marcados = transaccion.execute(status ->
+                    cobroRepository.marcarReembolsoEnProceso(cobroId, nueva, ahora));
+
+            if (marcados == null || marcados == 0) {
+                throw new BusinessException("Mientras tanto se registró la venta o se pidió el reembolso del cobro "
+                        + "con QR " + cobro.getReferencia() + ". Actualice la lista.");
+            }
+
+            clave = nueva;
+
+        } else if (cobro.getEstado() == EstadoCobroQr.REEMBOLSO_EN_PROCESO) {
+
+            if (cobro.getClaveReembolso() == null) {
+                // El reembolso no lo pidió el sistema (por ejemplo, desde Mercado Pago): sólo se consulta.
+                return consultar(cobro, credencial);
+            }
+
+            // Reintento del mismo pedido: misma clave, Mercado Pago no reembolsa dos veces.
+            clave = cobro.getClaveReembolso();
+            guardar(cobroId, c -> c.setFechaPedidoReembolso(ahora));
+
+        } else {
+            throw new BusinessException("No se puede reembolsar un cobro con QR "
+                    + cobro.getEstado().getDescripcion().toLowerCase() + ".");
+        }
+
+        try {
+            OrderMercadoPago order = cliente.reembolsar(credencial, cobro.getOrderId(), clave);
+            return guardar(cobroId, c -> aplicar(c, order, true));
+
+        } catch (MercadoPagoComunicacionException e) {
+            log.warn("No se sabe si Mercado Pago recibió el reembolso del cobro con QR {}: {}",
+                    cobro.getReferencia(), e.getMessage());
+            return guardar(cobroId, c -> c.setMensaje(recortar("No se sabe si Mercado Pago recibió el pedido de "
+                    + "reembolso (" + e.getMessage() + "). Vuelva a pedirlo: no se reembolsa dos veces.", MENSAJE_MAX)));
+
+        } catch (MercadoPagoException e) {
+            log.warn("Mercado Pago rechazó el reembolso del cobro con QR {}: {}", cobro.getReferencia(), e.getMessage());
+            return guardar(cobroId, c -> {
+                cambiarEstado(c, EstadoCobroQr.ACREDITADO);
+                c.setMensaje(recortar("Mercado Pago no hizo el reembolso: " + e.getMessage(), MENSAJE_MAX));
+            });
+        }
+    }
+
+    @Override
+    public CobroQrDto descartar(Long cobroId) {
+
+        sesionUsuario.requerirPermiso(PermisoCodigo.COBRO_QR_RESOLVER);
+
+        Usuario usuario = sesionUsuario.getUsuario();
+
+        return guardar(cobroId, c -> {
+
+            if (!c.getEstado().sinOrderConfirmada()) {
+                throw new BusinessException("Sólo se descarta un cobro del que no se sabe si Mercado Pago lo creó. "
+                        + "Éste está " + c.getEstado().getDescripcion().toLowerCase() + ".");
+            }
+
+            LocalDateTime ahora = LocalDateTime.now();
+
+            if (ahora.isBefore(c.getVencimiento())) {
+                throw new BusinessException("El cobro con QR " + c.getReferencia() + " todavía no venció: "
+                        + "consúltelo de nuevo. Se puede descartar desde el " + DateUtils.format(c.getVencimiento())
+                        + ".");
+            }
+
+            cambiarEstado(c, EstadoCobroQr.ERROR);
+            c.setMensaje(recortar("Descartado por " + usuario.getNombre() + " " + usuario.getApellido() + " el "
+                    + DateUtils.format(ahora) + ": no se confirmó en Mercado Pago que se hubiera creado.", MENSAJE_MAX));
+        });
+    }
+
+    private List<CobroQrDto> sinResolver() {
+        return transaccion.execute(status -> cobroRepository.findSinResolver(PENDIENTES, EstadoCobroQr.ACREDITADO)
+                .stream()
+                .map(c -> toDto(c, false))
+                .collect(Collectors.toCollection(ArrayList::new)));
     }
 
     // ------------------------------------------------------------------
@@ -377,7 +558,7 @@ public class CobroQrServiceImpl implements CobroQrService {
                         "Mercado Pago respondió sin el identificador del cobro.");
             }
 
-            return guardar(cobroId, c -> aplicar(c, order));
+            return guardar(cobroId, c -> aplicar(c, order, false));
 
         } catch (MercadoPagoComunicacionException e) {
             log.warn("No se sabe si Mercado Pago creó el cobro con QR {}: {}", cobro.getReferencia(), e.getMessage());
@@ -406,8 +587,15 @@ public class CobroQrServiceImpl implements CobroQrService {
      * Aplica al cobro lo que informa Mercado Pago. Ignora un estado al que el
      * cobro no puede pasar (por ejemplo, de acreditado a esperando el pago) y
      * no acredita un pago por un importe distinto del cobro.
+     *
+     * <p>Una consulta que todavía no muestra un reembolso recién pedido no
+     * devuelve el cobro a acreditado: el pedido puede seguir en camino, y
+     * acreditado sin venta permitiría registrar la venta de un cobro que se
+     * está reembolsando.
+     *
+     * @param respuestaDeReembolso true si es la respuesta al pedido de reembolso
      */
-    private void aplicar(CobroQr cobro, OrderMercadoPago order) {
+    private void aplicar(CobroQr cobro, OrderMercadoPago order, boolean respuestaDeReembolso) {
 
         if (order.referencia() != null && !order.referencia().equals(cobro.getReferencia())) {
             throw new IllegalStateException("La order " + order.id() + " es de otra referencia ("
@@ -441,15 +629,27 @@ public class CobroQrServiceImpl implements CobroQrService {
             return;
         }
 
+        if (!respuestaDeReembolso && cobro.getEstado() == EstadoCobroQr.REEMBOLSO_EN_PROCESO
+                && nuevo == EstadoCobroQr.ACREDITADO && reembolsoRecienPedido(cobro)) {
+            cobro.setMensaje("Mercado Pago todavía no muestra el reembolso pedido. Se vuelve a consultar.");
+            return;
+        }
+
         cambiarEstado(cobro, nuevo);
+    }
+
+    private static boolean reembolsoRecienPedido(CobroQr cobro) {
+        return cobro.getFechaPedidoReembolso() != null
+                && LocalDateTime.now().isBefore(cobro.getFechaPedidoReembolso().plus(MARGEN_PEDIDO_REEMBOLSO));
     }
 
     private static void cambiarEstado(CobroQr cobro, EstadoCobroQr nuevo) {
 
-        if (!cobro.getEstado().puedePasarA(nuevo)) {
-            if (nuevo != cobro.getEstado()) {
-                log.warn("Se ignora el paso del cobro con QR {} de {} a {}.", cobro.getReferencia(),
-                        cobro.getEstado(), nuevo);
+        EstadoCobroQr anterior = cobro.getEstado();
+
+        if (!anterior.puedePasarA(nuevo)) {
+            if (nuevo != anterior) {
+                log.warn("Se ignora el paso del cobro con QR {} de {} a {}.", cobro.getReferencia(), anterior, nuevo);
             }
             return;
         }
@@ -458,6 +658,15 @@ public class CobroQrServiceImpl implements CobroQrService {
 
         if (nuevo.conPago() && cobro.getFechaAcreditacion() == null) {
             cobro.setFechaAcreditacion(LocalDateTime.now());
+        }
+
+        if (anterior == EstadoCobroQr.REEMBOLSO_EN_PROCESO && nuevo == EstadoCobroQr.ACREDITADO) {
+            // El reembolso no se hizo: el próximo intento es un pedido nuevo.
+            cobro.setClaveReembolso(null);
+            cobro.setFechaPedidoReembolso(null);
+            cobro.setMensaje("Mercado Pago no hizo el reembolso: el pago sigue acreditado y la venta no está "
+                    + "registrada.");
+            log.warn("Mercado Pago no hizo el reembolso del cobro con QR {}.", cobro.getReferencia());
         }
     }
 
@@ -475,25 +684,43 @@ public class CobroQrServiceImpl implements CobroQrService {
                 .orElseThrow(() -> new EntityNotFoundException("No existe un cobro con QR con ID: " + id));
     }
 
-    /** Modifica el cobro en una transacción nueva y lo devuelve como DTO. */
+    /**
+     * Modifica el cobro en una transacción nueva y lo devuelve como DTO. Si
+     * otra PC lo modificó a la vez (por ejemplo, la recuperación consultándolo
+     * mientras el punto de venta lo sigue), lo vuelve a leer y aplica el
+     * cambio otra vez.
+     */
     private CobroQrDto guardar(Long id, Consumer<CobroQr> cambio) {
-        return transaccion.execute(status -> {
-            CobroQr cobro = buscar(id);
-            cambio.accept(cobro);
-            return toDto(cobroRepository.saveAndFlush(cobro));
-        });
+
+        for (int intento = 1; ; intento++) {
+            try {
+                return transaccion.execute(status -> {
+                    CobroQr cobro = buscar(id);
+                    cambio.accept(cobro);
+                    return toDto(cobroRepository.saveAndFlush(cobro), true);
+                });
+            } catch (OptimisticLockingFailureException e) {
+                if (intento >= INTENTOS_GUARDAR) {
+                    throw e;
+                }
+                log.debug("El cobro con QR {} cambió mientras se guardaba; se vuelve a intentar.", id);
+            }
+        }
     }
 
     private CobroQrDto obtenerDto(Long id) {
         return transaccion.execute(status -> toDto(cobroRepository.findConDetallesById(id)
-                .orElseThrow(() -> new EntityNotFoundException("No existe un cobro con QR con ID: " + id))));
+                .orElseThrow(() -> new EntityNotFoundException("No existe un cobro con QR con ID: " + id)), true));
     }
 
     private static String recortar(String texto, int largo) {
         return texto == null || texto.length() <= largo ? texto : texto.substring(0, largo);
     }
 
-    private static CobroQrDto toDto(CobroQr cobro) {
+    /** @param conDetalles false para no cargar los renglones (listados) */
+    private static CobroQrDto toDto(CobroQr cobro, boolean conDetalles) {
+        Usuario cajero = cobro.getUsuario();
+        Caja caja = cobro.getCaja();
         return CobroQrDto.builder()
                 .id(cobro.getId())
                 .referencia(cobro.getReferencia())
@@ -507,14 +734,16 @@ public class CobroQrServiceImpl implements CobroQrService {
                 .fechaCreacion(cobro.getFechaCreacion())
                 .vencimiento(cobro.getVencimiento())
                 .fechaAcreditacion(cobro.getFechaAcreditacion())
-                .usuarioId(cobro.getUsuario().getId())
-                .cajaId(cobro.getCaja() == null ? null : cobro.getCaja().getId())
+                .usuarioId(cajero.getId())
+                .usuarioNombre((cajero.getNombre() + " " + Objects.toString(cajero.getApellido(), "")).strip())
+                .cajaId(caja == null ? null : caja.getId())
+                .cajaAbierta(caja == null ? null : caja.getEstadoCaja() == EstadoCaja.ABIERTA)
                 .ventaId(cobro.getVenta() == null ? null : cobro.getVenta().getId())
                 .tipoComprobante(cobro.getTipoComprobante())
                 .clienteId(cobro.getCliente() == null ? null : cobro.getCliente().getId())
                 .subtotal(cobro.getSubtotal())
                 .descuento(cobro.getDescuento())
-                .detalles(cobro.getDetalles().stream()
+                .detalles(!conDetalles ? new ArrayList<>() : cobro.getDetalles().stream()
                         .map(d -> DetalleVentaDto.builder()
                                 .productoId(d.getProducto().getId())
                                 .productoCodigo(d.getProducto().getCodigo())

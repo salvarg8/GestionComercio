@@ -37,6 +37,12 @@
 
                 <Region HBox.hgrow="ALWAYS"/>
 
+                <Button fx:id="btnCobrosQr"
+                        styleClass="btn-secondary"
+                        text="Cobros con QR"
+                        visible="false"
+                        managed="false"/>
+
                 <Button fx:id="btnPendientesCae"
                         styleClass="btn-secondary"
                         text="Pendientes de CAE"

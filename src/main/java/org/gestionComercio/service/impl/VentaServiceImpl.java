@@ -138,7 +138,7 @@ public class VentaServiceImpl implements VentaService {
     @Override
     public VentaDto registrarCobroQr(Long cobroId) {
 
-        sesionUsuario.requerirPermiso(PermisoCodigo.VENTA_CREAR);
+        sesionUsuario.requerirAlgunPermiso(PermisoCodigo.VENTA_CREAR, PermisoCodigo.COBRO_QR_RESOLVER);
 
         if (cobroId == null) {
             throw new BusinessException("Debe indicar el cobro con QR.");
@@ -158,12 +158,7 @@ public class VentaServiceImpl implements VentaService {
         }
 
         // No se controla el efectivo de la caja: un cobro con QR no le suma efectivo.
-        if (cobro.getCaja() != null && cobro.getCaja().getEstadoCaja() != EstadoCaja.ABIERTA) {
-            throw new BusinessException("La caja en la que se inició el cobro con QR " + cobro.getReferencia()
-                    + " ya está cerrada. El pago quedó acreditado sin venta.");
-        }
-
-        Venta venta = guardar(armarVenta(cobro));
+        Venta venta = guardar(armarVenta(cobro, cajaDeLaVenta(cobro)));
 
         // Antes de asignar la venta al cobro: esa actualización vacía el contexto de persistencia.
         VentaDto guardada = ventaMapper.toDto(venta);
@@ -589,11 +584,39 @@ public class VentaServiceImpl implements VentaService {
     }
 
     /**
+     * Caja de la venta de un cobro con QR: la del cobro si sigue abierta. Si ya
+     * se cerró (el pago se resolvió después, por ejemplo al día siguiente), la
+     * caja abierta de quien registra la venta; sin ella, la venta queda sin
+     * caja si la configuración lo permite. Como el cobro no es efectivo, no
+     * cambia el arqueo de ninguna caja.
+     */
+    private Caja cajaDeLaVenta(CobroQr cobro) {
+
+        Caja original = cobro.getCaja();
+
+        // Un cobro iniciado sin caja (la configuración no la exigía) da una venta sin caja.
+        if (original == null || original.getEstadoCaja() == EstadoCaja.ABIERTA) {
+            return original;
+        }
+
+        Caja propia = cajaRepository.findFirstByUsuarioIdAndEstadoCajaOrderByFechaAperturaDesc(
+                sesionUsuario.getUsuario().getId(), EstadoCaja.ABIERTA).orElse(null);
+
+        if (propia == null && configuracionService.vigente().exigeCaja()) {
+            throw new BusinessException("La caja en la que se inició el cobro con QR " + cobro.getReferencia()
+                    + " ya está cerrada y usted no tiene una caja abierta. Abra su caja para registrar la venta "
+                    + "en ella. El pago sigue acreditado sin venta.");
+        }
+
+        return propia;
+    }
+
+    /**
      * Arma la venta de un cobro con QR acreditado con lo que se cobró: los
      * renglones con su precio, el descuento y el total del cobro (no los
-     * precios actuales), su cliente, comprobante, vendedor y caja.
+     * precios actuales), su cliente, comprobante y vendedor (quien lo cobró).
      */
-    private static Venta armarVenta(CobroQr cobro) {
+    private static Venta armarVenta(CobroQr cobro, Caja caja) {
 
         Venta venta = Venta.builder()
                 .fecha(LocalDateTime.now())
@@ -601,7 +624,7 @@ public class VentaServiceImpl implements VentaService {
                 .formaPago(FormaPago.MERCADO_PAGO)
                 .cliente(cobro.getCliente())
                 .usuario(cobro.getUsuario())
-                .caja(cobro.getCaja())
+                .caja(caja)
                 .estadoVenta(EstadoVenta.PAGADA)
                 .subtotal(cobro.getSubtotal())
                 .descuento(cobro.getDescuento())

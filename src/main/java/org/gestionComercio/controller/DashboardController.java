@@ -1,5 +1,6 @@
 package org.gestionComercio.controller;
 
+import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.WeakChangeListener;
 import javafx.fxml.FXML;
@@ -17,6 +18,7 @@ import org.gestionComercio.navigation.Navigator;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.LicenciaService;
 import org.gestionComercio.service.LogoutService;
+import org.gestionComercio.service.impl.mercadopago.RecuperacionCobrosQr;
 import org.springframework.context.annotation.Scope;
 import org.springframework.stereotype.Component;
 
@@ -30,6 +32,7 @@ public class DashboardController extends AbstractController {
     private final LogoutService logoutService;
     private final LicenciaService licenciaService;
     private final CambiosLicencia cambiosLicencia;
+    private final RecuperacionCobrosQr recuperacionCobrosQr;
 
     /** Referencia fuerte: se registra como WeakChangeListener para no retener el dashboard de sesiones anteriores. */
     private final ChangeListener<EstadoLicencia> alCambiarLicencia = (obs, anterior, estado) -> {
@@ -90,6 +93,9 @@ public class DashboardController extends AbstractController {
     private Label lblLicencia;
 
     @FXML
+    private Label lblCobrosQr;
+
+    @FXML
     private Button btnCambiarPassword;
 
     @FXML
@@ -129,6 +135,17 @@ public class DashboardController extends AbstractController {
             // Sin indicador.
         }
         cambiosLicencia.estadoProperty().addListener(new WeakChangeListener<>(alCambiarLicencia));
+
+        if (navigator.puedeAcceder(AppView.COBROS_QR)) {
+            lblCobrosQr.setCursor(Cursor.HAND);
+            lblCobrosQr.setTooltip(new Tooltip("Ver los cobros con QR sin resolver"));
+        } else {
+            lblCobrosQr.setTooltip(new Tooltip("Avise a un encargado: puede registrar la venta o reembolsar "
+                    + "el cobro desde Ventas > Cobros con QR."));
+        }
+
+        // Al iniciar sesión y mientras la aplicación está abierta, vuelve a consultar los cobros con QR sin resolver.
+        recuperacionCobrosQr.iniciar(resumen -> Platform.runLater(() -> mostrarCobrosQr(resumen)));
 
         navigator.navigate(AppView.INICIO);
     }
@@ -174,6 +191,36 @@ public class DashboardController extends AbstractController {
                 navigator.navigate(AppView.LICENCIA);
             }
         });
+
+        lblCobrosQr.setOnMouseClicked(e -> {
+            if (navigator.puedeAcceder(AppView.COBROS_QR)) {
+                navigator.navigate(AppView.COBROS_QR);
+            }
+        });
+    }
+
+    /**
+     * Indicador en el encabezado: cobros con QR pagados sin venta (en rojo) o,
+     * para quien puede resolverlos, vencidos sin confirmar. Sin ninguno no se muestra.
+     */
+    private void mostrarCobrosQr(RecuperacionCobrosQr.Resumen resumen) {
+
+        int pagados = resumen.pagadosSinVenta();
+        int sinConfirmar = navigator.puedeAcceder(AppView.COBROS_QR) ? resumen.sinConfirmar() : 0;
+
+        boolean visible = pagados > 0 || sinConfirmar > 0;
+        lblCobrosQr.setVisible(visible);
+        lblCobrosQr.setManaged(visible);
+
+        if (pagados > 0) {
+            lblCobrosQr.setText(pagados == 1 ? "1 cobro con QR pagado sin venta"
+                    : pagados + " cobros con QR pagados sin venta");
+            lblCobrosQr.getStyleClass().setAll("label", "form-error");
+        } else if (sinConfirmar > 0) {
+            lblCobrosQr.setText(sinConfirmar == 1 ? "1 cobro con QR sin confirmar"
+                    : sinConfirmar + " cobros con QR sin confirmar");
+            lblCobrosQr.getStyleClass().setAll("label", "form-warning");
+        }
     }
 
     /**
@@ -231,6 +278,8 @@ public class DashboardController extends AbstractController {
     }
 
     private void cerrarSesion() {
+
+        recuperacionCobrosQr.detener();
 
         logoutService.logout();
 

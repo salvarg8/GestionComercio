@@ -1377,16 +1377,38 @@ class VentaServiceIntegrationTest {
     }
 
     @Test
-    @DisplayName("la venta de un cobro con QR no se registra si su caja ya se cerró o falta stock")
-    void cobroQrCajaCerradaOSinStock() {
+    @DisplayName("si la caja del cobro con QR ya se cerró, la venta va a la caja abierta de quien la registra")
+    void cobroQrConCajaCerrada() {
         Long cajaId = abrirCaja();
         Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
-        Long cobroCajaCerrada = crearCobroQr(EstadoCobroQr.ACREDITADO, cajaId, gaseosa);
+        Long cobroId = crearCobroQr(EstadoCobroQr.ACREDITADO, cajaId, gaseosa);
         cerrarCaja(cajaId);
 
-        assertThatThrownBy(() -> ventaService.registrarCobroQr(cobroCajaCerrada))
+        // Sin caja abierta (y la configuración la exige) no se registra: el pago sigue sin venta.
+        assertThatThrownBy(() -> ventaService.registrarCobroQr(cobroId))
                 .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("ya está cerrada");
+                .hasMessageContaining("ya está cerrada")
+                .hasMessageContaining("Abra su caja");
+        assertThat(ventaDelCobro(cobroId)).isNull();
+
+        Long nueva = abrirCaja();
+        VentaDto guardada = ventaService.registrarCobroQr(cobroId);
+
+        assertThat(guardada.getCajaId()).isEqualTo(nueva);
+        assertThat(guardada.getUsuarioId()).isEqualTo(usuario.getId());
+        assertThat(movimientosDeCaja(nueva)).isEmpty();
+        assertThat(ventaDelCobro(cobroId)).isEqualTo(guardada.getId());
+    }
+
+    @Test
+    @DisplayName("la venta de un cobro con QR no se registra si falta stock ni mientras se reembolsa")
+    void cobroQrSinStockOReembolsando() {
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        Long reembolsando = crearCobroQr(EstadoCobroQr.REEMBOLSO_EN_PROCESO, null, gaseosa);
+
+        assertThatThrownBy(() -> ventaService.registrarCobroQr(reembolsando))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("no está acreditado");
 
         Long poco = crearProducto("Poco", "1500.00", "1", UnidadMedida.UNIDAD, true);
         Long cobroSinStock = crearCobroQr(EstadoCobroQr.ACREDITADO, null, poco);
@@ -1395,21 +1417,28 @@ class VentaServiceIntegrationTest {
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("Stock insuficiente");
 
-        assertThat(ventaDelCobro(cobroCajaCerrada)).isNull();
+        assertThat(ventaDelCobro(reembolsando)).isNull();
         assertThat(ventaDelCobro(cobroSinStock)).isNull();
+        assertThat(stockDe(gaseosa)).isEqualByComparingTo("10");
         assertThat(stockDe(poco)).isEqualByComparingTo("1");
     }
 
     @Test
-    @DisplayName("registrarCobroQr() requiere VENTA_CREAR")
+    @DisplayName("registrarCobroQr() requiere VENTA_CREAR o COBRO_QR_RESOLVER")
     void cobroQrRequierePermiso() {
         Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
-        Long cobroId = crearCobroQr(EstadoCobroQr.ACREDITADO, null, gaseosa);
+        // Con caja: una venta sin caja de hoy alteraría ventaSinCajaPermitida().
+        Long cobroId = crearCobroQr(EstadoCobroQr.ACREDITADO, abrirCaja(), gaseosa);
 
         sesionUsuario.iniciarSesion(usuario, EnumSet.of(PermisoCodigo.VENTA_VER));
 
         assertThatThrownBy(() -> ventaService.registrarCobroQr(cobroId))
                 .isInstanceOf(AuthorizationException.class);
+
+        // Un encargado lo resuelve desde Cobros con QR sin resolver.
+        sesionUsuario.iniciarSesion(usuario, EnumSet.of(PermisoCodigo.COBRO_QR_RESOLVER));
+
+        assertThat(ventaService.registrarCobroQr(cobroId).getTotal()).isEqualByComparingTo("2800");
     }
 
 }

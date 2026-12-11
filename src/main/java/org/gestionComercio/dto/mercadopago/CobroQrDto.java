@@ -53,7 +53,13 @@ public class CobroQrDto {
 
     private Long usuarioId;
 
+    /** Nombre y apellido de quien inició el cobro (el cajero). */
+    private String usuarioNombre;
+
     private Long cajaId;
+
+    /** Si la caja del cobro sigue abierta; null si se cobró sin caja. */
+    private Boolean cajaAbierta;
 
     private Long ventaId;
 

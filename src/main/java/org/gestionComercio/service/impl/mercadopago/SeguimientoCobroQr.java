@@ -10,12 +10,15 @@ import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 /**
  * Confirma el pago de un cobro con QR consultando a Mercado Pago cada pocos
@@ -40,11 +43,14 @@ import java.util.function.Consumer;
 public class SeguimientoCobroQr {
 
     /** Tiempo que se sigue consultando después del vencimiento, hasta que Mercado Pago lo informe. */
-    static final Duration MARGEN_VENCIMIENTO = Duration.ofMinutes(2);
+    public static final Duration MARGEN_VENCIMIENTO = Duration.ofMinutes(2);
 
     private final CobroQrService cobros;
     private final Duration intervalo;
     private final ScheduledExecutorService executor;
+
+    /** Seguimientos activos en esta PC. */
+    private final Set<Seguimiento> activos = ConcurrentHashMap.newKeySet();
 
     @Autowired
     public SeguimientoCobroQr(CobroQrService cobros, MercadoPagoProperties properties) {
@@ -83,9 +89,19 @@ public class SeguimientoCobroQr {
         }
 
         Seguimiento seguimiento = new Seguimiento(cobroId, nulo(alActualizar), nulo(alTerminar), nulo(alFallar));
+        activos.add(seguimiento);
         seguimiento.tarea = executor.scheduleWithFixedDelay(seguimiento::consultar,
                 intervalo.toMillis(), intervalo.toMillis(), TimeUnit.MILLISECONDS);
         return seguimiento;
+    }
+
+    /**
+     * Cobros que esta PC está siguiendo ahora (por ejemplo, la ventana
+     * "Esperando pago"): la recuperación no los consulta, para no duplicar
+     * las consultas ni pisarse al guardar.
+     */
+    public Set<Long> cobrosEnSeguimiento() {
+        return activos.stream().map(Seguimiento::getCobroId).collect(Collectors.toUnmodifiableSet());
     }
 
     @PreDestroy
@@ -126,8 +142,11 @@ public class SeguimientoCobroQr {
 
         /** Deja de consultar. No cambia el cobro: para cancelarlo, {@link CobroQrService#cancelar(Long)}. */
         public void detener() {
-            if (activo.compareAndSet(true, false) && tarea != null) {
-                tarea.cancel(false);
+            if (activo.compareAndSet(true, false)) {
+                activos.remove(this);
+                if (tarea != null) {
+                    tarea.cancel(false);
+                }
             }
         }
 
@@ -164,6 +183,7 @@ public class SeguimientoCobroQr {
                             cobro.getReferencia(), cobro.getEstado());
                 }
                 if (activo.compareAndSet(true, false)) {
+                    activos.remove(this);
                     if (tarea != null) {
                         tarea.cancel(false);
                     }

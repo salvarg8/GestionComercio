@@ -77,6 +77,38 @@ public class ConfiguracionMercadoPagoVigente {
         return new CredencialMercadoPago(descifrar(config.getAccessToken(), clave), externalPosId);
     }
 
+    /** @return true si la licencia incluye el módulo de cobros con QR. */
+    public boolean moduloHabilitado() {
+        return modulos.habilitado(ModuloLicencia.COBRO_QR);
+    }
+
+    /**
+     * Access Token descifrado para resolver cobros ya iniciados (consultarlos,
+     * cancelarlos o reembolsarlos), desde cualquier PC: no exige que los cobros
+     * con QR sigan habilitados ni que esta PC tenga caja de Mercado Pago (cada
+     * cobro conoce la suya). La caja de la credencial es la de esta PC, o null.
+     *
+     * @throws BusinessException si la licencia no incluye el módulo, no hay token guardado o
+     *         esta PC no tiene la clave que lo abre
+     */
+    public CredencialMercadoPago credencialParaResolver() {
+
+        if (!modulos.habilitado(ModuloLicencia.COBRO_QR)) {
+            throw new BusinessException("La licencia no incluye el módulo de cobros con QR de Mercado Pago.");
+        }
+
+        ConfiguracionMercadoPago config = configuracionRepository.findFirstByOrderByIdAsc()
+                .filter(c -> c.getAccessToken() != null)
+                .orElseThrow(() -> new BusinessException(
+                        "Falta el Access Token de Mercado Pago: no se pueden consultar los cobros con QR."));
+
+        char[] clave = claveToken.obtener().orElseThrow(() -> new BusinessException(
+                "Esta PC no tiene la clave del Access Token de Mercado Pago. Cárguela en la configuración "
+                        + "de Mercado Pago o defina la variable de entorno MERCADOPAGO_CLAVE_TOKEN."));
+
+        return new CredencialMercadoPago(descifrar(config.getAccessToken(), clave), cajaEstaPc.leer().orElse(null));
+    }
+
     /**
      * Access Token guardado, descifrado, para configurar la cuenta (sucursales y
      * cajas): no exige que los cobros estén habilitados ni que esta PC tenga caja.

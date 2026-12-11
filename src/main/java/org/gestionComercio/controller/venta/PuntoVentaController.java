@@ -48,6 +48,7 @@ import org.gestionComercio.service.CobroQrService;
 import org.gestionComercio.service.ConfiguracionService;
 import org.gestionComercio.service.FacturacionElectronicaService;
 import org.gestionComercio.service.VentaService;
+import org.gestionComercio.service.impl.mercadopago.RecuperacionCobrosQr;
 import org.gestionComercio.service.impl.mercadopago.SeguimientoCobroQr;
 import org.gestionComercio.util.CantidadUtils;
 import org.gestionComercio.util.NumberUtils;
@@ -207,6 +208,7 @@ public class PuntoVentaController extends AbstractController {
     private final ConfiguracionService configuracionService;
     private final CobroQrService cobroQrService;
     private final SeguimientoCobroQr seguimientoCobroQr;
+    private final RecuperacionCobrosQr recuperacionCobrosQr;
 
     private final CarritoVenta carrito = new CarritoVenta();
 
@@ -936,10 +938,14 @@ public class PuntoVentaController extends AbstractController {
                 cobroSinResolver = resultado;
                 warning("El cobro con QR de " + VentaFormato.importe(resultado.getImporte()) + " (referencia "
                         + resultado.getReferencia() + ") quedó pendiente y la venta no se registró.\n\n"
-                        + "Antes de volver a cobrar esta venta se le ofrecerá retomarlo.");
+                        + "Antes de volver a cobrar esta venta se le ofrecerá retomarlo. El sistema lo sigue "
+                        + "consultando: si el cliente paga, aparece en Cobros con QR sin resolver.");
                 enfocarBusqueda();
             }
         }
+
+        // El aviso de cobros sin resolver del encabezado, sin esperar a la próxima consulta.
+        recuperacionCobrosQr.refrescar();
     }
 
     /**
@@ -963,6 +969,7 @@ public class PuntoVentaController extends AbstractController {
         }
 
         cobroSinResolver = null;
+        recuperacionCobrosQr.refrescar();
 
         nuevaVenta();
 
@@ -981,7 +988,8 @@ public class PuntoVentaController extends AbstractController {
                 + VentaFormato.importe(cobroQr.getImporte()) + " (referencia " + cobroQr.getReferencia()
                 + "), pero no se pudo registrar la venta: " + motivo
                 + "\n\nNo vuelva a cobrarle al cliente. Al confirmar de nuevo se le ofrecerá registrar la "
-                + "venta de este cobro.");
+                + "venta de este cobro. También puede resolverlo un encargado desde Ventas > Cobros con QR "
+                + "sin resolver (por ejemplo, si su caja ya se cerró o falta stock).");
     }
 
     /**
@@ -992,7 +1000,22 @@ public class PuntoVentaController extends AbstractController {
      */
     private boolean resolverCobroAnterior() {
 
-        CobroQrDto anterior = cobroSinResolver;
+        CobroQrDto anterior = estadoActual(cobroSinResolver);
+
+        // Mientras tanto lo resolvió otra PC (Cobros con QR sin resolver) o la recuperación.
+        if (anterior.getVentaId() != null
+                || (anterior.getEstado() != EstadoCobroQr.ACREDITADO && !anterior.getEstado().pendiente())) {
+
+            cobroSinResolver = null;
+            info(anterior.getVentaId() != null
+                    ? "La venta del cobro con QR anterior (referencia " + anterior.getReferencia() + ") ya se "
+                    + "registró. Si es esta misma venta, no la cobre de nuevo: vacíe la pantalla."
+                    : "El cobro con QR anterior (referencia " + anterior.getReferencia() + ") quedó "
+                    + anterior.getEstado().getDescripcion().toLowerCase() + ". Confirme de nuevo para cobrar.");
+            return false;
+        }
+
+        cobroSinResolver = anterior;
         boolean acreditado = anterior.getEstado() == EstadoCobroQr.ACREDITADO;
         String importe = VentaFormato.importe(anterior.getImporte());
 
@@ -1030,6 +1053,15 @@ public class PuntoVentaController extends AbstractController {
         // Advertido: el cobro anterior se deja de lado (queda registrado en la base).
         cobroSinResolver = null;
         return true;
+    }
+
+    /** El cobro como está guardado ahora (sin consultar a Mercado Pago); si no se puede leer, el que se tenía. */
+    private CobroQrDto estadoActual(CobroQrDto cobro) {
+        try {
+            return cobroQrService.obtener(cobro.getId());
+        } catch (RuntimeException e) {
+            return cobro;
+        }
     }
 
     private String resumen(Cobro cobro) {

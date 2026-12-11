@@ -41,7 +41,8 @@ public interface FacturacionElectronicaService {
      * Pide el CAE de los comprobantes de la venta que falten autorizar (la
      * factura y, si se anuló, la nota de crédito), incluidos los rechazados
      * (después de corregir el motivo). Requiere VENTA_CREAR, VENTA_ANULAR (para pedirlo al
-     * registrar o anular la venta) o FACTURACION_REINTENTAR.
+     * registrar o anular la venta), FACTURACION_REINTENTAR o COBRO_QR_RESOLVER (al registrar
+     * la venta de un cobro con QR).
      *
      * <p>No debe llamarse dentro de una transacción.
      *

@@ -14,6 +14,8 @@ import java.time.Duration;
  * @param timeout           tiempo máximo de espera de cada llamada a Mercado Pago
  * @param vencimientoCobro  tiempo que tiene el cliente para pagar un cobro
  * @param intervaloConsulta cada cuánto se consulta a Mercado Pago un cobro que espera el pago
+ * @param intervaloRecuperacion cada cuánto se vuelven a consultar, mientras la aplicación
+ *                          está abierta, los cobros que quedaron sin resolver
  * @param url               reemplaza la dirección de la API (vacía: la oficial)
  */
 @ConfigurationProperties(prefix = "mercadopago")
@@ -22,6 +24,7 @@ public record MercadoPagoProperties(
         Duration timeout,
         Duration vencimientoCobro,
         Duration intervaloConsulta,
+        Duration intervaloRecuperacion,
         String url
 ) {
 
@@ -29,6 +32,9 @@ public record MercadoPagoProperties(
 
     /** Intervalo mínimo entre consultas, para no superar el límite de pedidos de Mercado Pago. */
     public static final Duration INTERVALO_MINIMO = Duration.ofSeconds(1);
+
+    /** Intervalo mínimo de la recuperación: consulta todos los cobros pendientes de todas las PC. */
+    public static final Duration INTERVALO_RECUPERACION_MINIMO = Duration.ofSeconds(15);
 
     public MercadoPagoProperties {
         if (timeout == null || timeout.isZero() || timeout.isNegative()) {
@@ -42,6 +48,11 @@ public record MercadoPagoProperties(
         } else if (intervaloConsulta.compareTo(INTERVALO_MINIMO) < 0) {
             intervaloConsulta = INTERVALO_MINIMO;
         }
+        if (intervaloRecuperacion == null || intervaloRecuperacion.isZero() || intervaloRecuperacion.isNegative()) {
+            intervaloRecuperacion = Duration.ofMinutes(1);
+        } else if (intervaloRecuperacion.compareTo(INTERVALO_RECUPERACION_MINIMO) < 0) {
+            intervaloRecuperacion = INTERVALO_RECUPERACION_MINIMO;
+        }
         url = url == null || url.isBlank() ? URL_OFICIAL : url.strip().replaceAll("/+$", "");
     }
 
@@ -54,7 +65,7 @@ public record MercadoPagoProperties(
     public String toString() {
         // Nunca mostrar la clave.
         return "MercadoPagoProperties[timeout=" + timeout + ", vencimientoCobro=" + vencimientoCobro
-                + ", intervaloConsulta=" + intervaloConsulta
+                + ", intervaloConsulta=" + intervaloConsulta + ", intervaloRecuperacion=" + intervaloRecuperacion
                 + ", url=" + url + ", claveToken=" + (tieneClaveToken() ? "***" : "") + "]";
     }
 
