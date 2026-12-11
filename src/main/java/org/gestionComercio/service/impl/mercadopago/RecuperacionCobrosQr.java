@@ -166,15 +166,23 @@ public class RecuperacionCobrosQr {
      *                        crearon. Los que todavía están en plazo (alguien está cobrando) y
      *                        los reembolsos en proceso no se avisan.
      * @param importePagado   suma de los pagados sin venta
+     * @param reembolsosPendientes acreditados con la venta anulada: el reembolso falló o no
+     *                        se llegó a pedir y el dinero sigue sin devolver
      */
-    public record Resumen(int pagadosSinVenta, int sinConfirmar, BigDecimal importePagado) {
+    public record Resumen(int pagadosSinVenta, int sinConfirmar, BigDecimal importePagado,
+                          int reembolsosPendientes) {
 
-        public static final Resumen VACIO = new Resumen(0, 0, BigDecimal.ZERO);
+        public static final Resumen VACIO = new Resumen(0, 0, BigDecimal.ZERO, 0);
+
+        public Resumen(int pagadosSinVenta, int sinConfirmar, BigDecimal importePagado) {
+            this(pagadosSinVenta, sinConfirmar, importePagado, 0);
+        }
 
         static Resumen de(List<CobroQrDto> sinResolver, Set<Long> siguiendo, LocalDateTime ahora) {
 
             int pagados = 0;
             int otros = 0;
+            int reembolsos = 0;
             BigDecimal importe = BigDecimal.ZERO;
 
             for (CobroQrDto cobro : sinResolver) {
@@ -183,7 +191,9 @@ public class RecuperacionCobrosQr {
                     continue;
                 }
 
-                if (cobro.getEstado() == EstadoCobroQr.ACREDITADO && cobro.getVentaId() == null) {
+                if (cobro.getEstado() == EstadoCobroQr.ACREDITADO && cobro.isVentaAnulada()) {
+                    reembolsos++;
+                } else if (cobro.getEstado() == EstadoCobroQr.ACREDITADO && cobro.getVentaId() == null) {
                     if (cobro.getFechaAcreditacion() == null
                             || cobro.getFechaAcreditacion().plus(MARGEN_REGISTRO).isBefore(ahora)) {
                         pagados++;
@@ -196,12 +206,12 @@ public class RecuperacionCobrosQr {
                 }
             }
 
-            return new Resumen(pagados, otros, importe);
+            return new Resumen(pagados, otros, importe, reembolsos);
         }
 
         /** @return true si hay algo que avisar. */
         public boolean hayAvisos() {
-            return pagadosSinVenta > 0 || sinConfirmar > 0;
+            return pagadosSinVenta > 0 || sinConfirmar > 0 || reembolsosPendientes > 0;
         }
     }
 

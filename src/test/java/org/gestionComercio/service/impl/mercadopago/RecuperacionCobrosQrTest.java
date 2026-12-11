@@ -99,6 +99,23 @@ class RecuperacionCobrosQrTest {
     }
 
     @Test
+    @DisplayName("una venta anulada sin reembolsar se avisa aparte: ni pagada sin venta ni sin confirmar")
+    void reembolsosPendientes() {
+        CobroQrDto sinReembolsar = cobro(1, EstadoCobroQr.ACREDITADO, 10L, AHORA.minusHours(1), AHORA.minusMinutes(30));
+        sinReembolsar.setVentaAnulada(true);
+        CobroQrDto reembolsando = cobro(2, EstadoCobroQr.REEMBOLSO_EN_PROCESO, 11L, AHORA.minusHours(1),
+                AHORA.minusMinutes(30));
+        reembolsando.setVentaAnulada(true);
+
+        Resumen resumen = Resumen.de(List.of(sinReembolsar, reembolsando), Set.of(), AHORA);
+
+        assertThat(resumen.reembolsosPendientes()).isEqualTo(1);
+        assertThat(resumen.pagadosSinVenta()).isZero();
+        assertThat(resumen.sinConfirmar()).isZero();
+        assertThat(resumen.hayAvisos()).isTrue();
+    }
+
+    @Test
     @DisplayName("al iniciar consulta enseguida, sin los cobros que sigue esta PC, y avisa el resumen")
     void consultaAlIniciar() throws InterruptedException {
         CobroQrDto pagado = cobro(1, EstadoCobroQr.ACREDITADO, null, LocalDateTime.now().minusHours(1),

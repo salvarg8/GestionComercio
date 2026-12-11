@@ -13,6 +13,7 @@ import org.gestionComercio.entity.Producto;
 import org.gestionComercio.entity.Usuario;
 import org.gestionComercio.enums.EstadoCaja;
 import org.gestionComercio.enums.EstadoCobroQr;
+import org.gestionComercio.enums.EstadoVenta;
 import org.gestionComercio.enums.FormaPago;
 import org.gestionComercio.enums.PermisoCodigo;
 import org.gestionComercio.enums.Redondeo;
@@ -40,6 +41,7 @@ import org.gestionComercio.util.CurrencyUtils;
 import org.gestionComercio.util.DateUtils;
 import org.gestionComercio.validation.ValidationResult;
 import org.gestionComercio.validation.VentaValidator;
+import org.hibernate.Hibernate;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -297,11 +299,18 @@ public class CobroQrServiceImpl implements CobroQrService {
     @Override
     public CobroQrDto reembolsar(Long cobroId) {
 
-        sesionUsuario.requerirPermiso(PermisoCodigo.COBRO_QR_RESOLVER);
+        sesionUsuario.requerirAlgunPermiso(PermisoCodigo.COBRO_QR_RESOLVER, PermisoCodigo.VENTA_ANULAR);
 
-        CobroQr cobro = transaccion.execute(status -> buscar(cobroId));
+        CobroQr cobro = transaccion.execute(status -> {
+            CobroQr leido = buscar(cobroId);
+            Hibernate.initialize(leido.getVenta());
+            return leido;
+        });
 
-        if (cobro.getVenta() != null) {
+        if (cobro.getVenta() == null) {
+            // Devolver un cobro sin venta es decidir que no se registra: lo resuelve un encargado.
+            sesionUsuario.requerirPermiso(PermisoCodigo.COBRO_QR_RESOLVER);
+        } else if (!ventaAnulada(cobro)) {
             throw new BusinessException("El cobro con QR " + cobro.getReferencia() + " tiene una venta registrada: "
                     + "el dinero se devuelve al anular esa venta.");
         }
@@ -321,7 +330,7 @@ public class CobroQrServiceImpl implements CobroQrService {
 
             if (marcados == null || marcados == 0) {
                 throw new BusinessException("Mientras tanto se registró la venta o se pidió el reembolso del cobro "
-                        + "con QR " + cobro.getReferencia() + ". Actualice la lista.");
+                        + "con QR " + cobro.getReferencia() + ". Actualice la información.");
             }
 
             clave = nueva;
@@ -390,7 +399,8 @@ public class CobroQrServiceImpl implements CobroQrService {
     }
 
     private List<CobroQrDto> sinResolver() {
-        return transaccion.execute(status -> cobroRepository.findSinResolver(PENDIENTES, EstadoCobroQr.ACREDITADO)
+        return transaccion.execute(status -> cobroRepository.findSinResolver(PENDIENTES, EstadoCobroQr.ACREDITADO,
+                        EstadoVenta.ANULADA)
                 .stream()
                 .map(c -> toDto(c, false))
                 .collect(Collectors.toCollection(ArrayList::new)));
@@ -664,8 +674,10 @@ public class CobroQrServiceImpl implements CobroQrService {
             // El reembolso no se hizo: el próximo intento es un pedido nuevo.
             cobro.setClaveReembolso(null);
             cobro.setFechaPedidoReembolso(null);
-            cobro.setMensaje("Mercado Pago no hizo el reembolso: el pago sigue acreditado y la venta no está "
-                    + "registrada.");
+            cobro.setMensaje(cobro.getVenta() == null
+                    ? "Mercado Pago no hizo el reembolso: el pago sigue acreditado y la venta no está registrada."
+                    : "Mercado Pago no hizo el reembolso: la venta está anulada y el dinero sigue sin devolver. "
+                    + "Vuelva a pedir el reembolso.");
             log.warn("Mercado Pago no hizo el reembolso del cobro con QR {}.", cobro.getReferencia());
         }
     }
@@ -717,8 +729,17 @@ public class CobroQrServiceImpl implements CobroQrService {
         return texto == null || texto.length() <= largo ? texto : texto.substring(0, largo);
     }
 
-    /** @param conDetalles false para no cargar los renglones (listados) */
-    private static CobroQrDto toDto(CobroQr cobro, boolean conDetalles) {
+    /** Si el cobro tiene venta y está anulada. Lee la venta: dentro de una transacción o ya cargada. */
+    static boolean ventaAnulada(CobroQr cobro) {
+        return cobro.getVenta() != null && cobro.getVenta().getEstadoVenta() == EstadoVenta.ANULADA;
+    }
+
+    /**
+     * También lo usa la venta para informar su cobro (sin renglones).
+     *
+     * @param conDetalles false para no cargar los renglones (listados)
+     */
+    static CobroQrDto toDto(CobroQr cobro, boolean conDetalles) {
         Usuario cajero = cobro.getUsuario();
         Caja caja = cobro.getCaja();
         return CobroQrDto.builder()
@@ -739,6 +760,7 @@ public class CobroQrServiceImpl implements CobroQrService {
                 .cajaId(caja == null ? null : caja.getId())
                 .cajaAbierta(caja == null ? null : caja.getEstadoCaja() == EstadoCaja.ABIERTA)
                 .ventaId(cobro.getVenta() == null ? null : cobro.getVenta().getId())
+                .ventaAnulada(ventaAnulada(cobro))
                 .tipoComprobante(cobro.getTipoComprobante())
                 .clienteId(cobro.getCliente() == null ? null : cobro.getCliente().getId())
                 .subtotal(cobro.getSubtotal())

@@ -1,6 +1,9 @@
 package org.gestionComercio.controller.venta;
 
 import javafx.scene.control.Label;
+import org.gestionComercio.dto.mercadopago.CobroQrDto;
+import org.gestionComercio.dto.venta.VentaDto;
+import org.gestionComercio.enums.EstadoCobroQr;
 import org.gestionComercio.enums.EstadoVenta;
 import org.gestionComercio.enums.FormaPago;
 import org.gestionComercio.util.CurrencyUtils;
@@ -64,17 +67,91 @@ final class VentaFormato {
         return estado != EstadoVenta.ANULADA && estado != EstadoVenta.CANCELADA;
     }
 
-    /** Qué pasa al anular la venta, para avisarlo antes de confirmar. */
+    /** Qué pasa al anular una venta que no se cobró con QR, para avisarlo antes de confirmar. */
     static String efectosAnulacion(FormaPago formaPago, BigDecimal total) {
+        return efectosAnulacion(formaPago, total, null);
+    }
+
+    /**
+     * Qué pasa al anular la venta, para avisarlo antes de confirmar: con el
+     * stock, con la caja y con el dinero cobrado.
+     *
+     * @param cobroQr el cobro con QR de la venta, o null si no se cobró con QR
+     */
+    static String efectosAnulacion(FormaPago formaPago, BigDecimal total, CobroQrDto cobroQr) {
 
         String stock = "Los productos vendidos vuelven al stock.";
+        String sinCaja = " No se registra ningún movimiento de caja.";
+
+        if (cobroQr != null && cobroQr.getEstado() == EstadoCobroQr.ACREDITADO) {
+            return stock + sinCaja + " Se devolverán " + importe(cobroQr.getImporte()) + " al cliente por "
+                    + "Mercado Pago (reembolso total del cobro con QR).";
+        }
+
+        if (cobroQr != null && cobroQr.getEstado() != null && cobroQr.getEstado().conPago()) {
+            return stock + sinCaja + " El cobro con QR ya tiene un reembolso en Mercado Pago ("
+                    + cobroQr.getEstado().getDescripcion().toLowerCase() + "): no se pide otro.";
+        }
 
         if (formaPago == FormaPago.EFECTIVO && total != null && total.signum() > 0) {
             return stock + " Se registrará un egreso de " + importe(total)
                     + " en caja para devolver el efectivo.";
         }
 
-        return stock + " No se registra ningún movimiento de caja.";
+        if (formaPago == FormaPago.MERCADO_PAGO) {
+            return stock + sinCaja + " El cobro por Mercado Pago se registró a mano (sin verificar): si corresponde, "
+                    + "devuelva el dinero desde Mercado Pago, por fuera del sistema.";
+        }
+
+        if (formaPago != null && formaPago != FormaPago.CUENTA_CORRIENTE) {
+            return stock + sinCaja + " Si corresponde devolver el dinero (" + formaPago.getDescripcion().toLowerCase()
+                    + "), hágalo por fuera del sistema.";
+        }
+
+        return stock + sinCaja;
+    }
+
+    /**
+     * Resultado del reembolso pedido al anular una venta cobrada con QR.
+     *
+     * @param hecho   true si Mercado Pago confirmó la devolución
+     * @param mensaje qué pasó y, si no se confirmó, cómo seguirlo
+     */
+    record ResultadoReembolso(boolean hecho, String mensaje) {
+    }
+
+    /** Lo que se informa después de enviar a Mercado Pago el reembolso de una venta anulada. */
+    static ResultadoReembolso resultadoReembolso(CobroQrDto cobro) {
+
+        String importe = importe(cobro.getImporte());
+        String detalle = cobro.getMensaje() == null || cobro.getMensaje().isBlank() ? "" : " " + cobro.getMensaje();
+        String seguir = " Su estado se ve en el detalle de la venta y en Ventas > Cobros con QR sin resolver.";
+
+        return switch (cobro.getEstado()) {
+            case REEMBOLSADO -> new ResultadoReembolso(true, "Mercado Pago devolvió " + importe + " al cliente.");
+            case REEMBOLSO_EN_PROCESO -> new ResultadoReembolso(false, "Se pidió a Mercado Pago el reembolso de "
+                    + importe + " y todavía no lo confirmó." + detalle + " Se sigue consultando: no se reembolsa "
+                    + "dos veces." + seguir);
+            default -> new ResultadoReembolso(false, "Mercado Pago no hizo el reembolso de " + importe
+                    + ": el dinero sigue sin devolver." + detalle + " Vuelva a pedirlo." + seguir);
+        };
+    }
+
+    /** Lo que se informa si no se pudo enviar el reembolso desde esta PC (queda pedido, sin enviar). */
+    static ResultadoReembolso reembolsoNoEnviado(CobroQrDto cobro, String error) {
+        return new ResultadoReembolso(false, "No se pudo pedir a Mercado Pago el reembolso de "
+                + importe(cobro.getImporte()) + (error == null || error.isBlank() ? "." : ": " + error)
+                + " La venta quedó anulada y el reembolso pendiente: vuelva a pedirlo desde el detalle de la venta "
+                + "o desde Ventas > Cobros con QR sin resolver (no se reembolsa dos veces).");
+    }
+
+    /**
+     * Si al anular la venta quedó pedido un reembolso que hay que enviar a
+     * Mercado Pago (la anulación lo deja en proceso, sin llamar).
+     */
+    static boolean reembolsoPorEnviar(VentaDto venta) {
+        return venta != null && venta.getCobroQr() != null
+                && venta.getCobroQr().getEstado() == EstadoCobroQr.REEMBOLSO_EN_PROCESO;
     }
 
     static Label badgeEstado(EstadoVenta estado) {

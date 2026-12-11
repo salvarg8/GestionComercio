@@ -25,8 +25,11 @@ import java.util.Optional;
 
 /**
  * Confirmación de la anulación de una venta: muestra sus datos, avisa qué
- * pasa con el stock y la caja, y exige el motivo. El botón de anular se
- * habilita sólo con un motivo escrito.
+ * pasa con el stock, la caja y el dinero cobrado (el reembolso por Mercado
+ * Pago de un cobro con QR, o que se devuelve por fuera del sistema), y exige
+ * el motivo. El botón de anular se habilita sólo con un motivo escrito.
+ *
+ * <p>Recibe la venta de {@code VentaService.obtener}, que informa su cobro con QR.
  *
  * <p>Si el servicio rechaza la anulación, el mensaje se muestra en la misma
  * ventana, sin cerrarla, para no perder el motivo escrito.
@@ -99,10 +102,12 @@ class AnularVentaDialog {
 
         datos.addRow(0, new Label("Fecha:"), new Label(DateUtils.format(venta.getFecha())));
         datos.addRow(1, new Label("Cliente:"), new Label(Objects.toString(venta.getClienteNombre(), "")));
-        datos.addRow(2, new Label("Forma de pago:"), new Label(Objects.toString(venta.getFormaPago(), "")));
+        datos.addRow(2, new Label("Forma de pago:"), new Label(Objects.toString(venta.getFormaPago(), "")
+                + (venta.getCobroQr() == null ? "" : " (cobro con QR)")));
         datos.addRow(3, new Label("Total:"), total);
 
-        Label efectos = new Label(VentaFormato.efectosAnulacion(venta.getFormaPago(), venta.getTotal())
+        Label efectos = new Label(VentaFormato.efectosAnulacion(venta.getFormaPago(), venta.getTotal(),
+                venta.getCobroQr())
                 + " La venta seguirá en el listado, marcada como anulada. Esta acción no se puede deshacer.");
         efectos.setWrapText(true);
         efectos.setMaxWidth(380);

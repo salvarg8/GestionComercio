@@ -250,9 +250,9 @@ acceso si la hora no coincide). Para ver en el log los pedidos y respuestas
 Están la base (COM46: configuración, cobros en la tabla `cobros_qr` y cifrado
 del Access Token), el cliente de la API de Orders (COM47.1) y la pantalla de
 configuración (COM47.2: Configuración › Mercado Pago, con el permiso
-`MERCADO_PAGO_CONFIGURAR`), el cobro desde el punto de venta (COM49) y la
-recuperación de cobros pendientes o sin venta (COM50). Falta el reembolso al
-anular una venta (COM51). Requiere el módulo `COBRO_QR` de la licencia.
+`MERCADO_PAGO_CONFIGURAR`), el cobro desde el punto de venta (COM49), la
+recuperación de cobros pendientes o sin venta (COM50) y el reembolso al anular
+una venta (COM51). Requiere el módulo `COBRO_QR` de la licencia.
 
 En el punto de venta, si esta PC puede cobrar con QR, Mercado Pago se ofrece
 como "Mercado Pago QR (verificación automática)" y como "Mercado Pago
@@ -310,6 +310,38 @@ puede estar en camino (2 minutos), una consulta que todavía no muestra el
 reembolso no devuelve el cobro a "pagado sin venta"; si Mercado Pago lo
 rechaza, vuelve a estarlo con el motivo y el próximo intento es un pedido
 nuevo. Un cobro que dos PC modifican a la vez se vuelve a leer y a guardar.
+
+### Reembolso al anular una venta (COM51)
+
+Anular una venta cobrada con QR devuelve el dinero al cliente por Mercado Pago
+(reembolso total del cobro). El diálogo de anulación avisa el importe que se va
+a devolver. Las ventas con Mercado Pago manual (y con tarjeta o transferencia)
+se anulan como siempre, avisando que el dinero se devuelve por fuera del
+sistema.
+
+- **Sin llamar a Mercado Pago dentro de la anulación:** la anulación (stock,
+  caja, nota de crédito de ARCA) corre en una transacción y, como último paso,
+  deja el reembolso *pedido*: marca el cobro como reembolso en proceso con su
+  clave de idempotencia. Si algo de la anulación falla (por ejemplo, la factura
+  se envió a ARCA y no se sabe si se autorizó), no se anula ni se pide nada.
+  Recién después de confirmarla se envía el pedido a Mercado Pago, con esa
+  clave, y luego se pide el CAE de la nota de crédito.
+- **Nunca dos veces:** una venta se anula una sola vez (queda bloqueada al
+  anularla), el cobro se marca con una actualización condicional y cada
+  reintento repite la misma clave.
+- **Reembolsado sólo con confirmación:** la venta muestra el reembolso como
+  hecho sólo cuando Mercado Pago lo confirma. Si queda en proceso, la
+  recuperación lo sigue consultando.
+- **Rechazado o sin enviar:** si Mercado Pago lo rechaza, o el pedido no llegó
+  (corte, PC sin la clave del token) y pasan 2 minutos sin que aparezca, el cobro
+  queda como **venta anulada sin reembolsar**: se avisa en el encabezado, en
+  Inicio y en "Cobros con QR sin resolver", y se vuelve a pedir desde ahí o
+  desde el detalle de la venta (pedido nuevo). Nunca se le puede registrar
+  otra venta.
+- **Detalle de la venta:** muestra la referencia del cobro y el estado del
+  reembolso, con el botón para reintentarlo. Lo puede pedir quien anula ventas
+  (`VENTA_ANULAR`) o resuelve cobros (`COBRO_QR_RESOLVER`); reembolsar un cobro
+  *sin venta* sigue requiriendo `COBRO_QR_RESOLVER`.
 
 ### Configuración y funcionamiento
 

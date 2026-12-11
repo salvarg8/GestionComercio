@@ -21,8 +21,8 @@ import java.util.List;
  *
  * <p>Un cobro está <em>sin resolver</em> mientras hay que seguir consultándolo
  * (creándose, con resultado desconocido, esperando el pago o con el reembolso
- * en proceso) o si está acreditado y todavía no tiene venta: no desaparece
- * hasta registrar su venta o reembolsarlo. Consultar, cancelar y reembolsar
+ * en proceso) o si está acreditado y todavía no tiene venta o su venta se
+ * anuló: no desaparece hasta registrar su venta o reembolsarlo. Consultar, cancelar y reembolsar
  * funcionan desde cualquier PC (cada cobro conoce su caja de Mercado Pago),
  * aunque los cobros con QR se hayan deshabilitado después.
  */
@@ -116,17 +116,21 @@ public interface CobroQrService {
     List<CobroQrDto> actualizarPendientes(Collection<Long> excluidos);
 
     /**
-     * Pide a Mercado Pago el reembolso total de un cobro pagado sin venta. Requiere
-     * COBRO_QR_RESOLVER.
+     * Pide a Mercado Pago el reembolso total de un cobro pagado sin venta o
+     * cuya venta se anuló. Requiere COBRO_QR_RESOLVER; el de una venta anulada
+     * también lo puede pedir quien tiene VENTA_ANULAR.
      *
      * <p>Antes de llamar, marca el cobro como reembolso en proceso: desde ese
      * momento no se puede registrar su venta, y si dos PC lo intentan a la vez
-     * sólo una pide el reembolso. Un reintento (con el reembolso en proceso)
-     * repite el pedido con la misma clave de idempotencia. Si Mercado Pago lo
-     * rechaza, el cobro vuelve a estar acreditado sin venta, con el motivo.
+     * sólo una pide el reembolso. Un reintento (con el reembolso en proceso,
+     * como lo deja la anulación de la venta) repite el pedido con la misma
+     * clave de idempotencia. Si Mercado Pago lo rechaza, el cobro vuelve a
+     * estar acreditado (sin venta o con la venta anulada), con el motivo, y
+     * sigue sin resolver hasta que se reembolse.
      *
-     * @throws org.gestionComercio.exception.BusinessException si el cobro tiene venta (se
-     *         reembolsa al anularla), no está acreditado, u otra PC acaba de registrar su venta
+     * @throws org.gestionComercio.exception.BusinessException si el cobro tiene una venta
+     *         vigente (se reembolsa al anularla), no está acreditado, u otra PC acaba de
+     *         registrar su venta
      */
     CobroQrDto reembolsar(Long cobroId);
 

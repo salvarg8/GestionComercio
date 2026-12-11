@@ -3,6 +3,8 @@ package org.gestionComercio.controller.venta;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.geometry.HPos;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
+import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
@@ -10,13 +12,17 @@ import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.VBox;
 import org.gestionComercio.controller.facturacion.FacturaElectronicaFormato;
+import org.gestionComercio.controller.mercadopago.CobroQrFormato;
 import org.gestionComercio.dto.arca.ComprobanteArcaDto;
+import org.gestionComercio.dto.mercadopago.CobroQrDto;
 import org.gestionComercio.dto.venta.DetalleVentaDto;
 import org.gestionComercio.dto.venta.VentaDto;
+import org.gestionComercio.enums.EstadoCobroQr;
 import org.gestionComercio.enums.EstadoVenta;
 import org.gestionComercio.util.CantidadUtils;
 import org.gestionComercio.util.DateUtils;
 import org.gestionComercio.util.dialog.Dialogs;
+import org.gestionComercio.view.component.TareaEnSegundoPlano;
 
 import java.util.List;
 import java.util.Objects;
@@ -24,14 +30,35 @@ import java.util.function.Function;
 
 /**
  * Detalle de una venta: datos generales (y de la anulación, si está
- * anulada), renglones y totales. Sólo lectura.
+ * anulada), factura electrónica, cobro con QR (y cómo va su reembolso, si
+ * la venta se anuló), renglones y totales.
+ *
+ * <p>Lo único que se puede hacer es volver a pedir el reembolso de una venta
+ * anulada cobrada con QR que Mercado Pago no confirmó.
  */
 class VentaDetalleDialog {
 
     private final VentaDto venta;
 
+    /** Pide (o repite) el reembolso del cobro; null si el usuario no puede hacerlo. */
+    private final Function<Long, CobroQrDto> reembolsar;
+
+    /** Después de pedir el reembolso, para actualizar la pantalla de origen. */
+    private final Runnable alCambiar;
+
+    private final Label lblReembolso = new Label();
+    private final Label lblMensajeCobro = new Label();
+    private final Button btnReembolsar = new Button();
+
+    /** Sólo lectura. */
     VentaDetalleDialog(VentaDto venta) {
+        this(venta, null, null);
+    }
+
+    VentaDetalleDialog(VentaDto venta, Function<Long, CobroQrDto> reembolsar, Runnable alCambiar) {
         this.venta = venta;
+        this.reembolsar = reembolsar;
+        this.alCambiar = alCambiar == null ? () -> { } : alCambiar;
     }
 
     void mostrar() {
@@ -40,6 +67,10 @@ class VentaDetalleDialog {
 
         if (venta.getFactura() != null) {
             cuerpo.getChildren().add(facturaElectronica());
+        }
+
+        if (venta.getCobroQr() != null) {
+            cuerpo.getChildren().add(cobroQr());
         }
 
         cuerpo.getChildren().addAll(tabla(), totales());
@@ -100,6 +131,75 @@ class VentaDetalleDialog {
         }
 
         return grid;
+    }
+
+    /** Referencia del cobro con QR y, en una venta anulada, el estado del reembolso. */
+    private GridPane cobroQr() {
+
+        CobroQrDto cobro = venta.getCobroQr();
+        GridPane grid = grilla();
+
+        grid.addRow(0, new Label("Cobro con QR:"), new Label(Objects.toString(cobro.getReferencia(), "")));
+
+        if (!cobro.isVentaAnulada()) {
+            return grid;
+        }
+
+        lblReembolso.setWrapText(true);
+        lblReembolso.setMaxWidth(600);
+        lblMensajeCobro.setWrapText(true);
+        lblMensajeCobro.setMaxWidth(600);
+        lblMensajeCobro.getStyleClass().add("field-error-label");
+
+        btnReembolsar.getStyleClass().add("btn-secondary");
+        btnReembolsar.setOnAction(e -> pedirReembolso());
+
+        grid.add(new Label("Reembolso:"), 0, 1);
+        grid.add(lblReembolso, 1, 1, 3, 1);
+        grid.add(lblMensajeCobro, 1, 2, 3, 1);
+        grid.add(btnReembolsar, 1, 3, 3, 1);
+
+        mostrarCobro(cobro);
+
+        return grid;
+    }
+
+    private void mostrarCobro(CobroQrDto cobro) {
+
+        lblReembolso.setText(VentaFormato.importe(cobro.getImporte()) + " por Mercado Pago. "
+                + Objects.toString(CobroQrFormato.reembolso(cobro), ""));
+
+        String mensaje = cobro.getEstado() == EstadoCobroQr.REEMBOLSADO ? null : cobro.getMensaje();
+        lblMensajeCobro.setText(Objects.toString(mensaje, ""));
+        mostrar(lblMensajeCobro, mensaje != null && !mensaje.isBlank());
+
+        boolean puede = reembolsar != null && CobroQrFormato.puedeReembolsar(cobro);
+        btnReembolsar.setText(cobro.getEstado() == EstadoCobroQr.REEMBOLSO_EN_PROCESO
+                ? "Reintentar el reembolso" : "Pedir el reembolso de nuevo");
+        mostrar(btnReembolsar, puede);
+    }
+
+    /** Mismo pedido si sigue en proceso (no se reembolsa dos veces); uno nuevo si Mercado Pago no lo hizo. */
+    private void pedirReembolso() {
+
+        Long cobroId = venta.getCobroQr().getId();
+
+        TareaEnSegundoPlano.ejecutar("Pidiendo el reembolso a Mercado Pago…",
+                () -> reembolsar.apply(cobroId),
+                cobro -> {
+                    venta.setCobroQr(cobro);
+                    mostrarCobro(cobro);
+                    alCambiar.run();
+                },
+                error -> {
+                    alCambiar.run();
+                    TareaEnSegundoPlano.mostrarError(error);
+                });
+    }
+
+    private static void mostrar(Node nodo, boolean visible) {
+        nodo.setVisible(visible);
+        nodo.setManaged(visible);
     }
 
     private TableView<DetalleVentaDto> tabla() {

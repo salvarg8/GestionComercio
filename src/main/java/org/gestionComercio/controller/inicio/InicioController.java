@@ -358,6 +358,8 @@ public class InicioController extends AbstractController {
         LocalDateTime ahora = LocalDateTime.now();
         long pagados = sinResolver.stream()
                 .filter(c -> CobroQrFormato.situacion(c, ahora) == Situacion.PAGADO_SIN_VENTA).count();
+        long reembolsos = sinResolver.stream()
+                .filter(c -> CobroQrFormato.situacion(c, ahora) == Situacion.REEMBOLSO_PENDIENTE).count();
         long sinConfirmar = sinResolver.stream()
                 .map(c -> CobroQrFormato.situacion(c, ahora))
                 .filter(s -> s == Situacion.VENCIDO_SIN_CONFIRMAR || s == Situacion.CREACION_SIN_CONFIRMAR)
@@ -367,6 +369,13 @@ public class InicioController extends AbstractController {
             return Optional.of(aviso((pagados == 1 ? "Hay 1 cobro con QR pagado sin venta."
                             : "Hay " + pagados + " cobros con QR pagados sin venta.")
                             + " Registre la venta o reembolse el cobro.",
+                    "form-error", "Ver cobros", AppView.COBROS_QR));
+        }
+
+        if (reembolsos > 0) {
+            return Optional.of(aviso((reembolsos == 1 ? "Hay 1 venta anulada cobrada con QR sin reembolsar."
+                            : "Hay " + reembolsos + " ventas anuladas cobradas con QR sin reembolsar.")
+                            + " Vuelva a pedir el reembolso.",
                     "form-error", "Ver cobros", AppView.COBROS_QR));
         }
 
