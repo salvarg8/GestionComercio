@@ -66,7 +66,7 @@ class ClienteMercadoPagoOrdersTest {
 
         String url = "http://127.0.0.1:" + servidor.getAddress().getPort();
         cliente = new ClienteMercadoPagoOrders(new MercadoPagoHttp(
-                new MercadoPagoProperties(null, Duration.ofMillis(800), null, null, url)));
+                new MercadoPagoProperties(null, Duration.ofMillis(800), null, null, null, url)));
     }
 
     @AfterEach
@@ -385,7 +385,7 @@ class ClienteMercadoPagoOrdersTest {
                 .isInstanceOf(MercadoPagoComunicacionException.class);
 
         ClienteMercadoPagoOrders sinServidor = new ClienteMercadoPagoOrders(new MercadoPagoHttp(
-                new MercadoPagoProperties(null, Duration.ofSeconds(2), null, null, "http://127.0.0.1:" + puertoLibre())));
+                new MercadoPagoProperties(null, Duration.ofSeconds(2), null, null, null, "http://127.0.0.1:" + puertoLibre())));
         assertThatThrownBy(() -> sinServidor.consultar(CREDENCIAL, "ORD1"))
                 .isInstanceOf(MercadoPagoComunicacionException.class)
                 .hasMessageContaining("conexión");

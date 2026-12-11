@@ -339,6 +339,19 @@ public enum AppView {
             PermisoCodigo.MERCADO_PAGO_CONFIGURAR
     ),
 
+    /**
+     * Cobros con QR sin resolver (pendientes o pagados sin venta): consultarlos,
+     * cancelarlos, registrar su venta, reembolsarlos o descartarlos.
+     */
+    COBROS_QR(
+            "/org/gestionComercio/view/mercadopago/CobrosQr.fxml",
+            "Cobros con QR sin resolver",
+            NavigationType.CONTENT,
+            WindowMode.MAXIMIZED,
+            false,
+            PermisoCodigo.COBRO_QR_RESOLVER
+    ),
+
     /** Comprobantes electrónicos sin CAE (pendientes, sin respuesta o rechazados) y su reintento. */
     FACTURACION_PENDIENTES(
             "/org/gestionComercio/view/facturacion/ComprobantesPendientes.fxml",

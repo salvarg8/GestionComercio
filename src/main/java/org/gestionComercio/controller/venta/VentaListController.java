@@ -25,6 +25,7 @@ import org.gestionComercio.enums.PermisoCodigo;
 import org.gestionComercio.navigation.AppView;
 import org.gestionComercio.navigation.Navigator;
 import org.gestionComercio.security.SesionUsuario;
+import org.gestionComercio.service.CobroQrService;
 import org.gestionComercio.service.FacturacionElectronicaService;
 import org.gestionComercio.service.VentaService;
 import org.gestionComercio.util.DateUtils;
@@ -57,6 +58,9 @@ public class VentaListController extends AbstractController {
 
     @FXML
     private Button btnPendientesCae;
+
+    @FXML
+    private Button btnCobrosQr;
 
     @FXML
     private Button btnNuevaVenta;
@@ -121,6 +125,7 @@ public class VentaListController extends AbstractController {
     private final ImpresionComprobante impresionComprobante;
     private final FacturacionElectronicaService facturacion;
     private final AutorizacionComprobantes autorizacion;
+    private final CobroQrService cobroQrService;
 
     /** Ventas del período y estado elegidos, antes de filtrar por cliente. */
     private List<VentaDto> consultadas = List.of();
@@ -159,6 +164,7 @@ public class VentaListController extends AbstractController {
         btnLimpiar.setOnAction(e -> limpiarFiltros());
         btnNuevaVenta.setOnAction(e -> navigator.navigate(AppView.PUNTO_VENTA));
         btnPendientesCae.setOnAction(e -> navigator.navigate(AppView.FACTURACION_PENDIENTES));
+        btnCobrosQr.setOnAction(e -> navigator.navigate(AppView.COBROS_QR));
     }
 
     /** "Todos los estados" es el valor null del combo. */
@@ -324,6 +330,25 @@ public class VentaListController extends AbstractController {
         });
 
         actualizarPendientesCae();
+        actualizarCobrosQr();
+    }
+
+    /** "Cobros con QR (n)", sólo con acceso a esa pantalla y si hay alguno sin resolver. */
+    private void actualizarCobrosQr() {
+
+        int sinResolver = 0;
+
+        if (navigator.puedeAcceder(AppView.COBROS_QR)) {
+            try {
+                sinResolver = cobroQrService.listarSinResolver().size();
+            } catch (RuntimeException e) {
+                sinResolver = 0;
+            }
+        }
+
+        btnCobrosQr.setText("Cobros con QR sin resolver (" + sinResolver + ")");
+        btnCobrosQr.setVisible(sinResolver > 0);
+        btnCobrosQr.setManaged(sinResolver > 0);
     }
 
     /** "Pendientes de CAE (n)", sólo con acceso a esa pantalla y si hay alguno (de cualquier fecha). */

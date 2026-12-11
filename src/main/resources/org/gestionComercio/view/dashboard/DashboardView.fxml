@@ -50,6 +50,11 @@
             <!-- Espaciador -->
             <Region HBox.hgrow="ALWAYS"/>
 
+            <!-- Cobros con QR pagados sin venta o sin confirmar: sólo si hay alguno -->
+            <Label fx:id="lblCobrosQr"
+                   visible="false"
+                   managed="false"/>
+
             <!-- Estado de la licencia: sólo si hay algo que avisar (prueba, por vencer, sólo consulta) -->
             <Label fx:id="lblLicencia"
                    visible="false"

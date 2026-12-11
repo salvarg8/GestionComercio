@@ -101,6 +101,21 @@ public class CobroQr extends BaseEntity {
 
     private LocalDateTime fechaAcreditacion;
 
+    /**
+     * Clave de idempotencia del reembolso: se fija al marcar el cobro como
+     * reembolso en proceso y se reutiliza en cada reintento, así Mercado Pago
+     * no reembolsa dos veces. Se borra si Mercado Pago rechaza el reembolso,
+     * para que el próximo intento sea un pedido nuevo.
+     */
+    @Column(length = 64)
+    private String claveReembolso;
+
+    /**
+     * Cuándo se pidió el reembolso. Mientras el pedido puede estar en camino,
+     * una consulta que todavía no lo muestra no devuelve el cobro a acreditado.
+     */
+    private LocalDateTime fechaPedidoReembolso;
+
     /** Quien inició el cobro: será el vendedor de la venta. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "usuario_id", nullable = false)

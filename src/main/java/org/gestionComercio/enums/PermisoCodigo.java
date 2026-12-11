@@ -96,6 +96,8 @@ public enum PermisoCodigo {
     // Cobros con QR
     MERCADO_PAGO_CONFIGURAR("Cobros con QR",
             "Configurar los cobros con QR de Mercado Pago: Access Token, caja y habilitación"),
+    COBRO_QR_RESOLVER("Cobros con QR",
+            "Ver los cobros con QR sin resolver, consultarlos, cancelarlos, registrar su venta o reembolsarlos"),
 
     // Compras
     COMPRA_VER("Compras", "Ver compras"),

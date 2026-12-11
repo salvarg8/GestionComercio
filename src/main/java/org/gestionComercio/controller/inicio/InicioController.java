@@ -13,9 +13,12 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import lombok.RequiredArgsConstructor;
 import org.gestionComercio.controller.base.AbstractController;
+import org.gestionComercio.controller.mercadopago.CobroQrFormato;
+import org.gestionComercio.controller.mercadopago.CobroQrFormato.Situacion;
 import org.gestionComercio.dto.arca.ConfiguracionArcaDto;
 import org.gestionComercio.dto.caja.CajaDto;
 import org.gestionComercio.dto.inventario.ResumenStock;
+import org.gestionComercio.dto.mercadopago.CobroQrDto;
 import org.gestionComercio.dto.venta.ResumenVentas;
 import org.gestionComercio.dto.venta.VentasPorCaja;
 import org.gestionComercio.enums.EstadoCaja;
@@ -25,6 +28,7 @@ import org.gestionComercio.navigation.AppView;
 import org.gestionComercio.navigation.Navigator;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.CajaService;
+import org.gestionComercio.service.CobroQrService;
 import org.gestionComercio.service.ConfiguracionArcaService;
 import org.gestionComercio.service.ConsultaStockService;
 import org.gestionComercio.service.FacturacionElectronicaService;
@@ -36,10 +40,12 @@ import org.springframework.context.annotation.Scope;
 import org.springframework.stereotype.Controller;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.function.Function;
 
 /**
@@ -167,6 +173,7 @@ public class InicioController extends AbstractController {
     private final ConfiguracionArcaService configuracionArca;
     private final FacturacionElectronicaService facturacion;
     private final LicenciaService licenciaService;
+    private final CobroQrService cobroQrService;
 
     /** Ve las ventas de todas las cajas (VENTA_VER). */
     private boolean veVentasDeTodos;
@@ -178,6 +185,7 @@ public class InicioController extends AbstractController {
     private boolean veStock;
     private boolean veCertificadoArca;
     private boolean vePendientesCae;
+    private boolean veCobrosQr;
 
     @Override
     protected void initializeComponents() {
@@ -190,6 +198,7 @@ public class InicioController extends AbstractController {
         veStock = sesionUsuario.tienePermiso(PermisoCodigo.INVENTARIO_VER);
         veCertificadoArca = navigator.puedeAcceder(AppView.FACTURACION_CONFIG);
         vePendientesCae = navigator.puedeAcceder(AppView.FACTURACION_PENDIENTES);
+        veCobrosQr = navigator.puedeAcceder(AppView.COBROS_QR);
 
         configurarTarjetasDeVentas();
         configurarTablaVentasPorCaja();
@@ -328,8 +337,46 @@ public class InicioController extends AbstractController {
             }
         }
 
+        if (veCobrosQr) {
+            try {
+                avisoCobrosQr(cobroQrService.listarSinResolver()).ifPresent(avisos::add);
+            } catch (RuntimeException e) {
+                // Sin aviso.
+            }
+        }
+
         seccionAvisos.getChildren().setAll(avisos);
         mostrar(seccionAvisos, !avisos.isEmpty());
+    }
+
+    /**
+     * Cobros con QR pagados sin venta (error: el dinero ingresó y la venta no
+     * está) o vencidos sin que Mercado Pago confirme su estado (advertencia).
+     */
+    private Optional<Node> avisoCobrosQr(List<CobroQrDto> sinResolver) {
+
+        LocalDateTime ahora = LocalDateTime.now();
+        long pagados = sinResolver.stream()
+                .filter(c -> CobroQrFormato.situacion(c, ahora) == Situacion.PAGADO_SIN_VENTA).count();
+        long sinConfirmar = sinResolver.stream()
+                .map(c -> CobroQrFormato.situacion(c, ahora))
+                .filter(s -> s == Situacion.VENCIDO_SIN_CONFIRMAR || s == Situacion.CREACION_SIN_CONFIRMAR)
+                .count();
+
+        if (pagados > 0) {
+            return Optional.of(aviso((pagados == 1 ? "Hay 1 cobro con QR pagado sin venta."
+                            : "Hay " + pagados + " cobros con QR pagados sin venta.")
+                            + " Registre la venta o reembolse el cobro.",
+                    "form-error", "Ver cobros", AppView.COBROS_QR));
+        }
+
+        if (sinConfirmar > 0) {
+            return Optional.of(aviso(sinConfirmar == 1 ? "Hay 1 cobro con QR sin confirmar."
+                            : "Hay " + sinConfirmar + " cobros con QR sin confirmar.",
+                    "form-warning", "Ver cobros", AppView.COBROS_QR));
+        }
+
+        return Optional.empty();
     }
 
     private HBox aviso(String texto, String estilo, String accion, AppView destino) {

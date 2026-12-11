@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -63,6 +64,26 @@ class SeguimientoCobroQrTest {
         public void vincularVenta(Long cobroId, Long ventaId) {
             throw new UnsupportedOperationException();
         }
+
+        @Override
+        public List<CobroQrDto> listarSinResolver() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public List<CobroQrDto> actualizarPendientes(Collection<Long> excluidos) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public CobroQrDto reembolsar(Long cobroId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public CobroQrDto descartar(Long cobroId) {
+            throw new UnsupportedOperationException();
+        }
     };
 
     private final SeguimientoCobroQr seguimiento = new SeguimientoCobroQr(cobros, INTERVALO);
@@ -107,6 +128,26 @@ class SeguimientoCobroQrTest {
 
         Thread.sleep(INTERVALO.toMillis() * 5);
         assertThat(consultas).hasValue(3);
+    }
+
+    @Test
+    @DisplayName("informa los cobros que sigue esta PC hasta que termina o se detiene el seguimiento")
+    void cobrosEnSeguimiento() throws InterruptedException {
+
+        porDefecto = () -> cobro(EstadoCobroQr.ACREDITADO, 10);
+        CountDownLatch termino = new CountDownLatch(1);
+        seguimiento.seguir(1L, c -> { }, c -> termino.countDown(), e -> { });
+
+        assertThat(termino.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(seguimiento.cobrosEnSeguimiento()).isEmpty();
+
+        porDefecto = () -> cobro(EstadoCobroQr.ESPERANDO_PAGO, 10);
+        SeguimientoCobroQr.Seguimiento esperando = seguimiento.seguir(7L, c -> { }, c -> { }, e -> { });
+
+        assertThat(seguimiento.cobrosEnSeguimiento()).containsExactly(7L);
+
+        esperando.detener();
+        assertThat(seguimiento.cobrosEnSeguimiento()).isEmpty();
     }
 
     @Test

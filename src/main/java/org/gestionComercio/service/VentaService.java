@@ -48,21 +48,28 @@ public interface VentaService {
 
     /**
      * Registra la venta de un cobro con QR de Mercado Pago ya acreditado.
-     * Requiere VENTA_CREAR.
+     * Requiere VENTA_CREAR o COBRO_QR_RESOLVER.
      *
      * <p>La venta es la que se cobró: los renglones con su precio, el
      * descuento y el total guardados en el cobro (aunque los precios hayan
-     * cambiado durante la espera), con el cliente, el comprobante, el
-     * vendedor y la caja del cobro. Queda PAGADA con forma de pago Mercado
-     * Pago, descuenta el stock y, si es factura, la deja lista para pedir el
-     * CAE. No genera movimiento de caja: el dinero no es efectivo.
+     * cambiado durante la espera), con el cliente, el comprobante y el
+     * vendedor del cobro. Queda PAGADA con forma de pago Mercado Pago,
+     * descuenta el stock y, si es factura, la deja lista para pedir el CAE.
+     * No genera movimiento de caja: el dinero no es efectivo.
+     *
+     * <p>Va a la caja del cobro; si ya se cerró, a la caja abierta de quien
+     * la registra (o sin caja, si la configuración no la exige). Si falta
+     * stock no se registra: se corrige el stock (la mercadería ya se entregó)
+     * o se reembolsa el cobro.
      *
      * <p>Un cobro genera una sola venta: si dos intentos la registran a la vez,
-     * el segundo falla y no guarda nada.
+     * el segundo falla y no guarda nada. Tampoco se registra mientras se
+     * reembolsa.
      *
      * @return la venta guardada, con sus renglones
      * @throws org.gestionComercio.exception.BusinessException si el cobro no está acreditado, ya
-     *         tiene venta, su caja ya se cerró o algún producto no tiene stock suficiente
+     *         tiene venta, su caja se cerró y quien la registra no tiene caja abierta (si se
+     *         exige), o algún producto no tiene stock suficiente
      */
     VentaDto registrarCobroQr(Long cobroId);
 

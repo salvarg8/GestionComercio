@@ -16,7 +16,7 @@ public enum ModuloLicencia {
             PermisoCodigo.FACTURACION_CONFIGURAR, PermisoCodigo.FACTURACION_REINTENTAR),
 
     COBRO_QR("Cobros con QR de Mercado Pago",
-            PermisoCodigo.MERCADO_PAGO_CONFIGURAR);
+            PermisoCodigo.MERCADO_PAGO_CONFIGURAR, PermisoCodigo.COBRO_QR_RESOLVER);
 
     private final String descripcion;
 

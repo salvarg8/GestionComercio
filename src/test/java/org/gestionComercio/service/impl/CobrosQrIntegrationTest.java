@@ -961,4 +961,266 @@ class CobrosQrIntegrationTest {
                 .hasMessageContaining("uk_cobros_qr_order");
     }
 
+    // ------------------------------------------------------------------
+    // Recuperación de cobros pendientes o sin venta (COM50)
+    // ------------------------------------------------------------------
+
+    private CobroQrDto sinResolver(Long cobroId) {
+        return cobros.listarSinResolver().stream()
+                .filter(c -> c.getId().equals(cobroId))
+                .findFirst()
+                .orElse(null);
+    }
+
+    private void vencer(Long cobroId) {
+        jdbc.update("update cobros_qr set vencimiento = now() - interval '1 hour' where id = ?", cobroId);
+    }
+
+    @Test
+    @DisplayName("la lista de sin resolver tiene los pendientes y los pagados sin venta, con cajero y caja")
+    void listaSinResolver() {
+        CobroQrDto esperando = cobroEsperandoPago();
+        CobroQrDto pagado = cobroAcreditado();
+        CobroQrDto conVenta = cobroAcreditado();
+        Long venta = crearVenta();
+        transaccion.executeWithoutResult(status -> cobros.vincularVenta(conVenta.getId(), venta));
+        CobroQrDto cancelado = cobroEsperandoPago();
+        cobros.cancelar(cancelado.getId());
+
+        assertThat(sinResolver(esperando.getId())).isNotNull();
+        assertThat(sinResolver(pagado.getId())).satisfies(c -> {
+            assertThat(c.getEstado()).isEqualTo(EstadoCobroQr.ACREDITADO);
+            assertThat(c.getUsuarioNombre()).isEqualTo("Ana Pérez");
+            assertThat(c.getCajaId()).isEqualTo(cajaId);
+            assertThat(c.getCajaAbierta()).isTrue();
+        });
+        assertThat(sinResolver(conVenta.getId())).isNull();
+        assertThat(sinResolver(cancelado.getId())).isNull();
+    }
+
+    @Test
+    @DisplayName("si se cerró la aplicación durante la espera y el cliente pagó, la recuperación lo encuentra")
+    void pagoConLaAplicacionCerrada() {
+        CobroQrDto cobro = cobroEsperandoPago();
+        // La ventana "Esperando pago" se cerró con la aplicación: nadie lo sigue.
+        mercadoPago.pagar(cobro.getOrderId());
+
+        List<CobroQrDto> lista = cobros.actualizarPendientes(List.of());
+
+        assertThat(lista).filteredOn(c -> c.getId().equals(cobro.getId())).singleElement()
+                .satisfies(c -> {
+                    assertThat(c.getEstado()).isEqualTo(EstadoCobroQr.ACREDITADO);
+                    assertThat(c.getVentaId()).isNull();
+                });
+    }
+
+    @Test
+    @DisplayName("la recuperación no consulta los cobros que sigue esta PC ni reenvía los que no se sabe si se crearon")
+    void recuperacionSinDuplicar() {
+        CobroQrDto siguiendo = cobroEsperandoPago();
+        mercadoPago.fallarProxima(Falla.SIN_CONEXION);
+        CobroQrDto desconocido = cobros.iniciar(venta(crearProducto("300"), "1", null));
+        assertThat(desconocido.getEstado()).isEqualTo(EstadoCobroQr.RESULTADO_DESCONOCIDO);
+        int pedidos = mercadoPago.pedidos().size();
+        mercadoPago.pagar(siguiendo.getOrderId());
+
+        List<CobroQrDto> lista = cobros.actualizarPendientes(List.of(siguiendo.getId()));
+
+        assertThat(lista).filteredOn(c -> c.getId().equals(siguiendo.getId())).singleElement()
+                .satisfies(c -> assertThat(c.getEstado()).isEqualTo(EstadoCobroQr.ESPERANDO_PAGO));
+        assertThat(mercadoPago.pedidos()).hasSize(pedidos);
+        assertThat(sinResolver(desconocido.getId()).getEstado()).isEqualTo(EstadoCobroQr.RESULTADO_DESCONOCIDO);
+    }
+
+    @Test
+    @DisplayName("una PC sin la clave del token no consulta pero lista; otra PC sin caja ni cobros habilitados resuelve")
+    void recuperacionDesdeOtraPc() {
+        CobroQrDto cobro = cobroEsperandoPago();
+        mercadoPago.pagar(cobro.getOrderId());
+
+        almacenClave.borrar();
+        long consultas = mercadoPago.consultas();
+        assertThat(cobros.actualizarPendientes(List.of())).filteredOn(c -> c.getId().equals(cobro.getId()))
+                .singleElement().satisfies(c -> assertThat(c.getEstado()).isEqualTo(EstadoCobroQr.ESPERANDO_PAGO));
+        assertThat(mercadoPago.consultas()).isEqualTo(consultas);
+
+        // PC de administración: con la clave, sin caja de Mercado Pago y con los cobros deshabilitados.
+        configuracion.guardarClaveEnEstaPc(CLAVE.toCharArray());
+        configuracion.guardar(ConfiguracionMercadoPagoDto.builder().externalPosId(null).habilitada(false).build(),
+                null);
+        sesionUsuario.iniciarSesion(usuario, EnumSet.of(PermisoCodigo.COBRO_QR_RESOLVER));
+
+        assertThat(cobros.actualizar(cobro.getId()).getEstado()).isEqualTo(EstadoCobroQr.ACREDITADO);
+    }
+
+    @Test
+    @DisplayName("reembolsar un cobro pagado sin venta lo deja reembolsado y ya no se le puede registrar la venta")
+    void reembolso() {
+        CobroQrDto cobro = cobroAcreditado();
+
+        CobroQrDto reembolsado = cobros.reembolsar(cobro.getId());
+
+        assertThat(reembolsado.getEstado()).isEqualTo(EstadoCobroQr.REEMBOLSADO);
+        assertThat(mercadoPago.reembolsos()).singleElement().asString().startsWith("GC-R-");
+        assertThat(sinResolver(cobro.getId())).isNull();
+        Long venta = crearVenta();
+        assertThatThrownBy(() -> transaccion.executeWithoutResult(status ->
+                cobros.vincularVenta(cobro.getId(), venta)))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> cobros.reembolsar(cobro.getId()))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("reembolsado");
+    }
+
+    @Test
+    @DisplayName("no se reembolsa un cobro con venta (se devuelve al anular la venta) ni uno sin pagar")
+    void reembolsoNoCorresponde() {
+        CobroQrDto conVenta = cobroAcreditado();
+        Long venta = crearVenta();
+        transaccion.executeWithoutResult(status -> cobros.vincularVenta(conVenta.getId(), venta));
+        CobroQrDto esperando = cobroEsperandoPago();
+
+        assertThatThrownBy(() -> cobros.reembolsar(conVenta.getId()))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("anular");
+        assertThatThrownBy(() -> cobros.reembolsar(esperando.getId()))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("esperando pago");
+        assertThat(mercadoPago.reembolsos()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("si Mercado Pago rechaza el reembolso el cobro vuelve a estar pagado sin venta, con el motivo")
+    void reembolsoRechazado() {
+        CobroQrDto cobro = cobroAcreditado();
+        mercadoPago.fallarProxima(Falla.RECHAZO);
+
+        CobroQrDto resultado = cobros.reembolsar(cobro.getId());
+
+        assertThat(resultado.getEstado()).isEqualTo(EstadoCobroQr.ACREDITADO);
+        assertThat(resultado.getMensaje()).contains("no hizo el reembolso");
+        assertThat(jdbc.queryForObject("select clave_reembolso from cobros_qr where id = ?", String.class,
+                cobro.getId())).isNull();
+
+        // El próximo intento es un pedido nuevo.
+        assertThat(cobros.reembolsar(cobro.getId()).getEstado()).isEqualTo(EstadoCobroQr.REEMBOLSADO);
+        assertThat(mercadoPago.reembolsos()).hasSize(2).doesNotHaveDuplicates();
+    }
+
+    @Test
+    @DisplayName("un reembolso sin respuesta queda en proceso, no se le registra la venta y el reintento repite la clave")
+    void reembolsoSinRespuesta() {
+        CobroQrDto cobro = cobroAcreditado();
+        mercadoPago.fallarProxima(Falla.SIN_CONEXION);
+
+        CobroQrDto enProceso = cobros.reembolsar(cobro.getId());
+
+        assertThat(enProceso.getEstado()).isEqualTo(EstadoCobroQr.REEMBOLSO_EN_PROCESO);
+        assertThat(enProceso.getMensaje()).contains("Vuelva a pedirlo");
+
+        // Recién pedido: aunque Mercado Pago todavía no lo muestre, no vuelve a "pagado sin venta".
+        assertThat(cobros.actualizar(cobro.getId()).getEstado()).isEqualTo(EstadoCobroQr.REEMBOLSO_EN_PROCESO);
+        Long venta = crearVenta();
+        assertThatThrownBy(() -> transaccion.executeWithoutResult(status ->
+                cobros.vincularVenta(cobro.getId(), venta)))
+                .isInstanceOf(BusinessException.class);
+
+        assertThat(cobros.reembolsar(cobro.getId()).getEstado()).isEqualTo(EstadoCobroQr.REEMBOLSADO);
+        assertThat(mercadoPago.reembolsos()).hasSize(2).containsOnly(mercadoPago.reembolsos().get(0));
+        assertThat(mercadoPago.reembolsosHechos()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("pasado el margen, si Mercado Pago no muestra el reembolso el cobro vuelve a pagado sin venta")
+    void reembolsoQueNoLlego() {
+        CobroQrDto cobro = cobroAcreditado();
+        mercadoPago.fallarProxima(Falla.SIN_CONEXION);
+        cobros.reembolsar(cobro.getId());
+        jdbc.update("update cobros_qr set fecha_pedido_reembolso = now() - interval '10 minutes' where id = ?",
+                cobro.getId());
+
+        List<CobroQrDto> lista = cobros.actualizarPendientes(List.of());
+
+        assertThat(lista).filteredOn(c -> c.getId().equals(cobro.getId())).singleElement().satisfies(c -> {
+            assertThat(c.getEstado()).isEqualTo(EstadoCobroQr.ACREDITADO);
+            assertThat(c.getMensaje()).contains("no hizo el reembolso");
+        });
+        assertThat(jdbc.queryForObject("select clave_reembolso from cobros_qr where id = ?", String.class,
+                cobro.getId())).isNull();
+    }
+
+    @Test
+    @DisplayName("dos reembolsos simultáneos del mismo cobro piden un solo reembolso")
+    void reembolsoSimultaneo() throws Exception {
+        CobroQrDto cobro = cobroAcreditado();
+        java.util.concurrent.CountDownLatch largada = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+
+        try {
+            List<java.util.concurrent.Future<Boolean>> intentos = new java.util.ArrayList<>();
+            for (int i = 0; i < 2; i++) {
+                intentos.add(pool.submit(() -> {
+                    largada.await();
+                    try {
+                        cobros.reembolsar(cobro.getId());
+                        return true;
+                    } catch (BusinessException e) {
+                        return false;
+                    }
+                }));
+            }
+            largada.countDown();
+
+            for (java.util.concurrent.Future<Boolean> intento : intentos) {
+                intento.get(30, java.util.concurrent.TimeUnit.SECONDS);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(mercadoPago.reembolsosHechos()).isEqualTo(1);
+        assertThat(cobros.obtener(cobro.getId()).getEstado()).isEqualTo(EstadoCobroQr.REEMBOLSADO);
+    }
+
+    @Test
+    @DisplayName("reembolsar y descartar requieren COBRO_QR_RESOLVER; consultar alcanza con él")
+    void permisosDeResolucion() {
+        CobroQrDto cobro = cobroAcreditado();
+
+        sesionUsuario.iniciarSesion(usuario, EnumSet.of(PermisoCodigo.VENTA_CREAR));
+        assertThatThrownBy(() -> cobros.reembolsar(cobro.getId())).isInstanceOf(AuthorizationException.class);
+        assertThatThrownBy(() -> cobros.descartar(cobro.getId())).isInstanceOf(AuthorizationException.class);
+
+        sesionUsuario.iniciarSesion(usuario, EnumSet.of(PermisoCodigo.VENTA_VER));
+        assertThatThrownBy(() -> cobros.listarSinResolver()).isInstanceOf(AuthorizationException.class);
+
+        sesionUsuario.iniciarSesion(usuario, EnumSet.of(PermisoCodigo.COBRO_QR_RESOLVER));
+        assertThat(cobros.actualizar(cobro.getId()).getEstado()).isEqualTo(EstadoCobroQr.ACREDITADO);
+        assertThat(sinResolver(cobro.getId())).isNotNull();
+    }
+
+    @Test
+    @DisplayName("un cobro del que no se sabe si se creó se descarta recién vencido, y queda con quién lo descartó")
+    void descartar() {
+        mercadoPago.fallarProxima(Falla.SIN_CONEXION);
+        CobroQrDto cobro = cobros.iniciar(venta(crearProducto("450"), "1", null));
+
+        assertThatThrownBy(() -> cobros.descartar(cobro.getId()))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("todavía no venció");
+
+        vencer(cobro.getId());
+        CobroQrDto descartado = cobros.descartar(cobro.getId());
+
+        assertThat(descartado.getEstado()).isEqualTo(EstadoCobroQr.ERROR);
+        assertThat(descartado.getMensaje()).contains("Descartado por Ana Pérez");
+        assertThat(sinResolver(cobro.getId())).isNull();
+
+        CobroQrDto esperando = cobroEsperandoPago();
+        vencer(esperando.getId());
+        assertThatThrownBy(() -> cobros.descartar(esperando.getId()))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("Sólo se descarta");
+    }
+
 }
