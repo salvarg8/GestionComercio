@@ -32,8 +32,9 @@ public final class LicenciasDePrueba {
     }
 
     public static Licencia licencia(LocalDate vencimiento, String... equipos) {
-        return licencia(LocalDateTime.of(2026, 1, 1, 10, 0), vencimiento, EnumSet.of(
-                ModuloLicencia.FACTURACION_ELECTRONICA), equipos);
+        // Con todos los módulos, así una licencia vigente conserva todos los permisos.
+        return licencia(LocalDateTime.of(2026, 1, 1, 10, 0), vencimiento, EnumSet.allOf(ModuloLicencia.class),
+                equipos);
     }
 
     public static Licencia licencia(LocalDateTime emitida, LocalDate vencimiento, Set<ModuloLicencia> modulos,

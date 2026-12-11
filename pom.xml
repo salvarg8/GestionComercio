@@ -141,6 +141,16 @@
         </dependency>
 
         <!-- ===================================== -->
+        <!-- Cobros con QR (Mercado Pago) -->
+        <!-- ===================================== -->
+
+        <!-- JSON de la API de Mercado Pago (versión administrada por Spring Boot) -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+        </dependency>
+
+        <!-- ===================================== -->
         <!-- Lombok -->
         <!-- ===================================== -->
 

@@ -1,0 +1,761 @@
+package org.gestionComercio.service.impl;
+
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import jakarta.persistence.EntityManager;
+import org.gestionComercio.config.AuditorProvider;
+import org.gestionComercio.config.JpaAuditingConfig;
+import org.gestionComercio.dto.mercadopago.CobroQrDto;
+import org.gestionComercio.dto.mercadopago.ConfiguracionMercadoPagoDto;
+import org.gestionComercio.dto.venta.DetalleVentaDto;
+import org.gestionComercio.dto.venta.VentaDto;
+import org.gestionComercio.entity.Caja;
+import org.gestionComercio.entity.Categoria;
+import org.gestionComercio.entity.Empresa;
+import org.gestionComercio.entity.Marca;
+import org.gestionComercio.entity.Producto;
+import org.gestionComercio.entity.Proveedor;
+import org.gestionComercio.entity.Rol;
+import org.gestionComercio.entity.Usuario;
+import org.gestionComercio.entity.Venta;
+import org.gestionComercio.enums.CondicionIVA;
+import org.gestionComercio.enums.EstadoCaja;
+import org.gestionComercio.enums.EstadoCobroQr;
+import org.gestionComercio.enums.FormaPago;
+import org.gestionComercio.enums.OrigenClaveMercadoPago;
+import org.gestionComercio.enums.PermisoCodigo;
+import org.gestionComercio.enums.TipoComprobante;
+import org.gestionComercio.enums.TipoDocumento;
+import org.gestionComercio.enums.UnidadMedida;
+import org.gestionComercio.exception.AuthorizationException;
+import org.gestionComercio.exception.BusinessException;
+import org.gestionComercio.exception.ValidationException;
+import org.gestionComercio.licencia.ModuloLicencia;
+import org.gestionComercio.licencia.ModulosHabilitados;
+import org.gestionComercio.mapper.ConfiguracionMapperImpl;
+import org.gestionComercio.mercadopago.AlmacenCajaMercadoPagoEnMemoria;
+import org.gestionComercio.mercadopago.AlmacenClaveTokenEnMemoria;
+import org.gestionComercio.mercadopago.ClaveTokenMercadoPago;
+import org.gestionComercio.mercadopago.ClienteMercadoPagoSimulado;
+import org.gestionComercio.mercadopago.ClienteMercadoPagoSimulado.Falla;
+import org.gestionComercio.mercadopago.CredencialMercadoPago;
+import org.gestionComercio.mercadopago.MercadoPagoConfig;
+import org.gestionComercio.mercadopago.PedidoOrder;
+import org.gestionComercio.repository.EmpresaRepository;
+import org.gestionComercio.security.SesionUsuario;
+import org.gestionComercio.service.CobroQrService;
+import org.gestionComercio.service.ConfiguracionMercadoPagoService;
+import org.gestionComercio.service.impl.mercadopago.ConfiguracionMercadoPagoVigente;
+import org.gestionComercio.support.PostgresTestcontainersConfig;
+import org.gestionComercio.validation.VentaValidator;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/**
+ * Base de los cobros con QR contra un PostgreSQL real y un Mercado Pago
+ * simulado ({@link ClienteMercadoPagoSimulado}): configuración con el token
+ * cifrado, intento guardado antes de llamar, resultado desconocido y
+ * reintento sin duplicar, acreditación, cancelación y una sola venta por cobro.
+ */
+@DataJpaTest(properties = {
+        "spring.jpa.hibernate.ddl-auto=validate",
+        "spring.jpa.show-sql=false"
+})
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
+@Import({
+        PostgresTestcontainersConfig.class,
+        CobrosQrIntegrationTest.Dobles.class,
+        MercadoPagoConfig.class,
+        CobroQrServiceImpl.class,
+        ConfiguracionMercadoPagoServiceImpl.class,
+        ConfiguracionMercadoPagoVigente.class,
+        ClaveTokenMercadoPago.class,
+        AlmacenClaveTokenEnMemoria.class,
+        AlmacenCajaMercadoPagoEnMemoria.class,
+        VentaValidator.class,
+        ConfiguracionServiceImpl.class,
+        ConfiguracionMapperImpl.class,
+        ControlEfectivoCaja.class,
+        SesionUsuario.class,
+        JpaAuditingConfig.class,
+        AuditorProvider.class
+})
+class CobrosQrIntegrationTest {
+
+    private static final String TOKEN = "APP_USR-1111222233334444-112525-tokendeprueba0123456789-555666777";
+    private static final String CLAVE = "clave-del-comercio";
+    private static final String CAJA_MP = "CAJA001";
+    private static final AtomicLong SECUENCIA = new AtomicLong(System.currentTimeMillis() % 1_000_000);
+
+    /** Módulos de la licencia que cada test puede habilitar o no. */
+    public static class ModulosDePrueba implements ModulosHabilitados {
+
+        private volatile boolean cobroQr = true;
+
+        public void cobroQr(boolean habilitado) {
+            this.cobroQr = habilitado;
+        }
+
+        @Override
+        public boolean habilitado(ModuloLicencia modulo) {
+            return modulo != ModuloLicencia.COBRO_QR || cobroQr;
+        }
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class Dobles {
+
+        @Bean
+        ClienteMercadoPagoSimulado clienteMercadoPagoSimulado() {
+            return new ClienteMercadoPagoSimulado();
+        }
+
+        @Bean
+        ModulosDePrueba modulosDePrueba() {
+            return new ModulosDePrueba();
+        }
+    }
+
+    @Autowired private CobroQrService cobros;
+    @Autowired private ConfiguracionMercadoPagoService configuracion;
+    @Autowired private ConfiguracionMercadoPagoVigente vigente;
+    @Autowired private AlmacenClaveTokenEnMemoria almacenClave;
+    @Autowired private AlmacenCajaMercadoPagoEnMemoria cajaEstaPc;
+    @Autowired private ClienteMercadoPagoSimulado mercadoPago;
+    @Autowired private ModulosDePrueba modulos;
+    @Autowired private EmpresaRepository empresaRepository;
+    @Autowired private SesionUsuario sesionUsuario;
+    @Autowired private EntityManager entityManager;
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private PlatformTransactionManager transactionManager;
+
+    private TransactionTemplate transaccion;
+    private String sufijo;
+    private Usuario usuario;
+    private Long cajaId;
+    private Categoria categoria;
+    private Marca marca;
+    private Proveedor proveedor;
+
+    private Logger raiz;
+    private ListAppender<ILoggingEvent> logs;
+
+    @BeforeEach
+    void setUp() {
+        transaccion = new TransactionTemplate(transactionManager);
+        sesionUsuario.cerrarSesion();
+        mercadoPago.reiniciar();
+        modulos.cobroQr(true);
+        sufijo = String.valueOf(SECUENCIA.incrementAndGet());
+
+        raiz = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
+        logs = new ListAppender<>();
+        logs.start();
+        raiz.addAppender(logs);
+
+        transaccion.executeWithoutResult(status -> {
+            Empresa empresa = empresaRepository.findFirstByOrderByIdAsc().orElseGet(() -> {
+                Empresa e = Empresa.builder()
+                        .razonSocial("El Centro SRL").cuit("30712345671")
+                        .condicionIva(CondicionIVA.RESPONSABLE_INSCRIPTO)
+                        .fechaInicioActividades(LocalDate.of(2015, 3, 1))
+                        .build();
+                entityManager.persist(e);
+                return e;
+            });
+
+            Rol rol = Rol.builder().nombre("ROL" + sufijo).build();
+            usuario = Usuario.builder()
+                    .usuario("user" + sufijo).password("x").nombre("Ana").apellido("Pérez")
+                    .empresa(empresa).rol(rol).tipoDocumento(TipoDocumento.DNI).documento(sufijo)
+                    .build();
+            categoria = Categoria.builder().nombre("Categoria " + sufijo).build();
+            marca = Marca.builder().nombre("Marca " + sufijo).build();
+            proveedor = Proveedor.builder().razonSocial("Proveedor " + sufijo).build();
+            entityManager.persist(rol);
+            entityManager.persist(usuario);
+            entityManager.persist(categoria);
+            entityManager.persist(marca);
+            entityManager.persist(proveedor);
+
+            Caja caja = Caja.builder()
+                    .fechaApertura(LocalDateTime.now())
+                    .saldoInicial(new BigDecimal("1000.00"))
+                    .estadoCaja(EstadoCaja.ABIERTA)
+                    .usuario(usuario)
+                    .usuarioApertura(usuario)
+                    .build();
+            entityManager.persist(caja);
+            cajaId = caja.getId();
+        });
+
+        sesionUsuario.iniciarSesion(usuario, EnumSet.allOf(PermisoCodigo.class));
+        configurarMercadoPago();
+    }
+
+    @AfterEach
+    void tearDown() {
+        raiz.detachAppender(logs);
+    }
+
+    private void configurarMercadoPago() {
+        almacenClave.borrar();
+        configuracion.descartarToken();
+        configuracion.guardarClaveEnEstaPc(CLAVE.toCharArray());
+        configuracion.guardar(ConfiguracionMercadoPagoDto.builder()
+                .externalPosId(CAJA_MP).habilitada(true).build(), TOKEN.toCharArray());
+    }
+
+    private Long crearProducto(String precio) {
+        return transaccion.execute(status -> {
+            Producto producto = Producto.builder()
+                    .codigo("P" + sufijo + SECUENCIA.incrementAndGet()).nombre("Producto " + sufijo)
+                    .unidadMedida(UnidadMedida.UNIDAD)
+                    .precioVenta(new BigDecimal(precio))
+                    .manejaStock(false)
+                    .categoria(entityManager.merge(categoria))
+                    .marca(entityManager.merge(marca))
+                    .proveedor(entityManager.merge(proveedor))
+                    .build();
+            entityManager.persist(producto);
+            return producto.getId();
+        });
+    }
+
+    private static VentaDto venta(Long productoId, String cantidad, String descuento) {
+        return VentaDto.builder()
+                .formaPago(FormaPago.MERCADO_PAGO)
+                .descuento(descuento == null ? null : new BigDecimal(descuento))
+                .detalles(new java.util.ArrayList<>(List.of(DetalleVentaDto.builder()
+                        .productoId(productoId).cantidad(new BigDecimal(cantidad)).build())))
+                .build();
+    }
+
+    private CobroQrDto cobroEsperandoPago() {
+        CobroQrDto cobro = cobros.iniciar(venta(crearProducto("1000"), "1", null));
+        assertThat(cobro.getEstado()).isEqualTo(EstadoCobroQr.ESPERANDO_PAGO);
+        return cobro;
+    }
+
+    private CobroQrDto cobroAcreditado() {
+        CobroQrDto cobro = cobroEsperandoPago();
+        mercadoPago.pagar(cobro.getOrderId());
+        CobroQrDto acreditado = cobros.actualizar(cobro.getId());
+        assertThat(acreditado.getEstado()).isEqualTo(EstadoCobroQr.ACREDITADO);
+        return acreditado;
+    }
+
+    private Long crearVenta() {
+        return transaccion.execute(status -> {
+            Venta venta = Venta.builder()
+                    .fecha(LocalDateTime.now())
+                    .tipoComprobante(TipoComprobante.TICKET)
+                    .numeroComprobante(SECUENCIA.incrementAndGet())
+                    .subtotal(new BigDecimal("1000.00"))
+                    .descuento(BigDecimal.ZERO)
+                    .total(new BigDecimal("1000.00"))
+                    .formaPago(FormaPago.MERCADO_PAGO)
+                    .usuario(entityManager.merge(usuario))
+                    .build();
+            entityManager.persist(venta);
+            return venta.getId();
+        });
+    }
+
+    private int cantidadDeCobros() {
+        return jdbc.queryForObject("select count(*) from cobros_qr", Integer.class);
+    }
+
+    // ------------------------------------------------------------------
+    // Configuración y Access Token
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("el Access Token queda cifrado en la base y se recupera con la clave de esta PC")
+    void tokenCifrado() {
+        byte[] guardado = jdbc.queryForObject(
+                "select access_token from configuracion_mercado_pago order by id limit 1", byte[].class);
+
+        assertThat(guardado).isNotEmpty();
+        assertThat(new String(guardado, StandardCharsets.ISO_8859_1)).doesNotContain(TOKEN).doesNotContain("APP_USR");
+        assertThat(new String(guardado, StandardCharsets.UTF_8)).doesNotContain(TOKEN);
+
+        CredencialMercadoPago credencial = vigente.credencial();
+        assertThat(credencial.accessToken()).isEqualTo(TOKEN);
+        assertThat(credencial.externalPosId()).isEqualTo(CAJA_MP);
+
+        ConfiguracionMercadoPagoDto dto = configuracion.obtener();
+        assertThat(dto.isTokenCargado()).isTrue();
+        assertThat(dto.isHabilitada()).isTrue();
+        assertThat(dto.getOrigenClave()).isEqualTo(OrigenClaveMercadoPago.ESTA_PC);
+    }
+
+    @Test
+    @DisplayName("el Access Token no aparece en ningún log al configurar, cobrar ni fallar")
+    void tokenFueraDeLosLogs() {
+        cobroAcreditado();
+        mercadoPago.fallarProxima(Falla.SIN_CONEXION);
+        cobros.iniciar(venta(crearProducto("500"), "1", null));
+        mercadoPago.fallarProxima(Falla.RECHAZO);
+        cobros.iniciar(venta(crearProducto("500"), "1", null));
+
+        assertThat(logs.list).isNotEmpty();
+        assertThat(logs.list).allSatisfy(evento -> assertThat(evento.getFormattedMessage()).doesNotContain(TOKEN));
+    }
+
+    @Test
+    @DisplayName("sin la clave en esta PC no se puede cargar el token ni cobrar")
+    void sinClave() {
+        almacenClave.borrar();
+
+        assertThatThrownBy(() -> configuracion.guardar(ConfiguracionMercadoPagoDto.builder()
+                .externalPosId(CAJA_MP).habilitada(true).build(), "APP_USR-otro".toCharArray()))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("clave");
+        assertThatThrownBy(() -> cobros.iniciar(venta(crearProducto("100"), "1", null)))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("MERCADOPAGO_CLAVE_TOKEN");
+    }
+
+    @Test
+    @DisplayName("una clave que no abre el token guardado se rechaza; descartando el token se puede empezar de nuevo")
+    void claveDistinta() {
+        assertThatThrownBy(() -> configuracion.guardarClaveEnEstaPc("otra-clave-distinta".toCharArray()))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("no abre el Access Token");
+
+        ConfiguracionMercadoPagoDto descartado = configuracion.descartarToken();
+        assertThat(descartado.isTokenCargado()).isFalse();
+        assertThat(descartado.isHabilitada()).isFalse();
+
+        configuracion.guardarClaveEnEstaPc("otra-clave-distinta".toCharArray());
+        configuracion.guardar(ConfiguracionMercadoPagoDto.builder().externalPosId(CAJA_MP).habilitada(true).build(),
+                TOKEN.toCharArray());
+        assertThat(vigente.credencial().accessToken()).isEqualTo(TOKEN);
+    }
+
+    @Test
+    @DisplayName("la caja de Mercado Pago sólo admite letras y números, y para habilitar hace falta el token")
+    void validacionesDeConfiguracion() {
+        assertThatThrownBy(() -> configuracion.guardar(ConfiguracionMercadoPagoDto.builder()
+                .externalPosId("CAJA 1").build(), null))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("letras y números");
+        assertThat(cajaEstaPc.leer()).contains(CAJA_MP);
+
+        configuracion.descartarToken();
+        assertThatThrownBy(() -> configuracion.guardar(ConfiguracionMercadoPagoDto.builder()
+                .habilitada(true).build(), null))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("Access Token");
+    }
+
+    @Test
+    @DisplayName("la caja de Mercado Pago es de cada PC: sin caja no se ofrece el QR y el reintento usa la del cobro")
+    void cajaPorPc() {
+        assertThat(jdbc.queryForObject("select count(*) from information_schema.columns "
+                + "where table_name = 'configuracion_mercado_pago' and column_name = 'external_pos_id'",
+                Integer.class)).isZero();
+        assertThat(configuracion.obtener().getExternalPosId()).isEqualTo(CAJA_MP);
+
+        // Otra PC, sin caja: el comercio sigue habilitado, pero en esta PC no se ofrece el QR.
+        cajaEstaPc.guardar(null);
+        assertThat(configuracion.obtener().isHabilitada()).isTrue();
+        assertThat(configuracion.obtener().getExternalPosId()).isNull();
+        assertThat(vigente.habilitada()).isFalse();
+        assertThatThrownBy(() -> cobros.iniciar(venta(crearProducto("100"), "1", null)))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("caja de Mercado Pago");
+        assertThat(mercadoPago.pedidos()).isEmpty();
+
+        // Un cobro iniciado en CAJA_MP que se reintenta desde una PC con otra caja sigue en CAJA_MP.
+        cajaEstaPc.guardar(CAJA_MP);
+        mercadoPago.fallarProxima(Falla.SIN_CONEXION);
+        CobroQrDto cobro = cobros.iniciar(venta(crearProducto("100"), "1", null));
+        assertThat(cobro.getExternalPosId()).isEqualTo(CAJA_MP);
+
+        cajaEstaPc.guardar("CAJA002");
+        assertThat(cobros.actualizar(cobro.getId()).getEstado()).isEqualTo(EstadoCobroQr.ESPERANDO_PAGO);
+        assertThat(mercadoPago.credenciales()).hasSize(2)
+                .extracting(CredencialMercadoPago::externalPosId)
+                .containsOnly(CAJA_MP);
+
+        // Un cobro nuevo desde esa PC va a su propia caja.
+        assertThat(cobros.iniciar(venta(crearProducto("100"), "1", null)).getExternalPosId()).isEqualTo("CAJA002");
+    }
+
+    @Test
+    @DisplayName("configurar requiere MERCADO_PAGO_CONFIGURAR")
+    void permisoDeConfiguracion() {
+        sesionUsuario.iniciarSesion(usuario, EnumSet.of(PermisoCodigo.VENTA_CREAR));
+
+        assertThatThrownBy(() -> configuracion.obtener()).isInstanceOf(AuthorizationException.class);
+    }
+
+    // ------------------------------------------------------------------
+    // Inicio del cobro
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("el intento queda guardado antes de llamar a Mercado Pago, y la referencia es la clave de idempotencia")
+    void intentoGuardadoAntesDeLlamar() {
+        AtomicReference<Map<String, Object>> filaAlLlamar = new AtomicReference<>();
+        mercadoPago.alCrear(pedido -> filaAlLlamar.set(jdbc.queryForMap(
+                "select estado, order_id from cobros_qr where referencia = ?", pedido.referencia())));
+
+        CobroQrDto cobro = cobros.iniciar(venta(crearProducto("1000"), "2", "150"));
+
+        assertThat(filaAlLlamar.get()).containsEntry("estado", "CREANDO").containsEntry("order_id", null);
+
+        PedidoOrder pedido = mercadoPago.pedidos().get(0);
+        assertThat(pedido.referencia()).isEqualTo(cobro.getReferencia()).startsWith("GC-");
+        assertThat(pedido.importe()).isEqualByComparingTo("1850.00");
+        assertThat(pedido.vigencia()).isPositive();
+        assertThat(mercadoPago.credenciales().get(0).externalPosId()).isEqualTo(CAJA_MP);
+
+        assertThat(cobro.getEstado()).isEqualTo(EstadoCobroQr.ESPERANDO_PAGO);
+        assertThat(cobro.getOrderId()).isNotBlank();
+        assertThat(cobro.getImporte()).isEqualByComparingTo("1850.00");
+        assertThat(cobro.getSubtotal()).isEqualByComparingTo("2000.00");
+        assertThat(cobro.getDescuento()).isEqualByComparingTo("150.00");
+        assertThat(cobro.getTipoComprobante()).isEqualTo(TipoComprobante.TICKET);
+        assertThat(cobro.getCajaId()).isEqualTo(cajaId);
+        assertThat(cobro.getUsuarioId()).isEqualTo(usuario.getId());
+        assertThat(cobro.getVentaId()).isNull();
+        assertThat(cobro.getVencimiento()).isAfter(LocalDateTime.now());
+    }
+
+    @Test
+    @DisplayName("los precios quedan fijos en el cobro aunque cambie el precio del producto")
+    void preciosFijos() {
+        Long productoId = crearProducto("1000");
+        CobroQrDto cobro = cobros.iniciar(venta(productoId, "3", null));
+
+        transaccion.executeWithoutResult(status ->
+                entityManager.find(Producto.class, productoId).setPrecioVenta(new BigDecimal("1500.00")));
+
+        CobroQrDto leido = cobros.obtener(cobro.getId());
+        assertThat(leido.getImporte()).isEqualByComparingTo("3000.00");
+        assertThat(leido.getDetalles()).singleElement().satisfies(renglon -> {
+            assertThat(renglon.getProductoId()).isEqualTo(productoId);
+            assertThat(renglon.getCantidad()).isEqualByComparingTo("3");
+            assertThat(renglon.getPrecioUnitario()).isEqualByComparingTo("1000.00");
+            assertThat(renglon.getSubtotal()).isEqualByComparingTo("3000.00");
+        });
+    }
+
+    @Test
+    @DisplayName("si se corta después de que Mercado Pago creó la order, reintentar no la duplica")
+    void resultadoDesconocidoSinDuplicar() {
+        mercadoPago.fallarProxima(Falla.CORTE_DESPUES_DE_PROCESAR);
+
+        CobroQrDto cobro = cobros.iniciar(venta(crearProducto("700"), "1", null));
+
+        assertThat(cobro.getEstado()).isEqualTo(EstadoCobroQr.RESULTADO_DESCONOCIDO);
+        assertThat(cobro.getOrderId()).isNull();
+        assertThat(cobro.getMensaje()).contains("no respondió");
+
+        CobroQrDto reintento = cobros.actualizar(cobro.getId());
+
+        assertThat(reintento.getEstado()).isEqualTo(EstadoCobroQr.ESPERANDO_PAGO);
+        assertThat(reintento.getOrderId()).isNotBlank();
+        assertThat(reintento.getMensaje()).isNull();
+        assertThat(mercadoPago.cantidadDeOrders()).isEqualTo(1);
+        assertThat(mercadoPago.pedidos()).extracting(PedidoOrder::referencia)
+                .containsExactly(cobro.getReferencia(), cobro.getReferencia());
+    }
+
+    @Test
+    @DisplayName("sin conexión el cobro queda con resultado desconocido y se crea al reintentar")
+    void sinConexion() {
+        mercadoPago.fallarProxima(Falla.SIN_CONEXION);
+
+        CobroQrDto cobro = cobros.iniciar(venta(crearProducto("700"), "1", null));
+
+        assertThat(cobro.getEstado()).isEqualTo(EstadoCobroQr.RESULTADO_DESCONOCIDO);
+        assertThat(mercadoPago.cantidadDeOrders()).isZero();
+        assertThat(cobros.actualizar(cobro.getId()).getEstado()).isEqualTo(EstadoCobroQr.ESPERANDO_PAGO);
+    }
+
+    @Test
+    @DisplayName("si Mercado Pago rechaza el pedido el cobro queda en error y no se vuelve a enviar")
+    void rechazo() {
+        mercadoPago.fallarProxima(Falla.RECHAZO);
+
+        CobroQrDto cobro = cobros.iniciar(venta(crearProducto("700"), "1", null));
+
+        assertThat(cobro.getEstado()).isEqualTo(EstadoCobroQr.ERROR);
+        assertThat(cobro.getMensaje()).contains("rechazó");
+        assertThat(cobros.actualizar(cobro.getId()).getEstado()).isEqualTo(EstadoCobroQr.ERROR);
+        assertThat(mercadoPago.pedidos()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("un rechazo al reintentar no da por fallido un cobro de resultado desconocido")
+    void rechazoAlReintentar() {
+        mercadoPago.fallarProxima(Falla.SIN_CONEXION);
+        CobroQrDto cobro = cobros.iniciar(venta(crearProducto("700"), "1", null));
+
+        mercadoPago.fallarProxima(Falla.RECHAZO);
+        CobroQrDto reintento = cobros.actualizar(cobro.getId());
+
+        assertThat(reintento.getEstado()).isEqualTo(EstadoCobroQr.RESULTADO_DESCONOCIDO);
+        assertThat(reintento.getMensaje()).contains("rechazó");
+    }
+
+    @Test
+    @DisplayName("la forma de pago es Mercado Pago: otra se rechaza sin guardar nada")
+    void otraFormaDePago() {
+        VentaDto venta = venta(crearProducto("100"), "1", null);
+        venta.setFormaPago(FormaPago.EFECTIVO);
+        int antes = cantidadDeCobros();
+
+        assertThatThrownBy(() -> cobros.iniciar(venta))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("Mercado Pago");
+        assertThat(cantidadDeCobros()).isEqualTo(antes);
+        assertThat(mercadoPago.pedidos()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("una venta inválida o con total cero no inicia el cobro")
+    void ventaInvalida() {
+        int antes = cantidadDeCobros();
+        VentaDto sinRenglones = VentaDto.builder().formaPago(FormaPago.MERCADO_PAGO).build();
+
+        assertThatThrownBy(() -> cobros.iniciar(sinRenglones)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> cobros.iniciar(venta(crearProducto("100"), "1", "100")))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("mayor que cero");
+        assertThat(cantidadDeCobros()).isEqualTo(antes);
+        assertThat(mercadoPago.pedidos()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("sin caja abierta no se cobra si la configuración exige caja")
+    void sinCaja() {
+        Usuario sinCaja = transaccion.execute(status -> {
+            Usuario u = Usuario.builder()
+                    .usuario("sincaja" + sufijo).password("x").nombre("Luis").apellido("Gómez")
+                    .empresa(entityManager.merge(usuario).getEmpresa())
+                    .rol(entityManager.merge(usuario).getRol())
+                    .tipoDocumento(TipoDocumento.DNI).documento("9" + sufijo)
+                    .build();
+            entityManager.persist(u);
+            return u;
+        });
+        sesionUsuario.iniciarSesion(sinCaja, EnumSet.allOf(PermisoCodigo.class));
+
+        assertThatThrownBy(() -> cobros.iniciar(venta(crearProducto("100"), "1", null)))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("caja abierta");
+    }
+
+    @Test
+    @DisplayName("sin el módulo de la licencia o deshabilitado no se cobra con QR")
+    void sinModuloODeshabilitado() {
+        modulos.cobroQr(false);
+        assertThat(vigente.habilitada()).isFalse();
+        assertThatThrownBy(() -> cobros.iniciar(venta(crearProducto("100"), "1", null)))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("licencia");
+
+        modulos.cobroQr(true);
+        configuracion.guardar(ConfiguracionMercadoPagoDto.builder().externalPosId(CAJA_MP).habilitada(false).build(),
+                null);
+        assertThat(vigente.habilitada()).isFalse();
+        assertThatThrownBy(() -> cobros.iniciar(venta(crearProducto("100"), "1", null)))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("no están habilitados");
+        assertThat(mercadoPago.pedidos()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("cobrar requiere VENTA_CREAR")
+    void permisoDeCobro() {
+        sesionUsuario.iniciarSesion(usuario, EnumSet.of(PermisoCodigo.VENTA_VER));
+
+        assertThatThrownBy(() -> cobros.iniciar(venta(crearProducto("100"), "1", null)))
+                .isInstanceOf(AuthorizationException.class);
+    }
+
+    // ------------------------------------------------------------------
+    // Seguimiento
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("al pagarse queda acreditado con la fecha de acreditación")
+    void acreditacion() {
+        CobroQrDto cobro = cobroAcreditado();
+
+        assertThat(cobro.getFechaAcreditacion()).isNotNull();
+        assertThat(cobro.getEstadoMercadoPago()).isEqualTo("processed/accredited");
+        // Ya no cambia: no se vuelve a consultar ni pasa a otro estado.
+        assertThat(cobros.actualizar(cobro.getId()).getEstado()).isEqualTo(EstadoCobroQr.ACREDITADO);
+    }
+
+    @Test
+    @DisplayName("un pago por otro importe no se acredita")
+    void importeDistinto() {
+        CobroQrDto cobro = cobroEsperandoPago();
+        mercadoPago.pagarConImporte(cobro.getOrderId(), new BigDecimal("1.00"));
+
+        CobroQrDto actualizado = cobros.actualizar(cobro.getId());
+
+        assertThat(actualizado.getEstado()).isEqualTo(EstadoCobroQr.ESPERANDO_PAGO);
+        assertThat(actualizado.getMensaje()).contains("informa un pago de").contains("Revise el cobro");
+        assertThat(actualizado.getFechaAcreditacion()).isNull();
+    }
+
+    @Test
+    @DisplayName("un cobro vencido en Mercado Pago queda vencido")
+    void vencido() {
+        CobroQrDto cobro = cobroEsperandoPago();
+        mercadoPago.vencer(cobro.getOrderId());
+
+        assertThat(cobros.actualizar(cobro.getId()).getEstado()).isEqualTo(EstadoCobroQr.VENCIDO);
+    }
+
+    @Test
+    @DisplayName("si falla la consulta el cobro conserva su estado y guarda el mensaje")
+    void consultaFallida() {
+        CobroQrDto cobro = cobroEsperandoPago();
+        mercadoPago.fallarProxima(Falla.SIN_CONEXION);
+
+        CobroQrDto actualizado = cobros.actualizar(cobro.getId());
+
+        assertThat(actualizado.getEstado()).isEqualTo(EstadoCobroQr.ESPERANDO_PAGO);
+        assertThat(actualizado.getMensaje()).contains("Sin conexión");
+    }
+
+    @Test
+    @DisplayName("cancelar un cobro que espera el pago lo deja cancelado; no se cancela dos veces")
+    void cancelar() {
+        CobroQrDto cobro = cobroEsperandoPago();
+
+        assertThat(cobros.cancelar(cobro.getId()).getEstado()).isEqualTo(EstadoCobroQr.CANCELADO);
+        assertThatThrownBy(() -> cobros.cancelar(cobro.getId()))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("cancelado");
+    }
+
+    @Test
+    @DisplayName("si la cancelación no se confirma el cobro sigue esperando el pago")
+    void cancelacionSinConfirmar() {
+        CobroQrDto cobro = cobroEsperandoPago();
+        mercadoPago.fallarProxima(Falla.SIN_CONEXION);
+
+        CobroQrDto resultado = cobros.cancelar(cobro.getId());
+
+        assertThat(resultado.getEstado()).isEqualTo(EstadoCobroQr.ESPERANDO_PAGO);
+        assertThat(resultado.getMensaje()).isNotBlank();
+    }
+
+    @Test
+    @DisplayName("no se cancela un cobro del que no se sabe si Mercado Pago lo creó")
+    void cancelarSinOrder() {
+        mercadoPago.fallarProxima(Falla.SIN_CONEXION);
+        CobroQrDto cobro = cobros.iniciar(venta(crearProducto("700"), "1", null));
+
+        assertThatThrownBy(() -> cobros.cancelar(cobro.getId()))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("Todavía no se sabe");
+    }
+
+    // ------------------------------------------------------------------
+    // Una referencia, un cobro, una venta
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("un cobro acreditado genera una sola venta")
+    void unaSolaVenta() {
+        CobroQrDto cobro = cobroAcreditado();
+        Long primera = crearVenta();
+        Long segunda = crearVenta();
+
+        transaccion.executeWithoutResult(status -> cobros.vincularVenta(cobro.getId(), primera));
+
+        assertThatThrownBy(() -> transaccion.executeWithoutResult(status ->
+                cobros.vincularVenta(cobro.getId(), segunda)))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("ya tiene una venta");
+        assertThat(cobros.obtener(cobro.getId()).getVentaId()).isEqualTo(primera);
+    }
+
+    @Test
+    @DisplayName("sólo se registra la venta de un cobro acreditado, y dentro de una transacción")
+    void ventaSoloAcreditado() {
+        CobroQrDto esperando = cobroEsperandoPago();
+        Long venta = crearVenta();
+
+        assertThatThrownBy(() -> transaccion.executeWithoutResult(status ->
+                cobros.vincularVenta(esperando.getId(), venta)))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("no está acreditado");
+        assertThatThrownBy(() -> cobros.vincularVenta(esperando.getId(), venta))
+                .isInstanceOf(IllegalTransactionStateException.class);
+    }
+
+    @Test
+    @DisplayName("una venta no puede quedar asociada a dos cobros")
+    void ventaConDosCobros() {
+        CobroQrDto uno = cobroAcreditado();
+        CobroQrDto otro = cobroAcreditado();
+        Long venta = crearVenta();
+
+        transaccion.executeWithoutResult(status -> cobros.vincularVenta(uno.getId(), venta));
+
+        assertThatThrownBy(() -> transaccion.executeWithoutResult(status -> cobros.vincularVenta(otro.getId(), venta)))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @DisplayName("una referencia no puede crear dos cobros, ni una order quedar en dos cobros")
+    void referenciaYOrderUnicas() {
+        CobroQrDto cobro = cobroEsperandoPago();
+        String copia = "insert into cobros_qr (estado_registro, fecha_creacion, fecha_modificacion, referencia, "
+                + "order_id, external_pos_id, estado, importe, vencimiento, usuario_id, tipo_comprobante, subtotal, "
+                + "descuento) "
+                + "select estado_registro, now(), now(), ?, ?, external_pos_id, estado, importe, vencimiento, usuario_id, "
+                + "tipo_comprobante, subtotal, descuento from cobros_qr where id = ?";
+
+        assertThatThrownBy(() -> jdbc.update(copia, cobro.getReferencia(), "OTRA-ORDER", cobro.getId()))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("uk_cobros_qr_referencia");
+        assertThatThrownBy(() -> jdbc.update(copia, "GC-otra-referencia", cobro.getOrderId(), cobro.getId()))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("uk_cobros_qr_order");
+    }
+
+}
