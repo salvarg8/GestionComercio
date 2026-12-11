@@ -30,7 +30,7 @@ import java.util.UUID;
  * java -cp target/classes scripts/licencias/GenerarLicencia.java claves &lt;carpeta&gt;
  * java -cp target/classes scripts/licencias/GenerarLicencia.java emitir --clave-privada &lt;archivo&gt;
  *      --cliente "Razón social" --cuit 20123456786 --equipos AAAA-BBBB-CCCC-DDDD,EEEE-FFFF-0000-1111
- *      [--vence 2027-12-31] [--modulos FACTURACION_ELECTRONICA] [--salida licencia.lic]
+ *      [--vence 2027-12-31] [--modulos FACTURACION_ELECTRONICA,COBRO_QR] [--salida licencia.lic]
  * java -cp target/classes scripts/licencias/GenerarLicencia.java ver &lt;archivo.lic&gt;
  * </pre>
  */
@@ -191,7 +191,7 @@ public class GenerarLicencia {
                       Genera el par de claves (una sola vez). La privada no se versiona.
                   emitir --clave-privada <archivo> --cliente "<razón social>" --cuit <cuit>
                          --equipos <código>[,<código>...] [--vence AAAA-MM-DD]
-                         [--modulos FACTURACION_ELECTRONICA] [--salida <archivo.lic>]
+                         [--modulos FACTURACION_ELECTRONICA,COBRO_QR] [--salida <archivo.lic>]
                       Sin --vence la licencia no vence (pago único).
                   ver <archivo.lic> [<clave-publica.txt>]
                       Verifica la firma y muestra los datos.""");

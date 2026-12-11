@@ -93,6 +93,10 @@ public enum PermisoCodigo {
     FACTURACION_REINTENTAR("Facturación electrónica",
             "Ver los comprobantes pendientes de CAE y reintentar su autorización en ARCA"),
 
+    // Cobros con QR
+    MERCADO_PAGO_CONFIGURAR("Cobros con QR",
+            "Configurar los cobros con QR de Mercado Pago: Access Token, caja y habilitación"),
+
     // Compras
     COMPRA_VER("Compras", "Ver compras"),
     COMPRA_CREAR("Compras", "Registrar y recibir compras"),

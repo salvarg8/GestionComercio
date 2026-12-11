@@ -13,7 +13,10 @@ import java.util.Set;
 public enum ModuloLicencia {
 
     FACTURACION_ELECTRONICA("Facturación electrónica",
-            PermisoCodigo.FACTURACION_CONFIGURAR, PermisoCodigo.FACTURACION_REINTENTAR);
+            PermisoCodigo.FACTURACION_CONFIGURAR, PermisoCodigo.FACTURACION_REINTENTAR),
+
+    COBRO_QR("Cobros con QR de Mercado Pago",
+            PermisoCodigo.MERCADO_PAGO_CONFIGURAR);
 
     private final String descripcion;
 

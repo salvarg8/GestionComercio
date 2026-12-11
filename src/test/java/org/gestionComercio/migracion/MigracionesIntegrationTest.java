@@ -218,6 +218,82 @@ class MigracionesIntegrationTest {
         }
     }
 
+    @Test
+    @DisplayName("V11 crea los cobros con QR sobre una base existente, con sus restricciones")
+    void cobrosQrSobreBaseExistente() {
+        // En un esquema aparte: hasta V10, se cargan datos y recién entonces se aplica V11.
+        String esquema = "prueba_v11";
+
+        try {
+            flyway(esquema).target("10").load().migrate();
+
+            long empresa = jdbc.queryForObject("insert into " + esquema + ".empresas (estado_registro, "
+                    + "fecha_creacion, fecha_modificacion, razon_social, cuit, condicion_iva) values ('ACTIVO', "
+                    + "now(), now(), 'Empresa', '30000000007', 'RESPONSABLE_INSCRIPTO') returning id", Long.class);
+            long rol = jdbc.queryForObject("insert into " + esquema + ".roles (estado_registro, fecha_creacion, "
+                    + "fecha_modificacion, nombre) values ('ACTIVO', now(), now(), 'ADMIN') returning id", Long.class);
+            long usuario = jdbc.queryForObject("insert into " + esquema + ".usuarios (estado_registro, "
+                    + "fecha_creacion, fecha_modificacion, usuario, password, nombre, apellido, estado_usuario, "
+                    + "empresa_id, rol_id, tipo_documento, documento) values ('ACTIVO', now(), now(), 'cajero', "
+                    + "'x', 'Ana', 'Pérez', 'ACTIVO', ?, ?, 'DNI', '1') returning id", Long.class, empresa, rol);
+            long venta = jdbc.queryForObject("insert into " + esquema + ".ventas (estado_registro, "
+                    + "fecha_creacion, fecha_modificacion, fecha, tipo_comprobante, numero_comprobante, subtotal, "
+                    + "descuento, total, forma_pago, estado_venta, usuario_id) values ('ACTIVO', now(), now(), "
+                    + "now(), 'TICKET', 1, 100, 0, 100, 'MERCADO_PAGO', 'PAGADA', ?) returning id",
+                    Long.class, usuario);
+
+            flyway(esquema).load().migrate();
+
+            assertTrue(existeTabla(esquema, "configuracion_mercado_pago"));
+            assertTrue(existeTabla(esquema, "cobros_qr"));
+            assertTrue(existeTabla(esquema, "cobros_qr_detalle"));
+            // Las ventas existentes no cambian: siguen siendo Mercado Pago sin cobro (manual).
+            assertEquals("MERCADO_PAGO", jdbc.queryForObject("select forma_pago from " + esquema
+                    + ".ventas where id = ?", String.class, venta));
+
+            // Configuración: habilitada sólo con token. La caja de Mercado Pago es de cada PC, no está acá.
+            assertFalse(existeColumna(esquema, "configuracion_mercado_pago", "external_pos_id"));
+            String configuracion = "insert into " + esquema + ".configuracion_mercado_pago (estado_registro, "
+                    + "fecha_creacion, fecha_modificacion, access_token, habilitada) "
+                    + "values ('ACTIVO', now(), now(), ?, ?)";
+            assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(configuracion, null, true));
+            assertEquals(1, jdbc.update(configuracion, new byte[]{1}, true));
+
+            String cobro = "insert into " + esquema + ".cobros_qr (estado_registro, fecha_creacion, "
+                    + "fecha_modificacion, referencia, order_id, external_pos_id, estado, importe, vencimiento, "
+                    + "fecha_acreditacion, usuario_id, venta_id, tipo_comprobante, subtotal, descuento) values "
+                    + "('ACTIVO', now(), now(), ?, ?, ?, ?, ?, now(), ?, " + usuario + ", ?, 'TICKET', 100, 0)";
+            java.sql.Timestamp ahora = new java.sql.Timestamp(System.currentTimeMillis());
+
+            // Sin caja o con una caja inválida; esperando el pago sin order, importe que no cierra con los
+            // totales, venta sin pago acreditado.
+            assertThrows(DataIntegrityViolationException.class,
+                    () -> jdbc.update(cobro, "GC-1", null, null, "CREANDO", 100, null, null));
+            assertThrows(DataIntegrityViolationException.class,
+                    () -> jdbc.update(cobro, "GC-1", null, "CAJA 1", "CREANDO", 100, null, null));
+            assertThrows(DataIntegrityViolationException.class,
+                    () -> jdbc.update(cobro, "GC-1", null, "CAJA001", "ESPERANDO_PAGO", 100, null, null));
+            assertThrows(DataIntegrityViolationException.class,
+                    () -> jdbc.update(cobro, "GC-1", "ORD1", "CAJA001", "ESPERANDO_PAGO", 90, null, null));
+            assertThrows(DataIntegrityViolationException.class,
+                    () -> jdbc.update(cobro, "GC-1", "ORD1", "CAJA001", "ESPERANDO_PAGO", 100, null, venta));
+            assertThrows(DataIntegrityViolationException.class,
+                    () -> jdbc.update(cobro, "GC-1", "ORD1", "CAJA001", "ACREDITADO", 100, null, venta));
+
+            assertEquals(1, jdbc.update(cobro, "GC-1", null, "CAJA001", "CREANDO", 100, null, null));
+            assertEquals(1, jdbc.update(cobro, "GC-2", "ORD2", "CAJA001", "ACREDITADO", 100, ahora, venta));
+            // Misma referencia, misma order o misma venta: no.
+            assertThrows(DataIntegrityViolationException.class,
+                    () -> jdbc.update(cobro, "GC-1", null, "CAJA001", "CREANDO", 100, null, null));
+            assertThrows(DataIntegrityViolationException.class,
+                    () -> jdbc.update(cobro, "GC-3", "ORD2", "CAJA001", "ESPERANDO_PAGO", 100, null, null));
+            assertThrows(DataIntegrityViolationException.class,
+                    () -> jdbc.update(cobro, "GC-3", "ORD3", "CAJA001", "ACREDITADO", 100, ahora, venta));
+        } finally {
+            jdbc.execute("drop schema if exists " + esquema + " cascade");
+        }
+    }
+
     private FluentConfiguration flyway(String esquema) {
         return Flyway.configure()
                 .dataSource(dataSource)
@@ -314,6 +390,13 @@ class MigracionesIntegrationTest {
         return jdbc.queryForObject(
                 "select exists (select 1 from information_schema.tables where table_schema = ? and table_name = ?)",
                 Boolean.class, esquema, tabla);
+    }
+
+    private boolean existeColumna(String esquema, String tabla, String columna) {
+        return jdbc.queryForObject(
+                "select exists (select 1 from information_schema.columns where table_schema = ? "
+                        + "and table_name = ? and column_name = ?)",
+                Boolean.class, esquema, tabla, columna);
     }
 
     private long insertarMaestro(String tabla, String columna, String valor) {

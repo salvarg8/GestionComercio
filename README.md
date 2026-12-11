@@ -245,6 +245,26 @@ El reloj de las PC tiene que estar sincronizado (ARCA rechaza el pedido de
 acceso si la hora no coincide). Para ver en el log los pedidos y respuestas
 (sin token, sign ni certificado): `logging.level.org.gestionComercio.arca=DEBUG`.
 
+## Cobros con QR de Mercado Pago (en desarrollo)
+
+Por ahora está la base (COM46): la configuración, los cobros (tabla `cobros_qr`)
+y el cifrado del Access Token. El cliente de la API de Orders y la pantalla de
+cobro vienen en tareas siguientes. Requiere el módulo `COBRO_QR` de la licencia.
+
+El Access Token de la cuenta del comercio se guarda en la base **cifrado**
+(AES-256-GCM) con una clave que no está en la base, igual que el certificado
+de ARCA. La clave tiene que ser la misma en todas las PC: si se pierde, hay
+que descartar el token y volver a cargarlo.
+
+| Variable de entorno             | Valor por defecto | Uso |
+|---------------------------------|-------------------|-----|
+| `MERCADOPAGO_CLAVE_TOKEN`       | (vacío)           | Clave con que se cifra el Access Token. Opcional: si no está, se carga desde la pantalla en cada PC. Si está, tiene prioridad |
+| `MERCADOPAGO_TIMEOUT`           | `15s`             | Espera máxima de cada llamada a Mercado Pago |
+| `MERCADOPAGO_VENCIMIENTO_COBRO` | `10m`             | Tiempo que tiene el cliente para pagar un cobro |
+
+Para ver en el log los pedidos y respuestas (sin el Access Token):
+`logging.level.org.gestionComercio.mercadopago=DEBUG`.
+
 ## Licencias
 
 Cada comercio necesita una licencia. Es **por comercio**: vale para todas sus
@@ -255,9 +275,10 @@ habilitadas. Funciona sin internet.
   días desde la instalación (desde que se creó la base).
 - **Modalidades:** pago único (sin vencimiento) o abono (con vencimiento; se
   renueva con una licencia nueva). Avisa desde 15 días antes de vencer.
-- **Módulos:** la licencia indica los módulos habilitados (por ahora,
-  facturación electrónica). Sin el módulo, se quitan sus permisos y no se
-  emiten facturas electrónicas. En la prueba están todos.
+- **Módulos:** la licencia indica los módulos habilitados
+  (`FACTURACION_ELECTRONICA` y `COBRO_QR`). Sin el módulo, se quitan sus
+  permisos y no se emiten facturas electrónicas o no se cobra con QR. En la
+  prueba están todos.
 - **Modo sólo consulta:** al vencer la prueba o el abono, en una PC que no está
   en la licencia, si la licencia fue modificada o si la fecha de la PC es
   anterior a la última en que se usó el sistema, la sesión queda sólo con los
