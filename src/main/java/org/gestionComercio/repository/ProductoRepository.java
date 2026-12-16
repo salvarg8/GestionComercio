@@ -58,6 +58,33 @@ public interface ProductoRepository extends BaseRepository<Producto, Long> {
             @Param("marcaId") Long marcaId,
             @Param("proveedorId") Long proveedorId);
 
+    /**
+     * Productos activos para etiquetar: por nombre, código interno o código de
+     * barras, y por categoría, marca y proveedor (cada filtro null no filtra).
+     *
+     * @param texto parte del nombre o del código, o el código de barras completo ("" = sin filtro de texto)
+     */
+    @Query("""
+            select p from Producto p
+              join fetch p.categoria c
+              join fetch p.marca m
+              join fetch p.proveedor pr
+            where p.estadoRegistro = org.gestionComercio.enums.EstadoRegistro.ACTIVO
+              and (:categoriaId is null or c.id = :categoriaId)
+              and (:marcaId is null or m.id = :marcaId)
+              and (:proveedorId is null or pr.id = :proveedorId)
+              and (:texto = ''
+                   or lower(p.nombre) like lower(concat('%', :texto, '%'))
+                   or lower(p.codigo) like lower(concat('%', :texto, '%'))
+                   or p.codigoBarras = :texto)
+            order by p.nombre asc, p.id asc
+            """)
+    List<Producto> buscarParaEtiquetas(
+            @Param("texto") String texto,
+            @Param("categoriaId") Long categoriaId,
+            @Param("marcaId") Long marcaId,
+            @Param("proveedorId") Long proveedorId);
+
     Optional<Producto> findByIdAndEstadoRegistro(Long id, EstadoRegistro estadoRegistro);
 
     long countByEstadoRegistro(EstadoRegistro estadoRegistro);
@@ -79,6 +106,21 @@ public interface ProductoRepository extends BaseRepository<Producto, Long> {
             String codigoBarras, EstadoRegistro estadoRegistro, Long id);
 
     boolean existsByCategoriaIdAndEstadoRegistro(Long categoriaId, EstadoRegistro estadoRegistro);
+
+    /**
+     * true si algún producto, activo o dado de baja, usa el texto como código
+     * de barras o como código interno. Al generar un código de barras interno
+     * se descartan también los de productos dados de baja, para que se puedan
+     * volver a habilitar sin conflicto.
+     */
+    boolean existsByCodigoBarrasOrCodigoIgnoreCase(String codigoBarras, String codigo);
+
+    /**
+     * Siguiente número para un EAN-13 interno (secuencia de V15__etiquetas.sql).
+     * La secuencia no repite números aunque dos PC generen códigos a la vez.
+     */
+    @Query(value = "select nextval('seq_codigo_barras_interno')", nativeQuery = true)
+    long siguienteNumeroCodigoBarrasInterno();
 
     // ------------------------------------------------------------------
     // Consulta de stock

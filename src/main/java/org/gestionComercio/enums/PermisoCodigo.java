@@ -44,6 +44,11 @@ public enum PermisoCodigo {
     PRODUCTO_ACTUALIZAR_PRECIOS("Productos",
             "Actualizar los precios de muchos productos a la vez por porcentaje y ver el historial"),
 
+    // Etiquetas (los formatos se administran con CONFIGURACION_EDITAR)
+    ETIQUETA_GENERAR("Etiquetas",
+            "Generar e imprimir etiquetas de productos con código de barras, y asignar un código "
+                    + "EAN-13 interno a los productos que no tienen código de barras"),
+
     // Inventario
     INVENTARIO_VER("Inventario", "Consultar stock y ver movimientos de stock"),
     INVENTARIO_REGISTRAR_ENTRADA("Inventario", "Registrar entradas de stock"),
