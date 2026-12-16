@@ -121,6 +121,12 @@
 
                 <Label text="Etiquetas a imprimir" style="-fx-font-size: 16px; -fx-font-weight: bold;"/>
 
+                <VBox fx:id="boxOrigen" visible="false" managed="false">
+                    <children>
+                        <Label fx:id="lblOrigen" styleClass="form-hint" wrapText="true"/>
+                    </children>
+                </VBox>
+
                 <TableView fx:id="tblPedido" prefHeight="240" editable="true">
 
                     <columnResizePolicy>

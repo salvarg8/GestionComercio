@@ -175,6 +175,13 @@
 
                 </TableView>
 
+                <HBox fx:id="boxReetiquetar" spacing="10" alignment="CENTER_RIGHT">
+                    <children>
+                        <Button fx:id="btnReetiquetar" styleClass="btn-secondary"
+                                text="Reetiquetar los productos que cambiaron de precio"/>
+                    </children>
+                </HBox>
+
             </children>
 
         </VBox>

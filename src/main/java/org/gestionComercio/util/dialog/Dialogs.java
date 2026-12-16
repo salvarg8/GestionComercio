@@ -120,6 +120,24 @@ public final class Dialogs {
         return confirmar(titulo, mensaje, "Aceptar", false);
     }
 
+    /**
+     * Informa algo y ofrece un paso siguiente optativo (por ejemplo, después
+     * de registrar una compra, imprimir sus etiquetas). Devuelve true si el
+     * usuario eligió hacerlo; cerrar la ventana equivale a "no".
+     *
+     * @param textoNo texto del botón que no hace nada (por ejemplo "Ahora no")
+     * @param textoSi texto del botón que acepta (por ejemplo "Imprimir etiquetas")
+     */
+    public static boolean ofrecer(Tipo tipo, String titulo, String mensaje, String textoNo, String textoSi) {
+
+        ButtonType no = new ButtonType(textoNo, ButtonData.CANCEL_CLOSE);
+        ButtonType si = new ButtonType(textoSi, ButtonData.OK_DONE);
+
+        Optional<ButtonType> resultado = crear(tipo, titulo, mensaje(mensaje), no, si).showAndWait();
+
+        return resultado.isPresent() && resultado.get().getButtonData() == ButtonData.OK_DONE;
+    }
+
     /** Arma la ventana de confirmación sin mostrarla. */
     public static Alert crearConfirmacion(String titulo, String mensaje,
                                           String textoAceptar, boolean peligroso) {

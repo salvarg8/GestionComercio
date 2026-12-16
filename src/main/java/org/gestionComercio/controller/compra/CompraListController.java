@@ -14,6 +14,7 @@ import javafx.scene.control.TableRow;
 import javafx.scene.control.TableView;
 import lombok.RequiredArgsConstructor;
 import org.gestionComercio.controller.base.AbstractController;
+import org.gestionComercio.controller.etiqueta.OrigenEtiquetas;
 import org.gestionComercio.dto.compra.CompraDto;
 import org.gestionComercio.dto.proveedor.ProveedorDto;
 import org.gestionComercio.enums.EstadoCompra;
@@ -41,8 +42,9 @@ import java.util.Objects;
  * Listado de compras. Se filtra por período, proveedor y estado en el
  * servicio; abre mostrando las compras del mes en curso. Desde la fila se ve
  * el detalle ({@link CompraDetalleDialog}), se marca como recibida una compra
- * pendiente (con COMPRA_CREAR) y se anula ({@link AnularCompraDialog}, con
- * COMPRA_ANULAR); las anuladas siguen en el listado.
+ * pendiente (con COMPRA_CREAR), se imprimen las etiquetas de lo que entró en
+ * una recibida (con acceso a Etiquetas) y se anula ({@link AnularCompraDialog},
+ * con COMPRA_ANULAR); las anuladas siguen en el listado.
  */
 @Controller
 @RequiredArgsConstructor
@@ -230,6 +232,11 @@ public class CompraListController extends AbstractController {
                     compra -> CompraFormato.recibible(compra.getEstadoCompra()), this::recibir));
         }
 
+        if (navigator.puedeAcceder(AppView.ETIQUETAS)) {
+            acciones.add(new Accion<>(FontAwesomeSolid.TAGS, "Imprimir etiquetas de lo que entró", "btn-icon-edit",
+                    compra -> compra.getEstadoCompra() == EstadoCompra.RECIBIDA, this::etiquetar));
+        }
+
         if (sesionUsuario.tienePermiso(PermisoCodigo.COMPRA_ANULAR)) {
             acciones.add(new Accion<>(FontAwesomeSolid.BAN, "Anular", "btn-icon-delete",
                     compra -> CompraFormato.anulable(compra.getEstadoCompra()), this::anular));
@@ -266,8 +273,13 @@ public class CompraListController extends AbstractController {
         execute(() -> {
             CompraDto recibida = compraService.recibir(compra.getId());
             cargar();
-            success(CompraFormato.titulo(recibida) + " recibida: se sumó su mercadería al stock.");
+            EtiquetasDeCompra.informarYOfrecer(navigator, recibida,
+                    CompraFormato.titulo(recibida) + " recibida: se sumó su mercadería al stock.");
         });
+    }
+
+    private void etiquetar(CompraDto compra) {
+        navigator.navigate(AppView.ETIQUETAS, new OrigenEtiquetas.Compra(compra.getId()));
     }
 
     private void anular(CompraDto compra) {
