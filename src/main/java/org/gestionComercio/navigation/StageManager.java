@@ -197,10 +197,20 @@ public class StageManager {
         primaryStage.setY(ubicacion.getMinY());
         primaryStage.setWidth(ubicacion.getWidth());
         primaryStage.setHeight(ubicacion.getHeight());
-        primaryStage.setMaximized(estado.maximizada());
 
         ubicacionNormal = ubicacion;
         ventanaPrincipalAbierta = true;
+
+        // Se maximiza después: la ventana viene del login, que no es redimensionable, y en Windows
+        // maximizarla en el mismo paso en que pasa a redimensionable no la agranda, aunque JavaFX
+        // la da por maximizada (queda chica y con el botón de restaurar hasta que se la mueve).
+        if (estado.maximizada()) {
+            Platform.runLater(() -> {
+                if (ventanaPrincipalAbierta) {
+                    primaryStage.setMaximized(true);
+                }
+            });
+        }
     }
 
     private void registrarUbicacionNormal() {
