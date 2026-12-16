@@ -158,7 +158,8 @@ public class ProveedorServiceImpl implements ProveedorService {
                 PermisoCodigo.PROVEEDOR_VER,
                 PermisoCodigo.PRODUCTO_CREAR,
                 PermisoCodigo.PRODUCTO_EDITAR,
-                PermisoCodigo.PRODUCTO_ACTUALIZAR_PRECIOS);
+                PermisoCodigo.PRODUCTO_ACTUALIZAR_PRECIOS,
+                PermisoCodigo.ETIQUETA_GENERAR);
 
         return proveedorRepository.findByEstadoRegistroOrderByRazonSocialAsc(EstadoRegistro.ACTIVO)
                 .stream()

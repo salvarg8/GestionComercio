@@ -58,6 +58,9 @@ public class DashboardController extends AbstractController {
     private Button btnPrecios;
 
     @FXML
+    private Button btnEtiquetas;
+
+    @FXML
     private Button btnStock;
 
     @FXML
@@ -118,6 +121,7 @@ public class DashboardController extends AbstractController {
 
         mostrarSiTieneAcceso(btnProductos, AppView.PRODUCTO_LIST);
         mostrarSiTieneAcceso(btnPrecios, AppView.ACTUALIZACION_PRECIOS);
+        mostrarSiTieneAcceso(btnEtiquetas, AppView.ETIQUETAS);
         mostrarSiTieneAcceso(btnStock, AppView.STOCK_CONSULTA);
         mostrarSiTieneAcceso(btnMovimientos, AppView.MOVIMIENTO_HISTORIAL);
         mostrarSiTieneAcceso(btnCategorias, AppView.CATEGORIA_LIST);
@@ -164,6 +168,8 @@ public class DashboardController extends AbstractController {
         btnProductos.setOnAction(e -> navigator.navigate(AppView.PRODUCTO_LIST));
 
         btnPrecios.setOnAction(e -> navigator.navigate(AppView.ACTUALIZACION_PRECIOS));
+
+        btnEtiquetas.setOnAction(e -> navigator.navigate(AppView.ETIQUETAS));
 
         btnStock.setOnAction(e -> navigator.navigate(AppView.STOCK_CONSULTA));
 
