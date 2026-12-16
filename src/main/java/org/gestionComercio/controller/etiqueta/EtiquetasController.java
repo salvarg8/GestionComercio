@@ -1,5 +1,6 @@
 package org.gestionComercio.controller.etiqueta;
 
+import javafx.application.Platform;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.ListChangeListener;
 import javafx.fxml.FXML;
@@ -22,6 +23,7 @@ import lombok.RequiredArgsConstructor;
 import org.gestionComercio.controller.base.AbstractController;
 import org.gestionComercio.dto.etiqueta.EtiquetasGeneradas;
 import org.gestionComercio.dto.etiqueta.FormatoEtiquetaDto;
+import org.gestionComercio.dto.etiqueta.PropuestaEtiquetas;
 import org.gestionComercio.dto.etiqueta.SolicitudEtiquetas;
 import org.gestionComercio.dto.producto.ProductoDto;
 import org.gestionComercio.enums.CodigoFaltante;
@@ -31,6 +33,7 @@ import org.gestionComercio.impresion.ImpresoraLocal;
 import org.gestionComercio.impresion.ImpresoraPdf;
 import org.gestionComercio.impresion.SalidaPdf;
 import org.gestionComercio.navigation.AppView;
+import org.gestionComercio.navigation.DataReceiver;
 import org.gestionComercio.navigation.Navigator;
 import org.gestionComercio.service.CategoriaService;
 import org.gestionComercio.service.EtiquetaService;
@@ -55,11 +58,16 @@ import java.util.function.Function;
  * cada uno, y se imprimen con el formato elegido (viene elegido el
  * predeterminado). Se imprimen en la impresora de etiquetas de esta PC; si no
  * hay una elegida, se abre el PDF para imprimirlo o guardarlo.
+ *
+ * <p>Abierta con un {@link OrigenEtiquetas}, la lista viene cargada con lo
+ * que entró en una compra o con los productos que cambiaron de precio, para
+ * revisarla y corregirla; antes de mandarla a la impresora se pide
+ * confirmación.
  */
 @Controller
 @RequiredArgsConstructor
 @Scope("prototype")
-public class EtiquetasController extends AbstractController {
+public class EtiquetasController extends AbstractController implements DataReceiver<OrigenEtiquetas> {
 
     /** Subcarpeta de la carpeta temporal donde quedan los PDF que se abren en el visor. */
     static final String CARPETA = "etiquetas";
@@ -134,6 +142,12 @@ public class EtiquetasController extends AbstractController {
     private Button btnAgregar;
 
     @FXML
+    private VBox boxOrigen;
+
+    @FXML
+    private Label lblOrigen;
+
+    @FXML
     private TableView<PedidoEtiquetas.Renglon> tblPedido;
 
     @FXML
@@ -189,6 +203,9 @@ public class EtiquetasController extends AbstractController {
 
     private final PedidoEtiquetas pedido = new PedidoEtiquetas();
 
+    /** De dónde salió la lista (compra o actualización de precios); null si se armó a mano. */
+    private String origen;
+
     @Override
     protected void initializeComponents() {
 
@@ -212,7 +229,47 @@ public class EtiquetasController extends AbstractController {
 
         actualizarPedido();
         mostrarCodigoFaltante();
+        mostrarOrigen();
         buscar();
+    }
+
+    /**
+     * Carga la lista con lo propuesto para la compra o la actualización de
+     * precios. No imprime nada: la lista queda para revisarla.
+     */
+    @Override
+    public void setData(OrigenEtiquetas data) {
+
+        execute(() -> {
+
+            PropuestaEtiquetas propuesta = switch (data) {
+                case OrigenEtiquetas.Compra c -> etiquetaService.proponerDeCompra(c.compraId());
+                case OrigenEtiquetas.ActualizacionPrecios a ->
+                        etiquetaService.proponerDeActualizacion(a.actualizacionId());
+            };
+
+            pedido.vaciar();
+            propuesta.items().forEach(item -> pedido.agregar(item.producto(), item.cantidad()));
+            origen = propuesta.origen();
+            mostrarOrigen();
+
+            if (!propuesta.omitidos().isEmpty()) {
+                // Después de mostrar la pantalla, para que el aviso quede sobre ella.
+                Platform.runLater(() -> Dialogs.lista(Dialogs.Tipo.ADVERTENCIA, "Productos no incluidos",
+                        "Estos productos no se agregaron a la lista:", propuesta.omitidos()));
+            }
+        });
+    }
+
+    private void mostrarOrigen() {
+
+        mostrar(boxOrigen, origen != null);
+
+        if (origen != null) {
+            lblOrigen.setText("Lista cargada desde: " + origen + ". Revise los productos y las cantidades, "
+                    + "y corríjalos si hace falta: no se imprime nada hasta que presione Imprimir. "
+                    + "Los productos que se venden por kilo, litro o metro llevan una sola etiqueta.");
+        }
     }
 
     @Override
@@ -253,6 +310,8 @@ public class EtiquetasController extends AbstractController {
         btnVaciar.setOnAction(e -> {
             if (confirm("Vaciar la lista", "¿Quitar todos los productos de la lista?")) {
                 pedido.vaciar();
+                origen = null;
+                mostrarOrigen();
             }
         });
 
@@ -536,6 +595,15 @@ public class EtiquetasController extends AbstractController {
                 formato.esTermico() ? 1 : spnPosicion.getValue());
 
         Optional<String> impresora = imprimir ? impresoraLocal.leerEtiquetas() : Optional.empty();
+
+        // La lista armada desde una compra o una actualización se carga sola: se confirma antes de imprimirla.
+        if (origen != null && impresora.isPresent()
+                && !Dialogs.confirmar("Imprimir etiquetas", "Se van a imprimir " + cantidad(pedido.total())
+                + (pedido.renglones().size() == 1 ? " de 1 producto" : " de " + pedido.renglones().size()
+                + " productos") + " en \"" + impresora.get() + "\".\n\n¿Desea imprimirlas?",
+                "Imprimir", false)) {
+            return;
+        }
 
         TareaEnSegundoPlano.ejecutar(
                 imprimir && impresora.isPresent() ? "Generando e imprimiendo las etiquetas…" : "Generando las etiquetas…",

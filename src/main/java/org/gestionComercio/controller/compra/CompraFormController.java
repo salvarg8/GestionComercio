@@ -486,11 +486,16 @@ public class CompraFormController extends AbstractController {
                 return;
             }
 
-            success("Se registró la " + CompraFormato.titulo(guardada).toLowerCase()
+            boolean aEtiquetas = EtiquetasDeCompra.informarYOfrecer(navigator, guardada,
+                    "Se registró la " + CompraFormato.titulo(guardada).toLowerCase()
                     + " por " + CompraFormato.importe(guardada.getTotal()) + "."
                     + (guardada.getEstadoCompra() == EstadoCompra.PENDIENTE
                     ? "\n\nQuedó pendiente: el stock se sumará cuando la marque como recibida."
                     : ""));
+
+            if (aEtiquetas) {
+                return;
+            }
 
             if (navigator.puedeAcceder(AppView.COMPRA_LIST)) {
                 navigator.navigate(AppView.COMPRA_LIST);

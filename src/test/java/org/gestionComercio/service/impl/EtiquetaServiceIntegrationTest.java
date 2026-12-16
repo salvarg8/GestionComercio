@@ -8,9 +8,14 @@ import org.gestionComercio.config.AuditorProvider;
 import org.gestionComercio.config.JpaAuditingConfig;
 import org.gestionComercio.dto.etiqueta.EtiquetasGeneradas;
 import org.gestionComercio.dto.etiqueta.FormatoEtiquetaDto;
+import org.gestionComercio.dto.etiqueta.PropuestaEtiquetas;
 import org.gestionComercio.dto.etiqueta.SolicitudEtiquetas;
 import org.gestionComercio.dto.producto.ProductoDto;
+import org.gestionComercio.entity.ActualizacionPrecio;
+import org.gestionComercio.entity.ActualizacionPrecioDetalle;
 import org.gestionComercio.entity.Categoria;
+import org.gestionComercio.entity.Compra;
+import org.gestionComercio.entity.DetalleCompra;
 import org.gestionComercio.entity.Empresa;
 import org.gestionComercio.entity.FormatoEtiqueta;
 import org.gestionComercio.entity.Marca;
@@ -20,11 +25,16 @@ import org.gestionComercio.entity.Rol;
 import org.gestionComercio.entity.Usuario;
 import org.gestionComercio.enums.CodigoFaltante;
 import org.gestionComercio.enums.CondicionIVA;
+import org.gestionComercio.enums.EstadoCompra;
 import org.gestionComercio.enums.EstadoRegistro;
 import org.gestionComercio.enums.FiltroEstado;
+import org.gestionComercio.enums.FormaPago;
 import org.gestionComercio.enums.PermisoCodigo;
+import org.gestionComercio.enums.PrecioActualizado;
+import org.gestionComercio.enums.Redondeo;
 import org.gestionComercio.enums.TipoDocumento;
 import org.gestionComercio.enums.TipoEtiqueta;
+import org.gestionComercio.enums.UnidadMedida;
 import org.gestionComercio.etiqueta.CodigoBarras;
 import org.gestionComercio.exception.AuthorizationException;
 import org.gestionComercio.exception.BusinessException;
@@ -53,6 +63,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
@@ -500,6 +511,146 @@ class EtiquetaServiceIntegrationTest {
 
         sesionUsuario.iniciarSesion(usuario, EnumSet.of(PermisoCodigo.PRODUCTO_VER));
         assertThatThrownBy(() -> etiquetaService.generarMuestra(hoja)).isInstanceOf(AuthorizationException.class);
+    }
+
+    // ------------------------------------------------------------------
+    // Propuestas desde compras y actualizaciones de precios
+    // ------------------------------------------------------------------
+
+    private Long crearProducto(String nombre, UnidadMedida unidad, EstadoRegistro estado, String precioVenta) {
+        return transaccion.execute(status -> {
+            Producto producto = Producto.builder()
+                    .codigo("C" + sufijo + "-" + SECUENCIA.incrementAndGet()).nombre(nombre + " " + sufijo)
+                    .precioCompra(new BigDecimal("100"))
+                    .precioVenta(new BigDecimal(precioVenta))
+                    .unidadMedida(unidad)
+                    .categoria(entityManager.merge(categoria))
+                    .marca(entityManager.merge(marca))
+                    .proveedor(entityManager.merge(proveedor))
+                    .build();
+            producto.setEstadoRegistro(estado);
+            entityManager.persist(producto);
+            return producto.getId();
+        });
+    }
+
+    /** @param renglones pares (producto, cantidad), en el orden de carga */
+    private Long crearCompra(EstadoCompra estado, Object... renglones) {
+        return transaccion.execute(status -> {
+            Compra compra = Compra.builder()
+                    .fecha(LocalDateTime.now())
+                    .subtotal(BigDecimal.TEN).total(BigDecimal.TEN)
+                    .formaPago(FormaPago.TRANSFERENCIA)
+                    .proveedor(entityManager.merge(proveedor))
+                    .usuario(entityManager.merge(usuario))
+                    .estadoCompra(estado)
+                    .build();
+            for (int i = 0; i < renglones.length; i += 2) {
+                compra.getDetalles().add(DetalleCompra.builder()
+                        .compra(compra)
+                        .producto(entityManager.find(Producto.class, renglones[i]))
+                        .cantidad(new BigDecimal((String) renglones[i + 1]))
+                        .precioCompra(BigDecimal.ONE).subtotal(BigDecimal.ONE)
+                        .build());
+            }
+            entityManager.persist(compra);
+            return compra.getId();
+        });
+    }
+
+    /** @param cambios ternas (producto, precio de venta anterior, nuevo) */
+    private Long crearActualizacion(PrecioActualizado precio, Object... cambios) {
+        return transaccion.execute(status -> {
+            ActualizacionPrecio actualizacion = ActualizacionPrecio.builder()
+                    .porcentaje(new BigDecimal("10")).precio(precio).redondeo(Redondeo.SIN_REDONDEO)
+                    .filtro("Todos los productos").cantidadProductos(cambios.length / 3)
+                    .build();
+            for (int i = 0; i < cambios.length; i += 3) {
+                actualizacion.getDetalles().add(ActualizacionPrecioDetalle.builder()
+                        .actualizacion(actualizacion)
+                        .producto(entityManager.find(Producto.class, cambios[i]))
+                        .precioCompraAnterior(new BigDecimal("100")).precioCompraNuevo(new BigDecimal("110"))
+                        .precioVentaAnterior(new BigDecimal((String) cambios[i + 1]))
+                        .precioVentaNuevo(new BigDecimal((String) cambios[i + 2]))
+                        .build());
+            }
+            entityManager.persist(actualizacion);
+            return actualizacion.getId();
+        });
+    }
+
+    private static List<String> resumen(PropuestaEtiquetas propuesta) {
+        return propuesta.items().stream()
+                .map(i -> i.producto().getNombre().replaceAll(" \\d+$", "") + " x" + i.cantidad())
+                .toList();
+    }
+
+    @Test
+    @DisplayName("una compra recibida propone lo que entró, una etiqueta en fraccionables, sin los dados de baja")
+    void proponerDeCompra() {
+        Long yerba = crearProducto("Yerba", UnidadMedida.UNIDAD, EstadoRegistro.ACTIVO, "150");
+        Long queso = crearProducto("Queso", UnidadMedida.KILOGRAMO, EstadoRegistro.ACTIVO, "900");
+        Long fideos = crearProducto("Fideos", UnidadMedida.PAQUETE, EstadoRegistro.ACTIVO, "80");
+        Long baja = crearProducto("Discontinuado", UnidadMedida.UNIDAD, EstadoRegistro.INACTIVO, "50");
+
+        Long compra = crearCompra(EstadoCompra.RECIBIDA,
+                yerba, "12", queso, "3.750", fideos, "2", baja, "5", yerba, "6");
+
+        PropuestaEtiquetas propuesta = etiquetaService.proponerDeCompra(compra);
+
+        assertThat(resumen(propuesta)).containsExactly("Yerba x18", "Queso x1", "Fideos x2");
+        assertThat(propuesta.origen()).isEqualTo("Compra N° " + compra + " de Proveedor " + sufijo);
+        assertThat(propuesta.omitidos()).singleElement().asString().contains("Discontinuado").contains("baja");
+        assertThat(propuesta.items().get(0).producto().getPrecioVenta()).isEqualByComparingTo("150");
+    }
+
+    @Test
+    @DisplayName("no propone etiquetas de una compra pendiente, cancelada o sin productos activos")
+    void compraQueNoSeEtiqueta() {
+        Long yerba = crearProducto("Yerba", UnidadMedida.UNIDAD, EstadoRegistro.ACTIVO, "150");
+        Long baja = crearProducto("Discontinuado", UnidadMedida.UNIDAD, EstadoRegistro.INACTIVO, "50");
+
+        Long pendiente = crearCompra(EstadoCompra.PENDIENTE, yerba, "3");
+        Long cancelada = crearCompra(EstadoCompra.CANCELADA, yerba, "3");
+        Long soloBajas = crearCompra(EstadoCompra.RECIBIDA, baja, "3");
+
+        assertThatThrownBy(() -> etiquetaService.proponerDeCompra(pendiente))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("todavía no se recibió");
+        assertThatThrownBy(() -> etiquetaService.proponerDeCompra(cancelada))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("está cancelada");
+        assertThatThrownBy(() -> etiquetaService.proponerDeCompra(soloBajas))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("no hay nada que etiquetar");
+        assertThatThrownBy(() -> etiquetaService.proponerDeCompra(-1L))
+                .isInstanceOf(EntityNotFoundException.class);
+
+        sesionUsuario.iniciarSesion(usuario, EnumSet.of(PermisoCodigo.COMPRA_VER));
+        Long recibida = crearCompra(EstadoCompra.RECIBIDA, yerba, "3");
+        assertThatThrownBy(() -> etiquetaService.proponerDeCompra(recibida))
+                .isInstanceOf(AuthorizationException.class);
+    }
+
+    @Test
+    @DisplayName("una actualización propone, con el precio vigente, los productos activos que cambiaron de precio de venta")
+    void proponerDeActualizacion() {
+        Long cafe = crearProducto("Café", UnidadMedida.UNIDAD, EstadoRegistro.ACTIVO, "1200");
+        Long azucar = crearProducto("Azúcar", UnidadMedida.KILOGRAMO, EstadoRegistro.ACTIVO, "500");
+        Long igual = crearProducto("Sal", UnidadMedida.UNIDAD, EstadoRegistro.ACTIVO, "300");
+        Long baja = crearProducto("Discontinuado", UnidadMedida.UNIDAD, EstadoRegistro.INACTIVO, "50");
+
+        // El café volvió a cambiar después de la actualización: la etiqueta lleva el precio de hoy (1200).
+        Long actualizacion = crearActualizacion(PrecioActualizado.AMBOS,
+                cafe, "1000", "1100", azucar, "450", "500", igual, "300", "300", baja, "40", "50");
+
+        PropuestaEtiquetas propuesta = etiquetaService.proponerDeActualizacion(actualizacion);
+
+        assertThat(resumen(propuesta)).containsExactly("Azúcar x1", "Café x1");
+        assertThat(propuesta.items().get(1).producto().getPrecioVenta()).isEqualByComparingTo("1200");
+        assertThat(propuesta.omitidos()).singleElement().asString().contains("Discontinuado");
+        assertThat(propuesta.origen()).startsWith("Actualización de precios del ").contains("+10,00 %");
+
+        Long soloCompra = crearActualizacion(PrecioActualizado.COMPRA, cafe, "1200", "1200");
+        assertThatThrownBy(() -> etiquetaService.proponerDeActualizacion(soloCompra))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("no cambió el precio de venta");
     }
 
     private static int digito(String doce) {

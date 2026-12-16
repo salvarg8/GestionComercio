@@ -10,15 +10,19 @@ import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableRow;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
+import javafx.scene.layout.HBox;
 import lombok.RequiredArgsConstructor;
 import org.gestionComercio.controller.base.AbstractController;
 import org.gestionComercio.controller.base.ErroresPorCampo;
+import org.gestionComercio.controller.etiqueta.OrigenEtiquetas;
 import org.gestionComercio.dto.producto.ActualizacionPrecioDto;
 import org.gestionComercio.dto.producto.FiltroActualizacionPrecios;
 import org.gestionComercio.dto.producto.PrecioActualizadoDto;
 import org.gestionComercio.enums.PrecioActualizado;
 import org.gestionComercio.enums.Redondeo;
 import org.gestionComercio.exception.ValidationException;
+import org.gestionComercio.navigation.AppView;
+import org.gestionComercio.navigation.Navigator;
 import org.gestionComercio.service.ActualizacionPreciosService;
 import org.gestionComercio.service.CategoriaService;
 import org.gestionComercio.service.MarcaService;
@@ -39,7 +43,9 @@ import java.util.function.Function;
  * Actualización masiva de precios: se elige el criterio, se revisa la vista
  * previa y se aplica. Cualquier cambio en el criterio descarta la vista
  * previa, así lo que se aplica es siempre lo que se ve. Abajo, el historial
- * de las actualizaciones aplicadas.
+ * de las actualizaciones aplicadas. Con acceso a Etiquetas, al aplicar una
+ * que cambia el precio de venta se ofrece reetiquetar esos productos, y
+ * también desde el historial.
  */
 @Controller
 @RequiredArgsConstructor
@@ -59,6 +65,7 @@ public class ActualizacionPreciosController extends AbstractController {
     private final CategoriaService categoriaService;
     private final MarcaService marcaService;
     private final ProveedorService proveedorService;
+    private final Navigator navigator;
 
     @FXML
     private TextField txtPorcentaje;
@@ -138,6 +145,12 @@ public class ActualizacionPreciosController extends AbstractController {
     @FXML
     private TableColumn<ActualizacionPrecioDto, String> colHistCantidad;
 
+    @FXML
+    private HBox boxReetiquetar;
+
+    @FXML
+    private Button btnReetiquetar;
+
     private final ErroresPorCampo errores = new ErroresPorCampo();
 
     /** Criterio de la vista previa que se muestra; null si no hay vista previa vigente. */
@@ -157,6 +170,11 @@ public class ActualizacionPreciosController extends AbstractController {
         configurarTablas();
         descartarVistaPrevia();
         cargarHistorial();
+
+        boolean puedeEtiquetar = navigator.puedeAcceder(AppView.ETIQUETAS);
+        boxReetiquetar.setVisible(puedeEtiquetar);
+        boxReetiquetar.setManaged(puedeEtiquetar);
+        actualizarReetiquetar();
     }
 
     @Override
@@ -177,6 +195,14 @@ public class ActualizacionPreciosController extends AbstractController {
                 }
             });
         }
+
+        tblHistorial.getSelectionModel().selectedItemProperty().addListener((obs, o, n) -> actualizarReetiquetar());
+        btnReetiquetar.setOnAction(e -> {
+            ActualizacionPrecioDto elegida = tblHistorial.getSelectionModel().getSelectedItem();
+            if (elegida != null) {
+                reetiquetar(elegida);
+            }
+        });
 
         tblHistorial.setRowFactory(tabla -> {
             TableRow<ActualizacionPrecioDto> fila = new TableRow<>();
@@ -309,8 +335,30 @@ public class ActualizacionPreciosController extends AbstractController {
             descartarVistaPrevia();
             cargarHistorial();
 
-            success("Se actualizaron los precios de " + registro.cantidadProductos() + " productos.");
+            String mensaje = "Se actualizaron los precios de " + registro.cantidadProductos() + " productos.";
+
+            if (!registro.precio().incluyeVenta() || !navigator.puedeAcceder(AppView.ETIQUETAS)) {
+                success(mensaje);
+            } else if (Dialogs.ofrecer(Dialogs.Tipo.EXITO, "Operación realizada", mensaje
+                            + "\n\n¿Desea reimprimir las etiquetas de los productos que cambiaron de precio? Antes de "
+                            + "imprimir podrá revisar la lista.",
+                    "Ahora no", "Reetiquetar")) {
+                reetiquetar(registro);
+            }
         });
+    }
+
+    /** Abre Etiquetas con los productos a los que la actualización les cambió el precio de venta. */
+    private void reetiquetar(ActualizacionPrecioDto actualizacion) {
+        navigator.navigate(AppView.ETIQUETAS, new OrigenEtiquetas.ActualizacionPrecios(actualizacion.id()));
+    }
+
+    /** Sólo se reetiqueta una actualización elegida que haya tocado el precio de venta. */
+    private void actualizarReetiquetar() {
+
+        ActualizacionPrecioDto elegida = tblHistorial.getSelectionModel().getSelectedItem();
+
+        btnReetiquetar.setDisable(elegida == null || elegida.precio() == null || !elegida.precio().incluyeVenta());
     }
 
     private void descartarVistaPrevia() {

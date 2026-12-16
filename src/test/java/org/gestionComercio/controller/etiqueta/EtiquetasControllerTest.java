@@ -10,6 +10,7 @@ import javafx.scene.control.TableView;
 import javafx.scene.layout.VBox;
 import org.gestionComercio.dto.categoria.CategoriaDto;
 import org.gestionComercio.dto.etiqueta.FormatoEtiquetaDto;
+import org.gestionComercio.dto.etiqueta.PropuestaEtiquetas;
 import org.gestionComercio.dto.marca.MarcaDto;
 import org.gestionComercio.dto.producto.ProductoDto;
 import org.gestionComercio.dto.proveedor.ProveedorDto;
@@ -40,6 +41,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.gestionComercio.support.JavaFxPrueba.enFx;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** Carga la pantalla de etiquetas con servicios simulados. */
@@ -167,6 +170,43 @@ class EtiquetasControllerTest {
             ((Button) vista.nodo("btnAgregar")).fire();
         });
         assertThat(enFx(() -> ((Label) vista.nodo("lblTotal")).getText())).isEqualTo("2 productos, 8 etiquetas");
+    }
+
+    @Test
+    @DisplayName("abierta desde una compra, carga la lista propuesta para revisarla, sin imprimir")
+    void listaDesdeUnaCompra() throws Exception {
+        when(etiquetaService.proponerDeCompra(7L)).thenReturn(new PropuestaEtiquetas("Compra N° 7 de Proveedor SA",
+                List.of(new PropuestaEtiquetas.Item(conCodigo, 12), new PropuestaEtiquetas.Item(sinCodigo, 1)),
+                List.of()));
+
+        Vista<EtiquetasController> vista = cargar();
+        VBox origen = vista.nodo("boxOrigen");
+        TableView<PedidoEtiquetas.Renglon> pedido = vista.nodo("tblPedido");
+
+        assertThat(enFx(origen::isVisible)).isFalse();
+
+        enFx(() -> vista.controlador().setData(new OrigenEtiquetas.Compra(7L)));
+
+        assertThat(enFx(origen::isVisible)).isTrue();
+        assertThat(texto(vista, "lblOrigen")).contains("Compra N° 7 de Proveedor SA").contains("Revise");
+        assertThat(enFx(() -> pedido.getItems().stream().map(PedidoEtiquetas.Renglon::cantidad).toList()))
+                .containsExactly(12, 1);
+        assertThat(texto(vista, "lblTotal")).isEqualTo("2 productos, 13 etiquetas");
+        verify(etiquetaService, never()).generar(any());
+    }
+
+    @Test
+    @DisplayName("abierta desde una actualización de precios, carga los productos que cambiaron")
+    void listaDesdeUnaActualizacion() throws Exception {
+        when(etiquetaService.proponerDeActualizacion(3L)).thenReturn(new PropuestaEtiquetas(
+                "Actualización de precios del 16/12/2026", List.of(new PropuestaEtiquetas.Item(conCodigo, 1)),
+                List.of()));
+
+        Vista<EtiquetasController> vista = cargar();
+        enFx(() -> vista.controlador().setData(new OrigenEtiquetas.ActualizacionPrecios(3L)));
+
+        assertThat(texto(vista, "lblTotal")).isEqualTo("1 producto, 1 etiqueta");
+        assertThat(texto(vista, "lblOrigen")).contains("Actualización de precios del 16/12/2026");
     }
 
     @Test

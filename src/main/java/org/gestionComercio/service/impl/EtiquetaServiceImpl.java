@@ -3,12 +3,19 @@ package org.gestionComercio.service.impl;
 import lombok.RequiredArgsConstructor;
 import org.gestionComercio.dto.etiqueta.EtiquetasGeneradas;
 import org.gestionComercio.dto.etiqueta.FormatoEtiquetaDto;
+import org.gestionComercio.dto.etiqueta.PropuestaEtiquetas;
 import org.gestionComercio.dto.etiqueta.SolicitudEtiquetas;
 import org.gestionComercio.dto.producto.ProductoDto;
+import org.gestionComercio.entity.ActualizacionPrecio;
+import org.gestionComercio.entity.ActualizacionPrecioDetalle;
+import org.gestionComercio.entity.Compra;
+import org.gestionComercio.entity.DetalleCompra;
 import org.gestionComercio.entity.Producto;
 import org.gestionComercio.enums.CodigoFaltante;
+import org.gestionComercio.enums.EstadoCompra;
 import org.gestionComercio.enums.EstadoRegistro;
 import org.gestionComercio.enums.PermisoCodigo;
+import org.gestionComercio.enums.UnidadMedida;
 import org.gestionComercio.etiqueta.CodigoBarras;
 import org.gestionComercio.etiqueta.DisenoEtiqueta;
 import org.gestionComercio.exception.BusinessException;
@@ -18,10 +25,14 @@ import org.gestionComercio.exception.ValidationException;
 import org.gestionComercio.mapper.FormatoEtiquetaMapper;
 import org.gestionComercio.mapper.ProductoMapper;
 import org.gestionComercio.report.EtiquetasPdf;
+import org.gestionComercio.repository.ActualizacionPrecioRepository;
+import org.gestionComercio.repository.CompraRepository;
 import org.gestionComercio.repository.FormatoEtiquetaRepository;
 import org.gestionComercio.repository.ProductoRepository;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.EtiquetaService;
+import org.gestionComercio.util.DateUtils;
+import org.gestionComercio.util.NumberUtils;
 import org.gestionComercio.validation.FormatoEtiquetaValidator;
 import org.gestionComercio.validation.ValidationResult;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -31,10 +42,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -57,6 +70,8 @@ public class EtiquetaServiceImpl implements EtiquetaService {
     private final FormatoEtiquetaMapper formatoMapper;
     private final FormatoEtiquetaValidator formatoValidator;
     private final ProductoMapper productoMapper;
+    private final CompraRepository compraRepository;
+    private final ActualizacionPrecioRepository actualizacionPrecioRepository;
     private final SesionUsuario sesionUsuario;
 
     /** Producto de las etiquetas de muestra: nombre largo y precio con miles, el caso más exigente. */
@@ -74,6 +89,127 @@ public class EtiquetaServiceImpl implements EtiquetaService {
                         categoriaId, marcaId, proveedorId).stream()
                 .map(productoMapper::toDto)
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public PropuestaEtiquetas proponerDeCompra(Long compraId) {
+
+        sesionUsuario.requerirPermiso(PermisoCodigo.ETIQUETA_GENERAR);
+
+        Compra compra = compraRepository.findConDetalles(compraId)
+                .orElseThrow(() -> new EntityNotFoundException("No existe la compra con ID: " + compraId));
+
+        String origen = "Compra N° " + compra.getId() + " de " + compra.getProveedor().getRazonSocial();
+
+        if (compra.getEstadoCompra() != EstadoCompra.RECIBIDA) {
+            throw new BusinessException(compra.getEstadoCompra() == EstadoCompra.PENDIENTE
+                    ? "La compra N° " + compra.getId()
+                    + " todavía no se recibió. Imprima sus etiquetas cuando la marque como recibida."
+                    : "La compra N° " + compra.getId() + " está " + compra.getEstadoCompra().getDescripcion()
+                    .toLowerCase(Locale.ROOT) + ": no hay mercadería para etiquetar.");
+        }
+
+        // Un producto repetido en la compra suma sus cantidades; se respeta el orden de carga.
+        Map<Long, Producto> productos = new LinkedHashMap<>();
+        Map<Long, BigDecimal> recibido = new LinkedHashMap<>();
+
+        compra.getDetalles().stream()
+                .sorted(Comparator.comparing(DetalleCompra::getId))
+                .forEach(d -> {
+                    productos.putIfAbsent(d.getProducto().getId(), d.getProducto());
+                    recibido.merge(d.getProducto().getId(), d.getCantidad(), BigDecimal::add);
+                });
+
+        List<PropuestaEtiquetas.Item> items = new ArrayList<>();
+        List<String> omitidos = new ArrayList<>();
+
+        for (Producto producto : productos.values()) {
+
+            if (producto.getEstadoRegistro() != EstadoRegistro.ACTIVO) {
+                omitidos.add("\"" + producto.getNombre() + "\": está dado de baja.");
+                continue;
+            }
+
+            items.add(new PropuestaEtiquetas.Item(productoMapper.toDto(producto),
+                    etiquetasPorRecibido(producto.getUnidadMedida(), recibido.get(producto.getId()))));
+        }
+
+        if (items.isEmpty()) {
+            throw new BusinessException("Ningún producto de la compra N° " + compra.getId()
+                    + " sigue activo: no hay nada que etiquetar.");
+        }
+
+        return new PropuestaEtiquetas(origen, items, omitidos);
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public PropuestaEtiquetas proponerDeActualizacion(Long actualizacionId) {
+
+        sesionUsuario.requerirPermiso(PermisoCodigo.ETIQUETA_GENERAR);
+
+        ActualizacionPrecio actualizacion = actualizacionPrecioRepository.findConDetalles(actualizacionId)
+                .orElseThrow(() -> new EntityNotFoundException(
+                        "No existe la actualización de precios con ID: " + actualizacionId));
+
+        String origen = "Actualización de precios del " + DateUtils.format(actualizacion.getFechaCreacion())
+                + " (" + porcentaje(actualizacion.getPorcentaje()) + ", " + actualizacion.getFiltro() + ")";
+
+        List<Producto> cambiaron = actualizacion.getDetalles().stream()
+                .filter(d -> d.getPrecioVentaNuevo().compareTo(d.getPrecioVentaAnterior()) != 0)
+                .map(ActualizacionPrecioDetalle::getProducto)
+                .distinct()
+                .sorted(Comparator.comparing(Producto::getNombre, String.CASE_INSENSITIVE_ORDER))
+                .toList();
+
+        if (cambiaron.isEmpty()) {
+            throw new BusinessException("La actualización de precios del "
+                    + DateUtils.format(actualizacion.getFechaCreacion())
+                    + " no cambió el precio de venta de ningún producto: no hay etiquetas que reimprimir.");
+        }
+
+        List<PropuestaEtiquetas.Item> items = new ArrayList<>();
+        List<String> omitidos = new ArrayList<>();
+
+        for (Producto producto : cambiaron) {
+
+            if (producto.getEstadoRegistro() != EstadoRegistro.ACTIVO) {
+                omitidos.add("\"" + producto.getNombre() + "\": está dado de baja.");
+            } else {
+                items.add(new PropuestaEtiquetas.Item(productoMapper.toDto(producto), 1));
+            }
+        }
+
+        if (items.isEmpty()) {
+            throw new BusinessException("Los productos a los que les cambió el precio en la actualización del "
+                    + DateUtils.format(actualizacion.getFechaCreacion())
+                    + " ya no están activos: no hay etiquetas que reimprimir.");
+        }
+
+        return new PropuestaEtiquetas(origen, items, omitidos);
+    }
+
+    /**
+     * Etiquetas para lo recibido de un producto: una por unidad (redondeando
+     * hacia arriba, entre 1 y {@link SolicitudEtiquetas#COPIAS_MAX}); en las
+     * unidades fraccionables, una sola, porque lo recibido no son piezas.
+     */
+    static int etiquetasPorRecibido(UnidadMedida unidad, BigDecimal cantidad) {
+
+        if ((unidad != null && unidad.isFraccionable()) || cantidad == null || cantidad.signum() <= 0) {
+            return 1;
+        }
+
+        BigDecimal piezas = cantidad.setScale(0, RoundingMode.CEILING);
+
+        return piezas.compareTo(BigDecimal.valueOf(SolicitudEtiquetas.COPIAS_MAX)) > 0
+                ? SolicitudEtiquetas.COPIAS_MAX
+                : Math.max(1, piezas.intValue());
+    }
+
+    private static String porcentaje(BigDecimal valor) {
+        return valor == null ? "" : (valor.signum() > 0 ? "+" : "") + NumberUtils.formatDecimalEditable(valor) + " %";
     }
 
     @Transactional(readOnly = true)
