@@ -59,6 +59,12 @@ confirmar, sin consultar a Mercado Pago. Úsela sólo si ya vio el pago.
 - **Cancelar:** presione **Esc** o "Cancelar cobro". El sistema cancela el
   cobro en Mercado Pago y el QR deja de cobrar. Si el cliente llegó a pagar
   justo antes, no se cancela: queda como *pagado sin venta* (ver el punto 3).
+  Con el cobro cancelado **no se registra ninguna venta**: se vuelve al punto
+  de venta con la misma venta cargada (productos, cliente, comprobante y
+  descuento) y la lista de formas de pago abierta, sin ninguna elegida. Elija
+  otro medio y confirme de nuevo. El botón de confirmar dice con qué medio se
+  registra ("Registrar venta en efectivo", "Cobrar con QR"…): revíselo antes de
+  presionar F12.
 - **Se termina el tiempo:** el cobro vence y no se registra nada. Vuelva a
   confirmar para generar un cobro nuevo.
 - **Pago rechazado:** la app del cliente le avisa. Puede intentar con otro

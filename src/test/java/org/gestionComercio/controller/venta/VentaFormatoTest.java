@@ -24,6 +24,23 @@ class VentaFormatoTest {
     }
 
     @Test
+    @DisplayName("COM53: un cobro con QR sin pago avisa que la venta no se registró y que se elija otro medio")
+    void cobroQrSinVenta() {
+        CobroQrDto cancelado = CobroQrDto.builder()
+                .estado(EstadoCobroQr.CANCELADO).importe(new BigDecimal("2000")).build();
+        CobroQrDto vencido = CobroQrDto.builder()
+                .estado(EstadoCobroQr.VENCIDO).importe(new BigDecimal("2000")).build();
+
+        assertThat(VentaFormato.cobroQrSinVenta(cancelado))
+                .startsWith("Se canceló el cobro con QR de " + VentaFormato.importe(new BigDecimal("2000")))
+                .contains("La venta NO se registró")
+                .contains("elija otro medio de pago");
+        assertThat(VentaFormato.cobroQrSinVenta(vencido))
+                .contains("terminó sin pago (vencido)")
+                .contains("La venta NO se registró");
+    }
+
+    @Test
     @DisplayName("Cada estado tiene su estilo")
     void estiloEstado() {
         assertThat(VentaFormato.estiloEstado(EstadoVenta.PAGADA)).isEqualTo("estado-activo");
