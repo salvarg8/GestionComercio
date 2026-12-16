@@ -39,7 +39,7 @@ violación corta la compilación.
 | Carpeta                              | Contenido                                              |
 |--------------------------------------|--------------------------------------------------------|
 | `src/main/java/org/gestionComercio`  | Código: `entity`, `repository`, `service`, `controller`, `view`, etc. |
-| `src/main/resources`                 | `application.properties`, vistas FXML, estilos y migraciones Flyway |
+| `src/main/resources`                 | `application*.properties` (por perfil), vistas FXML, estilos y migraciones Flyway |
 | `src/test`                           | Tests unitarios y de integración                       |
 | `scripts/migracion`                  | Script para pasar datos de SQLite a PostgreSQL         |
 | `data/` (no versionada)              | Datos locales: logos subidos, base SQLite anterior     |
@@ -55,17 +55,61 @@ docker compose down       # detener (conserva los datos)
 docker compose down -v    # detener y borrar los datos
 ```
 
-| Dato       | Valor por defecto                                    | Variable de entorno |
-|------------|------------------------------------------------------|---------------------|
-| URL        | `jdbc:postgresql://localhost:5432/gestion_comercio` | `DB_URL`            |
-| Usuario    | `gestion`                                            | `DB_USER`           |
-| Contraseña | `gestion`                                            | `DB_PASSWORD`       |
-
-Para conectar otra PC de la red, apuntar `DB_URL` al servidor, por ejemplo
-`jdbc:postgresql://192.168.0.10:5432/gestion_comercio`.
-
 Al arrancar contra una base vacía, Flyway crea las tablas y `DataInitializer`
 carga los permisos, la empresa de ejemplo y el usuario `admin` / `admin123`.
+
+## Perfiles de desarrollo y producción (COM33)
+
+| Perfil | Cuándo se usa | Conexión a PostgreSQL | SQL por consola | Log |
+|--------|---------------|-----------------------|-----------------|-----|
+| `prod` | La aplicación instalada, y siempre que no se indique otro perfil | `conexion.properties` en la carpeta de datos (o variables de entorno) | No | INFO, a archivo |
+| `dev`  | `mvn javafx:run` (lo activa el `pom.xml`) | La del `docker-compose.yml` | Sí | Por consola |
+
+Los tests de integración no usan ninguno de los dos: Testcontainers les da la base.
+
+Para correr `App` desde el IDE en desarrollo, agregar la opción de VM
+`-Dspring.profiles.active=dev` (o la variable de entorno
+`SPRING_PROFILES_ACTIVE=dev`). Sin eso arranca como en producción y pide los
+datos de conexión.
+
+Archivos: [application.properties](src/main/resources/application.properties)
+(lo común), [application-dev.properties](src/main/resources/application-dev.properties)
+y [application-prod.properties](src/main/resources/application-prod.properties).
+
+### Conexión en producción
+
+Los datos de conexión no están en el código ni en el repositorio. Se leen de
+`conexion.properties`, en la **carpeta de datos** de la instalación:
+
+- `%PROGRAMDATA%\GestionComercio` en Windows (por ejemplo,
+  `C:\ProgramData\GestionComercio`), o la que indique la variable de entorno
+  `GESTION_COMERCIO_DATOS`.
+- Ahí también quedan los logs (`logs\gestion-comercio.log`, uno por día o cada
+  10 MB, 30 días) y las copias automáticas (`backups\`).
+
+```properties
+db.servidor=192.168.0.10
+db.puerto=5432
+db.base=gestion_comercio
+db.usuario=gestion
+db.contrasena=...
+```
+
+El archivo lo genera el instalador (COM34). Cada dato se puede reemplazar con
+su variable de entorno, que tiene prioridad sobre el archivo: `DB_SERVIDOR`,
+`DB_PUERTO`, `DB_BASE`, `DB_USUARIO` y `DB_CONTRASENA` (también en desarrollo).
+
+Si al arrancar no se puede conectar (servidor apagado, sin red, usuario o
+contraseña incorrectos, base inexistente, o todavía no hay
+`conexion.properties`), la aplicación no muestra el error técnico: explica el
+problema y deja corregir los datos. **Guardar y conectar** prueba la conexión,
+guarda `conexion.properties` y sigue al login; **Salir** cierra la aplicación.
+En desarrollo sólo se puede reintentar.
+
+Para que la aplicación pueda corregir el archivo, los usuarios de Windows de la
+PC necesitan permiso de escritura en la carpeta de datos (el instalador debe
+otorgarlo: los archivos que crea un administrador en `ProgramData` son de sólo
+lectura para el resto).
 
 ## Migraciones de base de datos (Flyway)
 
@@ -185,7 +229,7 @@ restaura una copia anterior.
 | Variable de entorno | Valor por defecto | Uso |
 |---------------------|-------------------|-----|
 | `PG_BIN`            | (vacío)           | Carpeta de `pg_dump`/`pg_restore`. Vacía: se buscan en `pgsql/bin` y en el `PATH` |
-| `BACKUP_CARPETA`    | `data/backups`    | Copias automáticas y copias previas a cada restauración |
+| `BACKUP_CARPETA`    | `data/backups` (en producción, `backups` en la carpeta de datos) | Copias automáticas y copias previas a cada restauración |
 | `BACKUP_RETENCION`  | `14`              | Copias automáticas que se conservan |
 | `BACKUP_AUTOMATICO` | `false`           | `true` en la PC servidor |
 
