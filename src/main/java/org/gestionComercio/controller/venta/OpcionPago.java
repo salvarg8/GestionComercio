@@ -62,6 +62,37 @@ record OpcionPago(FormaPago formaPago, boolean conQr, String descripcion) {
         return formaPago == FormaPago.EFECTIVO;
     }
 
+    /**
+     * Lo que hace confirmar la venta con esta opción ("Registrar venta en
+     * efectivo", "Cobrar con QR"…), para el botón de confirmar y el de la
+     * confirmación: así no se registra con un medio de pago que no es el que
+     * se quería (COM53).
+     *
+     * @param opcion la opción elegida; null si todavía no se eligió
+     */
+    static String accion(OpcionPago opcion) {
+
+        if (opcion == null) {
+            return "Elija la forma de pago";
+        }
+
+        if (opcion.conQr()) {
+            return "Cobrar con QR";
+        }
+
+        if (opcion.efectivo()) {
+            return "Registrar venta en efectivo";
+        }
+
+        if (opcion.formaPago() == FormaPago.MERCADO_PAGO) {
+            return MERCADO_PAGO_MANUAL.equals(opcion.descripcion())
+                    ? "Registrar venta con Mercado Pago (manual)"
+                    : "Registrar venta con Mercado Pago";
+        }
+
+        return "Registrar venta con " + opcion.descripcion().toLowerCase();
+    }
+
     @Override
     public String toString() {
         return descripcion;

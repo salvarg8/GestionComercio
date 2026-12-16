@@ -41,6 +41,7 @@ unitarios (`ClienteMercadoPagoOrdersTest` 36,
 | Rechazo del pedido o del pago | `CobrosQrIntegrationTest.rechazo`, `rechazoAlReintentar`; `SeguimientoCobroQrTest.estadosFinales` | OK |
 | Vencimiento | `CobrosQrIntegrationTest.vencido`; `ClienteMercadoPagoOrdersTest.vencida`; `SeguimientoCobroQrTest.vencidoSinConfirmar` | OK |
 | Cancelación (también sin confirmar, y de una order ya pagada) | `CobrosQrIntegrationTest.cancelar`, `cancelacionSinConfirmar`, `cancelarSinOrder`; `ClienteMercadoPagoOrdersTest.cancelada`, `cancelarPagada`, `cancelarBloqueada` | OK |
+| Cobro cancelado: no se registra la venta ni se mueve la caja; se cobra con otro medio (COM53) | `VentaServiceIntegrationTest.cobroQrCanceladoYCobradoEnEfectivo`, `cobroQrSinAcreditar`; `OpcionPagoTest.accion`; `VentaFormatoTest.cobroQrSinVenta` | OK |
 | Pago tardío (el cliente paga después de cancelar o de cerrar la ventana) | `CobrosQrIntegrationTest.cancelacionSinConfirmar`, `pagoConLaAplicacionCerrada`; `ClienteMercadoPagoOrdersTest.cancelarPagada` | OK |
 | Corte de internet al crear la order (no se duplica) y al consultar | `CobrosQrIntegrationTest.resultadoDesconocidoSinDuplicar`, `sinConexion`, `consultaFallida`; `ClienteMercadoPagoOrdersTest.corteDespuesDeCrear`, `reintentoNoDuplica`; `SeguimientoCobroQrTest.resultadoDesconocido` | OK |
 | Cierre de la aplicación y recuperación al iniciar | `CobrosQrIntegrationTest.pagoConLaAplicacionCerrada`, `recuperacionSinDuplicar`, `listaSinResolver`; `RecuperacionCobrosQrTest` | OK |

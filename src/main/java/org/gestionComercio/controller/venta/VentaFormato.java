@@ -112,6 +112,25 @@ final class VentaFormato {
     }
 
     /**
+     * Lo que se informa en el punto de venta cuando el cobro con QR terminó
+     * sin pago (cancelado, vencido, rechazado o con error): la venta no se
+     * registró y sigue cargada para cobrarla con otro medio de pago.
+     */
+    static String cobroQrSinVenta(CobroQrDto cobro) {
+
+        String importe = importe(cobro.getImporte());
+        EstadoCobroQr estado = cobro.getEstado();
+
+        String queOcurrio = estado == EstadoCobroQr.CANCELADO
+                ? "Se canceló el cobro con QR de " + importe + "."
+                : "El cobro con QR de " + importe + " terminó sin pago ("
+                        + (estado == null ? "sin estado" : estado.getDescripcion().toLowerCase()) + ").";
+
+        return queOcurrio + " La venta NO se registró y no se cobró nada.\n\n"
+                + "La venta sigue cargada: elija otro medio de pago y confírmela de nuevo para cobrarla.";
+    }
+
+    /**
      * Resultado del reembolso pedido al anular una venta cobrada con QR.
      *
      * @param hecho   true si Mercado Pago confirmó la devolución

@@ -97,6 +97,8 @@ public class PuntoVentaController extends AbstractController {
     /** Opción fija del combo de clientes: la venta queda sin cliente. */
     private static final ClienteDto CONSUMIDOR_FINAL = ClienteDto.builder().nombre(VentaDto.CONSUMIDOR_FINAL).build();
 
+    private static final String SIN_FORMA_PAGO = "Elija la forma de pago (F5) para confirmar la venta.";
+
     @FXML
     private BorderPane root;
 
@@ -756,14 +758,19 @@ public class PuntoVentaController extends AbstractController {
 
         Cobro cobro = calcularCobro();
 
+        boolean sinFormaPago = cmbFormaPago.getValue() == null;
+
         lblSubtotal.setText(VentaFormato.importe(carrito.subtotal()));
         lblTotal.setText(VentaFormato.importe(cobro.total()));
-        lblError.setText(Objects.toString(cobro.error(), ""));
+        lblError.setText(cobro.error() != null ? cobro.error()
+                : sinFormaPago && !carrito.estaVacio() ? SIN_FORMA_PAGO : "");
 
         BigDecimal vuelto = cobro.vuelto();
         lblVuelto.setText(vuelto == null ? "—" : VentaFormato.importe(vuelto.max(BigDecimal.ZERO)));
 
-        btnConfirmar.setDisable(carrito.estaVacio() || !cobro.valido() || cajaBloqueada());
+        // El botón dice con qué medio se cobra: un cajero no registra en efectivo creyendo cobrar con QR.
+        btnConfirmar.setText(OpcionPago.accion(cmbFormaPago.getValue()) + (sinFormaPago ? "  (F5)" : "  (F12)"));
+        btnConfirmar.setDisable(carrito.estaVacio() || !cobro.valido() || sinFormaPago || cajaBloqueada());
     }
 
     private void confirmar() {
@@ -789,6 +796,13 @@ public class PuntoVentaController extends AbstractController {
             }
         }
 
+        // Después de un cobro con QR sin pago no queda ninguna elegida: se elige a sabiendas.
+        if (cmbFormaPago.getValue() == null) {
+            warning(SIN_FORMA_PAGO);
+            elegirFormaPago();
+            return;
+        }
+
         Cobro cobro = calcularCobro();
 
         if (!cobro.valido()) {
@@ -797,6 +811,7 @@ public class PuntoVentaController extends AbstractController {
         }
 
         boolean conQr = cobraConQr();
+        String accion = OpcionPago.accion(cmbFormaPago.getValue());
         boolean[] registrada = {false};
         boolean[] cobrando = {false};
 
@@ -814,10 +829,11 @@ public class PuntoVentaController extends AbstractController {
 
             if (conQr) {
                 if (!Dialogs.confirmar("Cobrar con QR", resumen(cobro) + "\n\nSe crea el cobro en Mercado Pago "
-                        + "y se espera el pago: la venta se registra cuando se acredita.", "Cobrar", false)) {
+                        + "y se espera el pago: la venta se registra cuando se acredita.", accion, false)) {
                     return;
                 }
-            } else if (!confirm("Confirmar venta", resumen(cobro))) {
+            } else if (!Dialogs.confirmar("Confirmar venta", resumen(cobro)
+                    + "\n\nLa venta se registra al confirmar.", accion, false)) {
                 return;
             }
 
@@ -926,12 +942,12 @@ public class PuntoVentaController extends AbstractController {
             case ACREDITADO -> registrarCobroQr(resultado);
 
             case DESCARTADO -> {
+                // Sin pago no se registra nada: la venta sigue cargada (productos, cliente,
+                // comprobante y descuento) para cobrarla con otro medio de pago.
                 cobroSinResolver = null;
-                if (resultado.getEstado() == EstadoCobroQr.CANCELADO) {
-                    info("Se canceló el cobro con QR. La venta no se registró: puede cobrarla de nuevo "
-                            + "o con otra forma de pago.");
-                }
-                enfocarBusqueda();
+                cmbFormaPago.setValue(null);
+                Dialogs.informacion("Venta no registrada", VentaFormato.cobroQrSinVenta(resultado));
+                elegirFormaPago();
             }
 
             case PENDIENTE -> {
@@ -1153,10 +1169,7 @@ public class PuntoVentaController extends AbstractController {
                 }
             }
             case F4 -> cmbCliente.getEditor().requestFocus();
-            case F5 -> {
-                cmbFormaPago.requestFocus();
-                cmbFormaPago.show();
-            }
+            case F5 -> elegirFormaPago();
             case F6 -> enfocar(txtDescuento);
             case F7 -> {
                 if (panelEfectivo.isVisible()) {
@@ -1206,6 +1219,14 @@ public class PuntoVentaController extends AbstractController {
 
     private void enfocarBusqueda() {
         Platform.runLater(() -> enfocar(txtBuscar));
+    }
+
+    /** Foco en la forma de pago con la lista abierta (F5, o después de un cobro con QR sin pago). */
+    private void elegirFormaPago() {
+        Platform.runLater(() -> {
+            cmbFormaPago.requestFocus();
+            cmbFormaPago.show();
+        });
     }
 
     private void enfocarTabla() {

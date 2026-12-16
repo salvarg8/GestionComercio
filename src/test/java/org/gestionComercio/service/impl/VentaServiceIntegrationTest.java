@@ -1377,6 +1377,38 @@ class VentaServiceIntegrationTest {
     }
 
     @Test
+    @DisplayName("COM53: cancelar el cobro con QR no registra la venta ni mueve la caja; se registra recién al "
+            + "confirmarla con otro medio de pago")
+    void cobroQrCanceladoYCobradoEnEfectivo() {
+        Long cajaId = abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        long ventas = ventaRepository.count();
+
+        // El cajero cobra con QR y cancela antes de que el cliente pague.
+        Long cobroId = crearCobroQr(EstadoCobroQr.CANCELADO, cajaId, gaseosa);
+
+        assertThatThrownBy(() -> ventaService.registrarCobroQr(cobroId))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("no está acreditado");
+
+        assertThat(ventaRepository.count()).isEqualTo(ventas);
+        assertThat(ventaDelCobro(cobroId)).isNull();
+        assertThat(movimientosDeCaja(cajaId)).isEmpty();
+        assertThat(stockDe(gaseosa)).isEqualByComparingTo("10");
+
+        // La misma venta, cobrada con otro medio de pago: una sola venta, con ese medio.
+        VentaDto guardada = ventaService.registrar(venta(FormaPago.EFECTIVO, renglon(gaseosa, "2")));
+
+        assertThat(ventaRepository.count()).isEqualTo(ventas + 1);
+        assertThat(guardada.getFormaPago()).isEqualTo(FormaPago.EFECTIVO);
+        assertThat(guardada.getCobroQr()).isNull();
+        assertThat(movimientosDeCaja(cajaId)).extracting(MovimientoCaja::getTipo)
+                .containsExactly(TipoMovimientoCaja.VENTA);
+        assertThat(stockDe(gaseosa)).isEqualByComparingTo("8");
+        assertThat(ventaDelCobro(cobroId)).isNull();
+    }
+
+    @Test
     @DisplayName("si la caja del cobro con QR ya se cerró, la venta va a la caja abierta de quien la registra")
     void cobroQrConCajaCerrada() {
         Long cajaId = abrirCaja();

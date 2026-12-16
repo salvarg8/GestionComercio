@@ -36,6 +36,25 @@ class OpcionPagoTest {
     }
 
     @Test
+    @DisplayName("COM53: el botón de confirmar dice con qué medio de pago se registra la venta")
+    void accion() {
+        List<OpcionPago> conQr = OpcionPago.delPuntoDeVenta(true);
+        List<OpcionPago> mercadoPago = conQr.stream().filter(o -> o.formaPago() == FormaPago.MERCADO_PAGO).toList();
+
+        assertThat(OpcionPago.accion(null)).isEqualTo("Elija la forma de pago");
+        assertThat(OpcionPago.accion(OpcionPago.porDefecto(conQr, FormaPago.EFECTIVO)))
+                .isEqualTo("Registrar venta en efectivo");
+        assertThat(OpcionPago.accion(mercadoPago.get(0))).isEqualTo("Cobrar con QR");
+        assertThat(OpcionPago.accion(mercadoPago.get(1))).isEqualTo("Registrar venta con Mercado Pago (manual)");
+        assertThat(OpcionPago.accion(OpcionPago.de(FormaPago.MERCADO_PAGO)))
+                .isEqualTo("Registrar venta con Mercado Pago");
+        assertThat(OpcionPago.accion(OpcionPago.de(FormaPago.TARJETA_DEBITO)))
+                .isEqualTo("Registrar venta con tarjeta de débito");
+        assertThat(OpcionPago.accion(OpcionPago.de(FormaPago.TRANSFERENCIA)))
+                .isEqualTo("Registrar venta con transferencia");
+    }
+
+    @Test
     @DisplayName("la forma de pago por defecto Mercado Pago es con QR si está disponible")
     void porDefecto() {
         List<OpcionPago> conQr = OpcionPago.delPuntoDeVenta(true);
