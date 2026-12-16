@@ -17,9 +17,9 @@ final class GuiaMercadoPago {
     }
 
     static String introduccion() {
-        return "Con el cobro con QR el cliente paga escaneando con la app de Mercado Pago el QR impreso de la caja, "
-                + "y el sistema registra la venta recién cuando Mercado Pago confirma el pago. Cada comercio usa su "
-                + "propia cuenta de Mercado Pago. Siga los pasos en orden.";
+        return "Con el cobro con QR el cliente paga escaneando con la app de Mercado Pago el QR que muestra la "
+                + "pantalla o el impreso de la caja, y el sistema registra la venta recién cuando Mercado Pago "
+                + "confirma el pago. Cada comercio usa su propia cuenta de Mercado Pago. Siga los pasos en orden.";
     }
 
     static String clave() {

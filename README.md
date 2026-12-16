@@ -245,7 +245,13 @@ El reloj de las PC tiene que estar sincronizado (ARCA rechaza el pedido de
 acceso si la hora no coincide). Para ver en el log los pedidos y respuestas
 (sin token, sign ni certificado): `logging.level.org.gestionComercio.arca=DEBUG`.
 
-## Cobros con QR de Mercado Pago (en desarrollo)
+## Cobros con QR de Mercado Pago
+
+Estado: completo y probado contra un Mercado Pago simulado; **se usa con cobros
+reales recién cuando pasa las pruebas de punta a punta y la medición de
+calidad** (ver [Pruebas y paso a producción](#pruebas-y-paso-a-producción-com52)).
+El uso diario está en el manual:
+[docs/manual/cobros-qr-mercado-pago.md](docs/manual/cobros-qr-mercado-pago.md).
 
 Están la base (COM46: configuración, cobros en la tabla `cobros_qr` y cifrado
 del Access Token), el cliente de la API de Orders (COM47.1) y la pantalla de
@@ -389,6 +395,26 @@ que descartar el token y volver a cargarlo.
 
 Para ver en el log los pedidos y respuestas (sin el Access Token):
 `logging.level.org.gestionComercio.mercadopago=DEBUG`.
+
+### Pruebas y paso a producción (COM52)
+
+Los casos de prueba y su resultado están en
+[docs/pruebas/cobros-qr-mercado-pago.md](docs/pruebas/cobros-qr-mercado-pago.md):
+
+- **Automáticas** (`mvn test`, con Docker para los `*IntegrationTest`): pago,
+  rechazo, vencimiento, cancelación, pago tardío, cortes, cierre de la
+  aplicación, reembolsos y varias PC, contra un Mercado Pago simulado.
+- **De punta a punta**, a mano en el ambiente de prueba de Mercado Pago, con
+  cuentas de prueba vendedor y comprador, la app en un celular y dos PC. Para
+  probar el vencimiento sin esperar 10 minutos:
+  `MERCADOPAGO_VENCIMIENTO_COBRO=2m`.
+- **Medición de calidad** en Mercado Pago Developers (para QR es manual, con
+  el ID de un pago) y recién después, credenciales de producción.
+
+Al pasar a producción, las sucursales y cajas se crean de nuevo en la cuenta
+real (las de prueba no existen ahí), se elige otra vez la caja de cada PC y se
+reimprimen los QR. No se habilita producción sin completar la checklist del
+documento de pruebas.
 
 ## Licencias
 

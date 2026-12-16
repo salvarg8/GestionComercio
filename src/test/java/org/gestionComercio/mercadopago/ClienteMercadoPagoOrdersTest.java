@@ -250,7 +250,7 @@ class ClienteMercadoPagoOrdersTest {
     // ------------------------------------------------------------------
 
     @Test
-    @DisplayName("crea la order QR en modo estático en la caja, con la referencia como clave de idempotencia")
+    @DisplayName("crea la order QR en modo híbrido en la caja, con la referencia como clave de idempotencia")
     void crear() throws IOException {
 
         OrderMercadoPago order = cliente.crear(CREDENCIAL, pedido());
