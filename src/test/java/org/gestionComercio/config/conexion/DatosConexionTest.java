@@ -36,6 +36,18 @@ class DatosConexionTest {
     }
 
     @Test
+    void alGuardarConservaLasDemasClavesDelArchivo() throws Exception {
+
+        Path archivo = carpeta.resolve("conexion.properties");
+        Files.writeString(archivo, "db.servidor=viejo\nbackup.automatico=true\n");
+
+        new DatosConexion("nuevo", 5432, "base", "usuario", "clave").guardar(archivo);
+
+        assertThat(DatosConexion.leer(archivo, Map.of()).servidor()).isEqualTo("nuevo");
+        assertThat(Files.readString(archivo)).contains("backup.automatico=true");
+    }
+
+    @Test
     void lasVariablesDeEntornoTienenPrioridadSobreElArchivo() throws Exception {
 
         Path archivo = carpeta.resolve("conexion.properties");

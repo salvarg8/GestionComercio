@@ -32,6 +32,8 @@
 
       <TextField fx:id="txtPasswordVisible" layoutX="63.0" layoutY="310.0" prefWidth="272.0" visible="false" managed="false"/>
 
+      <Label fx:id="lblVersion" styleClass="login-footer" AnchorPane.bottomAnchor="4.0" AnchorPane.rightAnchor="10.0" />
+
 
    </children>
 

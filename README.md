@@ -42,6 +42,7 @@ violación corta la compilación.
 | `src/main/resources`                 | `application*.properties` (por perfil), vistas FXML, estilos y migraciones Flyway |
 | `src/test`                           | Tests unitarios y de integración                       |
 | `scripts/migracion`                  | Script para pasar datos de SQLite a PostgreSQL         |
+| `scripts/instalador`                 | Instalador de Windows (jpackage + Inno Setup)          |
 | `data/` (no versionada)              | Datos locales: logos subidos, base SQLite anterior     |
 
 ## Base de datos para desarrollo
@@ -95,7 +96,10 @@ db.usuario=gestion
 db.contrasena=...
 ```
 
-El archivo lo genera el instalador (COM34). Cada dato se puede reemplazar con
+El archivo lo genera el instalador ([COM34](#instalador-com34)). En la PC
+servidor agrega también `backup.automatico=true` y `backup.herramientas` (las
+herramientas del PostgreSQL instalado); al corregir la conexión desde la
+aplicación esas claves se conservan. Cada dato se puede reemplazar con
 su variable de entorno, que tiene prioridad sobre el archivo: `DB_SERVIDOR`,
 `DB_PUERTO`, `DB_BASE`, `DB_USUARIO` y `DB_CONTRASENA` (también en desarrollo).
 
@@ -107,9 +111,106 @@ guarda `conexion.properties` y sigue al login; **Salir** cierra la aplicación.
 En desarrollo sólo se puede reintentar.
 
 Para que la aplicación pueda corregir el archivo, los usuarios de Windows de la
-PC necesitan permiso de escritura en la carpeta de datos (el instalador debe
-otorgarlo: los archivos que crea un administrador en `ProgramData` son de sólo
-lectura para el resto).
+PC necesitan permiso de escritura en la carpeta de datos (el instalador lo
+otorga al grupo Usuarios: los archivos que crea un administrador en
+`ProgramData` son de sólo lectura para el resto).
+
+## Instalador (COM34)
+
+Un único instalador para Windows 10/11 de 64 bits
+(`GestionComercio-<versión>-instalador.exe`) que incluye el runtime de Java y
+PostgreSQL 17: la PC no necesita tener instalado ninguno de los dos.
+
+### Generarlo
+
+Requisitos en la PC de desarrollo: JDK 21 (trae `jpackage`), Maven,
+[Inno Setup 6](https://jrsoftware.org/isinfo.php)
+(`winget install JRSoftware.InnoSetup`) y `pgsql/bin` con las herramientas de
+PostgreSQL 17 (ver [Copias de seguridad](#copias-de-seguridad)).
+
+```powershell
+.\scripts\instalador\construir-instalador.ps1              # con los tests (Docker en marcha)
+.\scripts\instalador\construir-instalador.ps1 -OmitirTests
+```
+
+Queda en `target\instalador\salida\`. El script:
+
+1. Compila con el perfil Maven `instalador` (el jar y sus dependencias van a `target\instalador\app`).
+2. Arma con `jpackage` la imagen de la aplicación con un runtime de Java reducido
+   (`--add-modules`) y el icono generado desde `srg_ico.png`. La clase principal
+   es `Lanzador`: JavaFX se carga desde el classpath, y una clase principal que
+   extiende `Application` no arrancaría así.
+3. Copia `psql`, `pg_dump`, `pg_restore` y `pg_isready` (con sus DLL y el
+   runtime de Visual C++ del JDK) desde `pgsql\bin`: se instalan en todas las
+   PC para las copias de seguridad.
+4. Descarga una sola vez el instalador oficial de PostgreSQL
+   (`-VersionPostgres`, por defecto 17.12) a `scripts\instalador\descargas` (no
+   se versiona) y verifica la firma de EnterpriseDB.
+5. Compila [GestionComercio.iss](scripts/instalador/GestionComercio.iss).
+
+La versión es la del `pom.xml` (`<version>`): la usan el instalador, Windows
+("Aplicaciones instaladas") y la aplicación, que la muestra en el login y en el
+pie de la ventana principal (`gestion.version` en `application.properties`, que
+completa Maven al compilar). **Para publicar una versión nueva, subir la del
+`pom.xml`.**
+
+### Instalar
+
+El instalador pide permisos de administrador y pregunta el tipo de instalación:
+
+| Modo | Qué hace |
+|------|----------|
+| **Servidor o PC única** | Instala PostgreSQL 17 como servicio de Windows con inicio automático (o usa uno ya instalado: lo detecta y pide su superusuario, cuya contraseña no guarda). Crea el usuario `gestion_app` con una contraseña generada, sin permisos de superusuario, y la base `gestion_comercio`, de la que es dueño y la única que se puede conectar. Activa las copias automáticas. Al terminar muestra los datos para instalar las terminales. |
+| **Terminal** | Sólo la aplicación. Pide el servidor (nombre o IP), el puerto y la **clave de conexión** que mostró la instalación del servidor, y prueba la conexión. |
+
+En los dos modos genera `conexion.properties` en `C:\ProgramData\GestionComercio`
+y da permiso de escritura en esa carpeta al grupo Usuarios. La configuración la
+hace [configurar-instalacion.ps1](scripts/instalador/configurar-instalacion.ps1)
+(queda en `<instalación>\instalador` y se puede volver a ejecutar como
+administrador), que deja el detalle en `logs\instalacion.log` de la carpeta de
+datos, sin contraseñas.
+
+- La clave de conexión también está en `conexion.properties` del servidor. La
+  contraseña del superusuario `postgres` que genera el instalador queda en
+  `postgres-administrador.txt`, en la misma carpeta, legible sólo por
+  administradores (hace falta para mantenimiento, no para usar la aplicación).
+- Conviene reservar en el router una IP fija para el servidor.
+- Si en el servidor ya existe una base `gestion_comercio` de otro dueño, el
+  instalador no la toca y avisa.
+
+**PostgreSQL sólo en la red local:** escucha en todas las interfaces, pero
+`pg_hba.conf` sólo admite a `gestion_app` en su base desde las subredes del
+servidor (`samenet`, `scram-sha-256`), y la regla del firewall de Windows
+"GestionComercio - PostgreSQL" abre el puerto sólo para la subred local
+(`LocalSubnet`). Si un PostgreSQL existente tiene en `pg_hba.conf` reglas que
+admiten cualquier dirección, el instalador no las cambia y lo avisa.
+
+### Actualizar
+
+Se ejecuta el instalador de la versión nueva. Si la PC ya tiene
+`conexion.properties` es una actualización: no pregunta nada, reemplaza la
+aplicación (borra los jar y el runtime anteriores) y conserva la configuración,
+los logs, los logos, las copias y la base. Al abrir la aplicación, Flyway aplica
+las migraciones nuevas. Conviene actualizar primero el servidor y hacer antes
+una copia de seguridad. Para cambiar el tipo de instalación de una PC, borrar
+`conexion.properties` antes de instalar.
+
+### Desinstalar
+
+Quita la aplicación y sus accesos directos. No toca la carpeta de datos, ni
+PostgreSQL, ni la base: PostgreSQL se desinstala aparte desde "Aplicaciones
+instaladas" de Windows.
+
+### Carpetas de la instalación
+
+| Carpeta | Contenido |
+|---------|-----------|
+| `C:\Program Files\GestionComercio` | `GestionComercio.exe`, `app` (jar), `runtime` (Java), `pgsql\bin` |
+| `C:\ProgramData\GestionComercio` | `conexion.properties`, `logs`, `backups`, `logos` |
+| `C:\Program Files\PostgreSQL\17` | PostgreSQL (servidor, si lo instaló el instalador) y sus datos (`data`) |
+
+En producción, los logos que se cargan desde Configuración > Empresa se copian
+a `logos` de la carpeta de datos (en desarrollo, a `data/logos`).
 
 ## Migraciones de base de datos (Flyway)
 
@@ -228,7 +329,7 @@ restaura una copia anterior.
 
 | Variable de entorno | Valor por defecto | Uso |
 |---------------------|-------------------|-----|
-| `PG_BIN`            | (vacío)           | Carpeta de `pg_dump`/`pg_restore`. Vacía: se buscan en `pgsql/bin` y en el `PATH` |
+| `PG_BIN`            | (vacío)           | Carpeta de `pg_dump`/`pg_restore`. Vacía: se buscan en `pgsql/bin` de la instalación, en `pgsql/bin` del directorio de trabajo y en el `PATH`. En la PC servidor, el instalador la fija en `conexion.properties` (`backup.herramientas`) |
 | `BACKUP_CARPETA`    | `data/backups` (en producción, `backups` en la carpeta de datos) | Copias automáticas y copias previas a cada restauración |
 | `BACKUP_RETENCION`  | `14`              | Copias automáticas que se conservan |
 | `BACKUP_AUTOMATICO` | `false`           | `true` en la PC servidor |

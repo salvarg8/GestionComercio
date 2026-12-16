@@ -28,5 +28,5 @@
 
 .login-footer {
     -fx-font-size: 11px;
-    -fx-text-fill: -fx-text-secondary;
+    -fx-text-fill: -fx-text-light;
 }

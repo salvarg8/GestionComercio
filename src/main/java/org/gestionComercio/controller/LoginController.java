@@ -2,8 +2,10 @@ package org.gestionComercio.controller;
 
 import javafx.fxml.FXML;
 import javafx.scene.control.CheckBox;
+import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.TextField;
+import org.gestionComercio.config.VersionAplicacion;
 import org.gestionComercio.controller.base.AbstractController;
 import org.gestionComercio.entity.Permiso;
 import org.gestionComercio.entity.Usuario;
@@ -40,6 +42,9 @@ public class LoginController extends AbstractController {
     @FXML
     private CheckBox chkMostrarNoMostrarContraseña;
 
+    @FXML
+    private Label lblVersion;
+
     private final AuthenticationService authenticationService;
     private final SesionUsuario sesionUsuario;
     private final Navigator navigator;
@@ -66,6 +71,8 @@ public class LoginController extends AbstractController {
         System.out.println(txtPasswordVisible);
 
         txtPasswordVisible.textProperty().bindBidirectional(txtPassword.textProperty());
+
+        lblVersion.setText(VersionAplicacion.texto());
     }
 
     @Override

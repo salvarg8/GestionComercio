@@ -12,11 +12,13 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Ejecuta pg_dump y pg_restore instalados en esta PC. Los busca, en orden, en
  * la carpeta configurada ({@code backup.herramientas} / {@code PG_BIN}), en
- * {@code pgsql/bin} (donde las deja el instalador) y en el PATH.
+ * {@code pgsql/bin} de la instalación (donde las deja el instalador), en
+ * {@code pgsql/bin} del directorio de trabajo (desarrollo) y en el PATH.
  */
 @Component
 @RequiredArgsConstructor
@@ -24,6 +26,9 @@ public class HerramientasPostgresLocales implements HerramientasPostgres {
 
     private static final boolean WINDOWS =
             System.getProperty("os.name", "").toLowerCase().startsWith("windows");
+
+    /** Ruta del ejecutable de la aplicación instalada: la fija el lanzador que genera jpackage. */
+    static final String PROPIEDAD_EJECUTABLE = "jpackage.app-path";
 
     private final BackupProperties properties;
 
@@ -78,6 +83,7 @@ public class HerramientasPostgresLocales implements HerramientasPostgres {
             return carpetas;
         }
 
+        carpetaDeLaInstalacion(System.getProperty(PROPIEDAD_EJECUTABLE)).ifPresent(carpetas::add);
         carpetas.add(Path.of("pgsql", "bin"));
 
         String path = System.getenv("PATH");
@@ -94,6 +100,25 @@ public class HerramientasPostgresLocales implements HerramientasPostgres {
         }
 
         return carpetas;
+    }
+
+    /**
+     * pgsql/bin de la instalación, junto al ejecutable de la aplicación (sin
+     * depender del directorio de trabajo con que se abrió).
+     *
+     * @param ejecutable ruta del ejecutable ({@value #PROPIEDAD_EJECUTABLE}), o null fuera de la instalación
+     */
+    static Optional<Path> carpetaDeLaInstalacion(String ejecutable) {
+
+        if (ejecutable == null || ejecutable.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            Path carpeta = Path.of(ejecutable).toAbsolutePath().getParent();
+            return Optional.ofNullable(carpeta).map(c -> c.resolve("pgsql").resolve("bin"));
+        } catch (RuntimeException ex) {
+            return Optional.empty();
+        }
     }
 
     private static Charset charsetDelSistema() {

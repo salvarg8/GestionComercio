@@ -8,6 +8,7 @@ import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.io.DefaultResourceLoader;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +44,31 @@ class PerfilesConfiguracionTest {
                 .isEqualTo("jdbc:postgresql://192.168.0.10:5433/comercio");
         assertThat(entorno.getProperty("spring.datasource.username")).isEqualTo("caja");
         assertThat(entorno.getProperty("spring.datasource.password")).isEqualTo("secreta");
+    }
+
+    @Test
+    void elArchivoDeLaPcServidorActivaLasCopiasAutomaticas() throws Exception {
+
+        // Lo que agrega el instalador en la PC servidor (configurar-servidor.ps1).
+        Files.writeString(carpeta.resolve(EntornoArranque.ARCHIVO_CONEXION),
+                "backup.automatico=true\nbackup.herramientas=C:/PostgreSQL/17/bin\n");
+
+        StandardEnvironment entorno = cargar(EntornoArranque.PERFIL_PRODUCCION);
+
+        assertThat(entorno.getProperty("backup.automatico")).isEqualTo("true");
+        assertThat(entorno.getProperty("backup.herramientas")).isEqualTo("C:/PostgreSQL/17/bin");
+    }
+
+    @Test
+    void sinArchivoNoHaceCopiasAutomaticas() {
+        assertThat(cargar(EntornoArranque.PERFIL_PRODUCCION).getProperty("backup.automatico")).isEqualTo("false");
+    }
+
+    @Test
+    void laVersionEsLaDelPom() {
+        // application.properties la toma del pom al compilar (filtrado de recursos de Maven).
+        assertThat(cargar(EntornoArranque.PERFIL_PRODUCCION).getProperty("gestion.version"))
+                .matches("\\d+\\.\\d+\\.\\d+.*");
     }
 
     @Test

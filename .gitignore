@@ -54,3 +54,6 @@ build/
 ### Licencias: la clave privada y las licencias emitidas no se versionan ###
 *.key
 *.lic
+
+### Instalador: descargas (instalador de PostgreSQL) ###
+scripts/instalador/descargas/

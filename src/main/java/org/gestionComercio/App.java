@@ -14,6 +14,7 @@ import org.gestionComercio.controller.conexion.ConexionDialog;
 import org.gestionComercio.navigation.AppView;
 import org.gestionComercio.navigation.Navigator;
 import org.gestionComercio.navigation.StageManager;
+import org.gestionComercio.util.ImageUtils;
 import org.gestionComercio.util.dialog.Dialogs;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -49,6 +50,12 @@ public class App extends Application {
 
         // Carpeta de conexion.properties, logs y copias (application-prod.properties).
         entorno.publicarDirectorio();
+
+        // Instalada, la carpeta de la aplicación no admite escritura: los logos van a la de datos.
+        if (entorno.esProduccion() && System.getProperty(ImageUtils.PROPIEDAD_CARPETA_LOGOS) == null) {
+            System.setProperty(ImageUtils.PROPIEDAD_CARPETA_LOGOS,
+                    entorno.directorio().resolve("logos").toAbsolutePath().toString());
+        }
 
         errorDeArranque = iniciarSpring();
 
