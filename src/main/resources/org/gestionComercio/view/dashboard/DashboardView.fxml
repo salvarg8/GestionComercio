@@ -93,6 +93,8 @@
 
             <Button fx:id="btnPrecios" maxWidth="Infinity" styleClass="menu-button" text="Actualizar precios" />
 
+            <Button fx:id="btnEtiquetas" maxWidth="Infinity" styleClass="menu-button" text="Etiquetas" />
+
             <Button fx:id="btnStock" maxWidth="Infinity" styleClass="menu-button" text="Stock" />
 
             <Button fx:id="btnMovimientos" maxWidth="Infinity" styleClass="menu-button" text="Movimientos" />

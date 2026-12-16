@@ -22,6 +22,8 @@ public enum PestanaConfiguracion {
 
     SISTEMA("Sistema", AppView.CONFIGURACION_SISTEMA),
 
+    ETIQUETAS("Etiquetas", AppView.ETIQUETAS_CONFIG),
+
     FACTURACION("Facturación electrónica", AppView.FACTURACION_CONFIG),
 
     MERCADO_PAGO("Mercado Pago", AppView.MERCADO_PAGO_CONFIG),

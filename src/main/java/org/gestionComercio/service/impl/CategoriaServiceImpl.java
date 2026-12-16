@@ -135,7 +135,8 @@ public class CategoriaServiceImpl implements CategoriaService {
                 PermisoCodigo.PRODUCTO_CREAR,
                 PermisoCodigo.PRODUCTO_EDITAR,
                 PermisoCodigo.INVENTARIO_VER,
-                PermisoCodigo.PRODUCTO_ACTUALIZAR_PRECIOS);
+                PermisoCodigo.PRODUCTO_ACTUALIZAR_PRECIOS,
+                PermisoCodigo.ETIQUETA_GENERAR);
 
         return listarActivas();
     }

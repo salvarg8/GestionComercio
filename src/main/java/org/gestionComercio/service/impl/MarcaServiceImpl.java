@@ -155,7 +155,8 @@ public class MarcaServiceImpl implements MarcaService {
                 PermisoCodigo.MARCA_VER,
                 PermisoCodigo.PRODUCTO_CREAR,
                 PermisoCodigo.PRODUCTO_EDITAR,
-                PermisoCodigo.PRODUCTO_ACTUALIZAR_PRECIOS);
+                PermisoCodigo.PRODUCTO_ACTUALIZAR_PRECIOS,
+                PermisoCodigo.ETIQUETA_GENERAR);
 
         return porEstado("", EstadoRegistro.ACTIVO).stream()
                 .map(marcaMapper::toDto)

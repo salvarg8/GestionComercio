@@ -319,6 +319,29 @@ public enum AppView {
             PermisoCodigo.PRODUCTO_ACTUALIZAR_PRECIOS
     ),
 
+    /** Elegir productos y cantidades e imprimir sus etiquetas con código de barras. */
+    ETIQUETAS(
+            "/org/gestionComercio/view/etiqueta/Etiquetas.fxml",
+            "Etiquetas",
+            NavigationType.CONTENT,
+            WindowMode.MAXIMIZED,
+            false,
+            PermisoCodigo.ETIQUETA_GENERAR
+    ),
+
+    /**
+     * Formatos de etiqueta (compartidos) e impresora de etiquetas de esta PC.
+     * Sin CONFIGURACION_EDITAR es de sólo lectura.
+     */
+    ETIQUETAS_CONFIG(
+            "/org/gestionComercio/view/etiqueta/EtiquetasConfig.fxml",
+            "Etiquetas",
+            NavigationType.CONTENT,
+            WindowMode.MAXIMIZED,
+            false,
+            PermisoCodigo.CONFIGURACION_VER
+    ),
+
     /** Certificado de ARCA, ambiente, punto de venta y guía para configurar la facturación electrónica. */
     FACTURACION_CONFIG(
             "/org/gestionComercio/view/facturacion/FacturacionConfig.fxml",
