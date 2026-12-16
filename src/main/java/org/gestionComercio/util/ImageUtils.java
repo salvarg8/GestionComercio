@@ -12,19 +12,31 @@ import java.util.Locale;
 /**
  * Imágenes de la aplicación (por ahora, el logo de la empresa).
  * <p>
- * El logo elegido por el usuario se copia a {@link #CARPETA_LOGOS}, junto a la
- * base de datos: así sigue disponible aunque el archivo original se mueva o se borre.
+ * El logo elegido por el usuario se copia a {@link #carpetaLogos()}: así sigue
+ * disponible aunque el archivo original se mueva o se borre.
  */
 public final class ImageUtils {
 
-    /** Carpeta donde se guardan las copias de los logos (relativa al directorio de trabajo, como la base). */
-    public static final Path CARPETA_LOGOS = Path.of("data", "logos");
+    /**
+     * Propiedad del sistema con la carpeta de los logos. La fija App en producción
+     * (en la carpeta de datos: la de la instalación no admite escritura).
+     */
+    public static final String PROPIEDAD_CARPETA_LOGOS = "gestion.carpeta-logos";
+
+    /** Carpeta de los logos si no se fijó otra (relativa al directorio de trabajo, en desarrollo). */
+    private static final Path CARPETA_LOGOS_POR_DEFECTO = Path.of("data", "logos");
 
     public static final List<String> EXTENSIONES_PERMITIDAS = List.of("png", "jpg", "jpeg", "gif", "bmp");
 
     public static final long TAMANIO_MAXIMO_LOGO = 2L * 1024 * 1024;
 
     private ImageUtils() {
+    }
+
+    /** Carpeta donde se guardan las copias de los logos. */
+    public static Path carpetaLogos() {
+        String carpeta = System.getProperty(PROPIEDAD_CARPETA_LOGOS);
+        return carpeta == null || carpeta.isBlank() ? CARPETA_LOGOS_POR_DEFECTO : Path.of(carpeta);
     }
 
     /** Extensión en minúsculas y sin punto; vacío si no tiene. */
@@ -84,9 +96,9 @@ public final class ImageUtils {
         return imagen.isError() ? null : imagen;
     }
 
-    /** Copia el logo a {@link #CARPETA_LOGOS} y devuelve la ruta de la copia. */
+    /** Copia el logo a {@link #carpetaLogos()} y devuelve la ruta de la copia. */
     public static String guardarLogo(Path origen) throws IOException {
-        return guardarLogo(origen, CARPETA_LOGOS);
+        return guardarLogo(origen, carpetaLogos());
     }
 
     /**
@@ -106,7 +118,7 @@ public final class ImageUtils {
 
     /** Borra una copia de logo que ya no se usa. */
     public static void eliminarLogoGuardado(String ruta) {
-        eliminarLogoGuardado(ruta, CARPETA_LOGOS);
+        eliminarLogoGuardado(ruta, carpetaLogos());
     }
 
     /**

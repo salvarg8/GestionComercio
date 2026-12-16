@@ -152,7 +152,7 @@
 
             <Region HBox.hgrow="ALWAYS" />
 
-            <Label fx:id="lblVersion" text="Versión 1.0.0" />
+            <Label fx:id="lblVersion" />
 
         </HBox>
 

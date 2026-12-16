@@ -395,4 +395,116 @@
 
     </build>
 
+    <profiles>
+
+        <!-- ========================== -->
+        <!-- Instalador (COM34)         -->
+        <!-- ========================== -->
+
+        <!--
+            mvn -Pinstalador package deja en target/instalador/app el jar de la
+            aplicación y sus dependencias de ejecución, que jpackage empaqueta
+            con el runtime de Java. Lo usa scripts/instalador/construir-instalador.ps1.
+        -->
+        <profile>
+
+            <id>instalador</id>
+
+            <build>
+
+                <plugins>
+
+                    <plugin>
+
+                        <groupId>org.apache.maven.plugins</groupId>
+
+                        <artifactId>maven-dependency-plugin</artifactId>
+
+                        <executions>
+
+                            <execution>
+
+                                <id>dependencias-instalador</id>
+
+                                <phase>package</phase>
+
+                                <goals>
+
+                                    <goal>copy-dependencies</goal>
+
+                                </goals>
+
+                                <configuration>
+
+                                    <includeScope>runtime</includeScope>
+
+                                    <!-- Sólo se usa al compilar. -->
+                                    <excludeArtifactIds>lombok</excludeArtifactIds>
+
+                                    <outputDirectory>${project.build.directory}/instalador/app</outputDirectory>
+
+                                </configuration>
+
+                            </execution>
+
+                        </executions>
+
+                    </plugin>
+
+                    <plugin>
+
+                        <groupId>org.apache.maven.plugins</groupId>
+
+                        <artifactId>maven-resources-plugin</artifactId>
+
+                        <executions>
+
+                            <execution>
+
+                                <id>jar-instalador</id>
+
+                                <phase>package</phase>
+
+                                <goals>
+
+                                    <goal>copy-resources</goal>
+
+                                </goals>
+
+                                <configuration>
+
+                                    <outputDirectory>${project.build.directory}/instalador/app</outputDirectory>
+
+                                    <resources>
+
+                                        <resource>
+
+                                            <directory>${project.build.directory}</directory>
+
+                                            <includes>
+
+                                                <include>${project.build.finalName}.jar</include>
+
+                                            </includes>
+
+                                        </resource>
+
+                                    </resources>
+
+                                </configuration>
+
+                            </execution>
+
+                        </executions>
+
+                    </plugin>
+
+                </plugins>
+
+            </build>
+
+        </profile>
+
+    </profiles>
+
 </project>

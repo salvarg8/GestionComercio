@@ -55,9 +55,18 @@ public record DatosConexion(String servidor, int puerto, String base, String usu
                 valor(props, variables, CONTRASENA, defecto.contrasena()));
     }
 
+    /**
+     * Guarda los datos de conexión. Si el archivo ya existe, conserva las demás
+     * claves (por ejemplo, las que el instalador deja en la PC servidor).
+     */
     public void guardar(Path archivo) throws IOException {
 
         Properties props = new Properties();
+        if (Files.isRegularFile(archivo)) {
+            try (InputStream in = Files.newInputStream(archivo)) {
+                props.load(in);
+            }
+        }
         props.setProperty(SERVIDOR, servidor);
         props.setProperty(PUERTO, String.valueOf(puerto));
         props.setProperty(BASE, base);

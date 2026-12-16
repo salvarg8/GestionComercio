@@ -10,6 +10,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.StackPane;
 import lombok.RequiredArgsConstructor;
+import org.gestionComercio.config.VersionAplicacion;
 import org.gestionComercio.controller.base.AbstractController;
 import org.gestionComercio.controller.licencia.CambiosLicencia;
 import org.gestionComercio.licencia.EstadoLicencia;
@@ -96,6 +97,9 @@ public class DashboardController extends AbstractController {
     private Label lblCobrosQr;
 
     @FXML
+    private Label lblVersion;
+
+    @FXML
     private Button btnCambiarPassword;
 
     @FXML
@@ -109,6 +113,8 @@ public class DashboardController extends AbstractController {
         lblUsuario.setText(
                 sesionUsuario.getUsuario().getNombre()
         );
+
+        lblVersion.setText(VersionAplicacion.texto());
 
         mostrarSiTieneAcceso(btnProductos, AppView.PRODUCTO_LIST);
         mostrarSiTieneAcceso(btnPrecios, AppView.ACTUALIZACION_PRECIOS);
