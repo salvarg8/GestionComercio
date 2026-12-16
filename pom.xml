@@ -296,6 +296,11 @@
                         org.gestionComercio.App
                     </mainClass>
 
+                    <!-- Sin perfil, la aplicación arranca como la instalada (prod). -->
+                    <options>
+                        <option>-Dspring.profiles.active=dev</option>
+                    </options>
+
                 </configuration>
 
             </plugin>
