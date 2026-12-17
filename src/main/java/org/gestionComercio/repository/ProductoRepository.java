@@ -4,6 +4,7 @@ import org.gestionComercio.dto.inventario.StockProductoDto;
 import org.gestionComercio.dto.reporte.ProductoValorizado;
 import org.gestionComercio.entity.Producto;
 import org.gestionComercio.enums.EstadoRegistro;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -37,6 +38,29 @@ public interface ProductoRepository extends BaseRepository<Producto, Long> {
     List<Producto> buscar(
             @Param("texto") String texto,
             @Param("estado") EstadoRegistro estado);
+
+    /**
+     * Sugerencias mientras se escribe en el punto de venta: productos activos
+     * cuyo nombre o código contiene el texto, o con ese código de barras.
+     * Primero los que empiezan con el texto y después por nombre; sólo
+     * trae los primeros que pida {@code pagina}.
+     *
+     * @param texto parte del nombre o del código (no vacío)
+     */
+    @Query("""
+            select p from Producto p
+              join fetch p.categoria
+              join fetch p.marca
+              join fetch p.proveedor
+            where p.estadoRegistro = org.gestionComercio.enums.EstadoRegistro.ACTIVO
+              and (lower(p.nombre) like lower(concat('%', :texto, '%'))
+                   or lower(p.codigo) like lower(concat('%', :texto, '%'))
+                   or p.codigoBarras = :texto)
+            order by case when lower(p.nombre) like lower(concat(:texto, '%'))
+                            or lower(p.codigo) like lower(concat(:texto, '%')) then 0 else 1 end,
+                     p.nombre asc, p.id asc
+            """)
+    List<Producto> sugerir(@Param("texto") String texto, Pageable pagina);
 
     /**
      * Productos activos de la categoría, marca y proveedor indicados (cada

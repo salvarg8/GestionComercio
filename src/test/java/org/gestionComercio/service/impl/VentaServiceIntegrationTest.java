@@ -1185,6 +1185,33 @@ class VentaServiceIntegrationTest {
     }
 
     @Test
+    @DisplayName("sugerirProductos() trae primero los que empiezan con el texto, hasta el máximo, sólo activos")
+    void sugerirProductos() {
+        String palabra = "Zeta" + sufijo;
+        Long empieza = crearProducto(palabra, "1500.00", "10", UnidadMedida.UNIDAD, true);
+        Long contiene = crearProducto("Agua " + palabra, "900.00", "10", UnidadMedida.UNIDAD, true);
+        Long otro = crearProducto("Bebida " + palabra, "900.00", "10", UnidadMedida.UNIDAD, true);
+
+        // "Agua..." va antes por orden alfabético, pero "Zeta..." empieza con lo escrito.
+        assertThat(ventaService.sugerirProductos(palabra.toLowerCase(), 10)).extracting(ProductoDto::getId)
+                .containsExactly(empieza, contiene, otro);
+        assertThat(ventaService.sugerirProductos(palabra, 2)).extracting(ProductoDto::getId)
+                .containsExactly(empieza, contiene);
+        assertThat(ventaService.sugerirProductos("  ", 10)).isEmpty();
+
+        transaccion.executeWithoutResult(status ->
+                entityManager.find(Producto.class, contiene).setEstadoRegistro(EstadoRegistro.INACTIVO));
+
+        assertThat(ventaService.sugerirProductos(palabra, 10)).extracting(ProductoDto::getId)
+                .containsExactly(empieza, otro);
+
+        sesionUsuario.iniciarSesion(usuario, EnumSet.of(PermisoCodigo.VENTA_VER));
+
+        assertThatThrownBy(() -> ventaService.sugerirProductos(palabra, 10))
+                .isInstanceOf(AuthorizationException.class);
+    }
+
+    @Test
     @DisplayName("buscarProductos() y listarClientes() sólo exigen VENTA_CREAR")
     void consultasConSoloVentaCrear() {
         Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);

@@ -45,7 +45,10 @@ código de barras, y se puede elegir ver los activos, los dados de baja o todos.
      el costo.
    - **Alícuota de IVA** (la que se informa en las facturas).
    - **Unidad de medida**: unidad, kilogramo, litro, metro, etc. Los productos
-     por kilo, litro o metro se venden con decimales.
+     por kilo, litro o metro se venden con decimales y, al venderlos, el
+     sistema pregunta cuánto se lleva el cliente. Para los productos sueltos
+     o fraccionados elija **Kilogramo**, **Litro** o **Metro** (no Gramo ni
+     Mililitro) y cargue el precio por kilo, litro o metro.
    - **Stock mínimo**: con este stock o menos, el producto aparece como *stock
      bajo*.
    - **Controlar el stock de este producto**: destíldelo para servicios o

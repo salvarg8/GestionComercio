@@ -214,4 +214,62 @@ class CarritoVentaTest {
         assertThat(chico.redondeo()).isEqualByComparingTo("0");
     }
 
+    // ------------------------------------------------------------------
+    // Productos por peso, volumen o largo
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("Sólo se pide la cantidad de los productos por kilo, litro o metro")
+    void pideCantidad() {
+        assertThat(CarritoVenta.pideCantidad(producto(1L, "100", "10", UnidadMedida.KILOGRAMO))).isTrue();
+        assertThat(CarritoVenta.pideCantidad(producto(2L, "100", "10", UnidadMedida.LITRO))).isTrue();
+        assertThat(CarritoVenta.pideCantidad(producto(3L, "100", "10", UnidadMedida.METRO))).isTrue();
+        assertThat(CarritoVenta.pideCantidad(producto(4L, "100", "10", UnidadMedida.UNIDAD))).isFalse();
+        assertThat(CarritoVenta.pideCantidad(producto(5L, "100", "10", UnidadMedida.GRAMO))).isFalse();
+        assertThat(CarritoVenta.pideCantidad(producto(6L, "100", "10", null))).isFalse();
+    }
+
+    @Test
+    @DisplayName("La cantidad escrita en gramos se pasa a kilos y calcula el subtotal")
+    void leerCantidadEnGramos() {
+        ProductoDto queso = producto(1L, "12000", "10", UnidadMedida.KILOGRAMO);
+
+        CarritoVenta.CantidadLeida leida = CarritoVenta.leerCantidad(queso, "250 g");
+
+        assertThat(leida.valida()).isTrue();
+        assertThat(leida.cantidad()).isEqualByComparingTo("0.25");
+        assertThat(leida.subtotal()).isEqualByComparingTo("3000");
+    }
+
+    @Test
+    @DisplayName("Leer la cantidad informa el motivo si no es válida")
+    void leerCantidadInvalida() {
+        ProductoDto queso = producto(1L, "12000", "10", UnidadMedida.KILOGRAMO);
+        ProductoDto gaseosa = producto(2L, "1500", "10", UnidadMedida.UNIDAD);
+
+        assertThat(CarritoVenta.leerCantidad(queso, "").error()).isEqualTo("Ingrese la cantidad.");
+        assertThat(CarritoVenta.leerCantidad(queso, "0").error()).contains("mayor que cero");
+        assertThat(CarritoVenta.leerCantidad(queso, "0,5 g").error()).contains("3 decimales");
+        assertThat(CarritoVenta.leerCantidad(queso, "1 l").error()).contains("no se puede indicar la cantidad en l");
+        assertThat(CarritoVenta.leerCantidad(gaseosa, "1,5").error()).contains("número entero");
+        assertThat(CarritoVenta.leerCantidad(gaseosa, "1,5").cantidad()).isNull();
+    }
+
+    @Test
+    @DisplayName("Cambiar la cantidad desde la tabla acepta la unidad escrita")
+    void cambiarCantidadConUnidad() {
+        ProductoDto queso = producto(1L, "12000", "10", UnidadMedida.KILOGRAMO);
+        Renglon renglon = carrito.agregar(queso, bd("1"));
+
+        carrito.cambiarCantidad(renglon, "0,3 kg");
+        assertThat(renglon.getCantidad()).isEqualByComparingTo("0.3");
+
+        carrito.cambiarCantidad(renglon, "450g");
+        assertThat(renglon.getCantidad()).isEqualByComparingTo("0.45");
+
+        assertThatThrownBy(() -> carrito.cambiarCantidad(renglon, "abc"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(renglon.getCantidad()).isEqualByComparingTo("0.45");
+    }
+
 }

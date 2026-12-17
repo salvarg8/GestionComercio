@@ -156,6 +156,15 @@ public interface VentaService {
     List<ProductoDto> buscarProductos(String texto);
 
     /**
+     * Sugerencias mientras se escribe en el buscador del punto de venta: los
+     * primeros {@code maximo} productos activos que coinciden con el texto,
+     * primero los que empiezan con él.
+     *
+     * @return vacío si el texto está en blanco
+     */
+    List<ProductoDto> sugerirProductos(String texto, int maximo);
+
+    /**
      * Producto activo cuyo código de barras o código interno es exactamente el
      * indicado (el código interno sin distinguir mayúsculas). Pensado para el
      * lector de código de barras.

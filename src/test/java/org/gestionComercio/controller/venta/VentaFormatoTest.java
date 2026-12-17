@@ -5,6 +5,7 @@ import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.enums.EstadoCobroQr;
 import org.gestionComercio.enums.EstadoVenta;
 import org.gestionComercio.enums.FormaPago;
+import org.gestionComercio.enums.UnidadMedida;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -14,6 +15,30 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class VentaFormatoTest {
+
+    @Test
+    @DisplayName("La cantidad y el precio muestran la unidad, salvo en los productos por unidad")
+    void cantidadYPrecioConUnidad() {
+        assertThat(VentaFormato.cantidad(new BigDecimal("0.250"), UnidadMedida.KILOGRAMO)).isEqualTo("0,25 kg");
+        assertThat(VentaFormato.cantidad(new BigDecimal("1500"), UnidadMedida.MILILITRO)).isEqualTo("1500 ml");
+        assertThat(VentaFormato.cantidad(new BigDecimal("3"), UnidadMedida.UNIDAD)).isEqualTo("3");
+        assertThat(VentaFormato.cantidad(new BigDecimal("3"), null)).isEqualTo("3");
+
+        assertThat(VentaFormato.precioUnitario(new BigDecimal("12000"), UnidadMedida.KILOGRAMO))
+                .isEqualTo(VentaFormato.importe(new BigDecimal("12000")) + " /kg");
+        assertThat(VentaFormato.precioUnitario(new BigDecimal("1500"), UnidadMedida.UNIDAD))
+                .isEqualTo(VentaFormato.importe(new BigDecimal("1500")));
+    }
+
+    @Test
+    @DisplayName("Mientras se escribe \"0,\" o \"250 k\" la ventana de cantidad no marca error")
+    void aMedioEscribir() {
+        assertThat(CantidadFraccionadaDialog.aMedioEscribir("0,")).isTrue();
+        assertThat(CantidadFraccionadaDialog.aMedioEscribir("250 k")).isTrue();
+        assertThat(CantidadFraccionadaDialog.aMedioEscribir("250")).isFalse();
+        assertThat(CantidadFraccionadaDialog.aMedioEscribir("3 docenas")).isFalse();
+        assertThat(CantidadFraccionadaDialog.ejemplo(UnidadMedida.KILOGRAMO)).isEqualTo("Ej.: 0,250 o 250 g");
+    }
 
     @Test
     @DisplayName("usuario() muestra nombre y login, o sólo el login")

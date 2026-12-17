@@ -9,6 +9,7 @@ import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.DialogPane;
+import javafx.scene.control.ListView;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
@@ -218,6 +219,25 @@ final class GuionCapturas {
             fx(() -> escribir("txtBuscar", datos.producto(codigo).getCodigoBarras()));
             pulsar("btnAgregar");
         }
+
+        // Un producto por kilo sin cantidad escrita: el sistema pregunta cuánto.
+        fx(() -> escribir("txtBuscar", "FIA-001"));
+        Window pesar = abrirDialogo(() -> this.<Button>nodo("btnAgregar").fire());
+        fx(() -> escribir(pesar, 0, "350 g"));
+        esperar(300);
+        guardarDialogo(pesar, "cantidad-por-peso");
+        aceptar(pesar);
+        esperar(500);
+
+        // Mientras se escribe, aparecen los productos que coinciden.
+        fx(() -> escribir("txtBuscar", "ja"));
+        esperar(1500);
+        fx(() -> this.<ListView<?>>nodo("lstSugerencias").getSelectionModel().select(0));
+        esperar(300);
+        pantalla("sugerencias-producto");
+        fx(() -> escribir("txtBuscar", ""));
+        esperar(300);
+
         fx(() -> escribir("txtPagaCon", "20000"));
         esperar(500);
         pantalla("punto-venta");

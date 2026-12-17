@@ -38,13 +38,53 @@ En el buscador (**F2**) se puede escribir:
 - Parte del **nombre**: si coincide un solo producto lo agrega; si coinciden
   varios, se abre una lista para elegir (con las flechas y Enter).
 
+Mientras escribe (desde la segunda letra), debajo del buscador van apareciendo
+los productos que coinciden, con su código, el stock disponible y el precio.
+Primero salen los que empiezan con lo escrito.
+
+- Baje con la **flecha abajo** hasta el producto y presione **Enter**, o haga
+  clic sobre él, para agregarlo.
+- **Escape** cierra la lista.
+- Si presiona **Enter** sin marcar ninguno, el sistema busca lo escrito como
+  siempre. Por eso el lector de código de barras funciona igual que antes.
+
+![Productos sugeridos mientras se escribe en el buscador](img/sugerencias-producto.png)
+
 Para agregar más de una unidad, escriba la cantidad en **Cantidad** antes de
-agregar el producto. Los productos que se venden por peso o medida (kilo,
-litro, metro) admiten decimales, por ejemplo `0,750`.
+agregar el producto.
 
 La columna **Disponible** muestra el stock. Si un producto no alcanza, el
 sistema lo avisa y no deja confirmar hasta corregir la cantidad (salvo que el
 producto permita vender sin stock).
+
+### Productos por peso, volumen o largo
+
+Los productos cargados por **kilogramo**, **litro** o **metro** (fiambres,
+quesos, productos sueltos, cables, telas) se venden con la cantidad que se
+lleva el cliente. Para que funcione, el producto tiene que tener esa **Unidad
+de medida** y el **precio por kilo, litro o metro** (ver capítulo
+**Productos**).
+
+1. Escanee o busque el producto como cualquier otro.
+2. Se abre la ventana **¿Cuánto se vende?** con el precio por kilo (o litro,
+   o metro).
+3. Escriba la cantidad y vea el subtotal antes de agregarla. Puede escribirla:
+   - en la unidad del producto: `0,350` (350 gramos de un producto por kilo);
+   - o con la unidad al final: `350 g`, `750 ml`, `80 cm`, `1,5 kg`.
+4. Presione **Enter** o **Agregar**.
+
+![Ventana para indicar cuánto se vende de un producto por kilo](img/cantidad-por-peso.png)
+
+Si ya escribió la cantidad en **Cantidad** antes de agregar el producto (por
+ejemplo `0,350` o `350 g`), el sistema no pregunta: lo agrega directamente.
+
+En la venta, la cantidad y el precio muestran la unidad: `0,35 kg` a
+`$ 14.500,00 /kg`. Para corregir la cantidad, use **F3** y escriba la nueva,
+también con unidad si quiere (`400 g`).
+
+Las unidades que se pueden escribir son **kg**, **g**, **l**, **ml**, **m** y
+**cm**, siempre de la misma clase que la del producto: a un producto por kilo
+no se le pueden indicar mililitros.
 
 ### Modificar la venta
 
