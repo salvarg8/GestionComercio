@@ -4,6 +4,7 @@ import org.gestionComercio.dto.producto.ProductoDto;
 import org.gestionComercio.dto.venta.DetalleVentaDto;
 import org.gestionComercio.entity.DetalleVenta;
 import org.gestionComercio.enums.Redondeo;
+import org.gestionComercio.util.CantidadConUnidad;
 import org.gestionComercio.util.CantidadUtils;
 
 import java.math.BigDecimal;
@@ -101,6 +102,22 @@ class CarritoVenta {
     }
 
     /**
+     * Cambia la cantidad a partir de lo escrito ("0,5", "500 g").
+     *
+     * @throws IllegalArgumentException si no se entiende o no es válida para el producto
+     */
+    void cambiarCantidad(Renglon renglon, String texto) {
+
+        CantidadLeida leida = leerCantidad(renglon.producto, texto);
+
+        if (!leida.valida()) {
+            throw new IllegalArgumentException(leida.error());
+        }
+
+        renglon.cantidad = leida.cantidad();
+    }
+
+    /**
      * Suma (o resta, con un valor negativo) a la cantidad del renglón. Si la
      * cantidad quedaría en cero o menos, no cambia nada.
      *
@@ -190,6 +207,50 @@ class CarritoVenta {
         }
 
         return null;
+    }
+
+    /** @return true si al agregar el producto hay que pedir cuánto se vende (peso, volumen o largo). */
+    static boolean pideCantidad(ProductoDto producto) {
+        return producto.getUnidadMedida() != null && producto.getUnidadMedida().isFraccionable();
+    }
+
+    /**
+     * Cantidad escrita para un producto, ya expresada en su unidad.
+     *
+     * @param cantidad la cantidad en la unidad del producto; null si hay error
+     * @param subtotal cantidad × precio; null si hay error
+     * @param error    mensaje para el usuario; null si es válida
+     */
+    record CantidadLeida(BigDecimal cantidad, BigDecimal subtotal, String error) {
+
+        boolean valida() {
+            return error == null;
+        }
+    }
+
+    /**
+     * Interpreta lo escrito como cantidad del producto: "0,250" en su unidad o
+     * con unidad explícita ("250 g" de un producto por kilo son 0,25 kg), y la
+     * valida con {@link #errorCantidad}.
+     */
+    static CantidadLeida leerCantidad(ProductoDto producto, String texto) {
+
+        BigDecimal cantidad;
+
+        try {
+            cantidad = CantidadConUnidad.leer(texto, producto.getUnidadMedida());
+        } catch (IllegalArgumentException e) {
+            return new CantidadLeida(null, null, e.getMessage());
+        }
+
+        String error = errorCantidad(producto, cantidad);
+
+        if (error != null) {
+            return new CantidadLeida(null, null, error);
+        }
+
+        BigDecimal precio = Objects.requireNonNullElse(producto.getPrecioVenta(), BigDecimal.ZERO);
+        return new CantidadLeida(cantidad, DetalleVenta.calcularSubtotal(cantidad, precio), null);
     }
 
     /**

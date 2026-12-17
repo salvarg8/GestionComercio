@@ -233,3 +233,52 @@
     -fx-text-fill: #8D6E00;
 
 }
+
+
+/* Sugerencias del buscador del punto de venta */
+
+.sugerencias-producto {
+
+    -fx-background-color: -fx-surface;
+    -fx-border-color: -fx-primary;
+    -fx-border-width: 1;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.25), 10, 0, 0, 3);
+
+}
+
+.sugerencias-producto .list-cell {
+
+    -fx-padding: 5 10 5 10;
+
+}
+
+.sugerencias-producto .list-cell:filled:hover {
+
+    -fx-background-color: #E3F2FD;
+
+}
+
+.sugerencias-producto .list-cell:filled:selected {
+
+    -fx-background-color: -fx-primary;
+
+}
+
+.sugerencias-producto .list-cell:filled:selected .label {
+
+    -fx-text-fill: white;
+
+}
+
+.sugerencias-producto .sugerencia-detalle {
+
+    -fx-text-fill: -fx-text-light;
+    -fx-font-size: 11px;
+
+}
+
+.sugerencias-producto .sugerencia-precio {
+
+    -fx-font-weight: bold;
+
+}

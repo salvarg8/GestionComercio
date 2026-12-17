@@ -54,6 +54,7 @@ import org.gestionComercio.util.CantidadUtils;
 import org.gestionComercio.util.CurrencyUtils;
 import org.gestionComercio.validation.ValidationResult;
 import org.gestionComercio.validation.VentaValidator;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -451,6 +452,19 @@ public class VentaServiceImpl implements VentaService {
 
         return productoMapper.toDtoList(productoRepository.buscar(
                 texto == null ? "" : texto.trim(), EstadoRegistro.ACTIVO));
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public List<ProductoDto> sugerirProductos(String texto, int maximo) {
+
+        sesionUsuario.requerirPermiso(PermisoCodigo.VENTA_CREAR);
+
+        if (texto == null || texto.isBlank() || maximo <= 0) {
+            return List.of();
+        }
+
+        return productoMapper.toDtoList(productoRepository.sugerir(texto.trim(), PageRequest.of(0, maximo)));
     }
 
     @Transactional(readOnly = true)

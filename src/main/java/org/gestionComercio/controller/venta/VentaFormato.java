@@ -6,6 +6,8 @@ import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.enums.EstadoCobroQr;
 import org.gestionComercio.enums.EstadoVenta;
 import org.gestionComercio.enums.FormaPago;
+import org.gestionComercio.enums.UnidadMedida;
+import org.gestionComercio.util.CantidadUtils;
 import org.gestionComercio.util.CurrencyUtils;
 import org.gestionComercio.util.NumberUtils;
 
@@ -30,6 +32,25 @@ final class VentaFormato {
 
     static String importe(BigDecimal importe) {
         return CurrencyUtils.format(importe);
+    }
+
+    /**
+     * Cantidad de un renglón con su unidad, en formato editable: "0,25 kg",
+     * "3 caja". Los productos por unidad muestran sólo el número.
+     */
+    static String cantidad(BigDecimal cantidad, UnidadMedida unidad) {
+        String numero = CantidadUtils.formatearEditable(cantidad);
+        return conUnidad(unidad) ? numero + " " + unidad.getAbreviatura() : numero;
+    }
+
+    /** Precio unitario con su unidad: "$ 12.000,00 /kg". Los productos por unidad muestran sólo el importe. */
+    static String precioUnitario(BigDecimal precio, UnidadMedida unidad) {
+        String importe = importe(precio);
+        return conUnidad(unidad) ? importe + " /" + unidad.getAbreviatura() : importe;
+    }
+
+    private static boolean conUnidad(UnidadMedida unidad) {
+        return unidad != null && unidad != UnidadMedida.UNIDAD;
     }
 
     /** "Nombre Apellido (login)", o sólo el login si no hay nombre. */

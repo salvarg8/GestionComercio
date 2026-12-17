@@ -2,7 +2,6 @@ package org.gestionComercio.controller.venta;
 
 import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyObjectWrapper;
-import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.css.PseudoClass;
 import javafx.fxml.FXML;
@@ -12,6 +11,7 @@ import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.ListView;
 import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableRow;
@@ -23,7 +23,6 @@ import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.VBox;
-import javafx.util.StringConverter;
 import lombok.RequiredArgsConstructor;
 import org.gestionComercio.controller.base.AbstractController;
 import org.gestionComercio.controller.venta.CarritoVenta.Cobro;
@@ -50,8 +49,8 @@ import org.gestionComercio.service.FacturacionElectronicaService;
 import org.gestionComercio.service.VentaService;
 import org.gestionComercio.service.impl.mercadopago.RecuperacionCobrosQr;
 import org.gestionComercio.service.impl.mercadopago.SeguimientoCobroQr;
+import org.gestionComercio.util.CantidadConUnidad;
 import org.gestionComercio.util.CantidadUtils;
-import org.gestionComercio.util.NumberUtils;
 import org.gestionComercio.util.dialog.Dialogs;
 import org.gestionComercio.view.component.ComboBoxBusqueda;
 import org.gestionComercio.view.component.SeleccionProductoDialog;
@@ -130,6 +129,9 @@ public class PuntoVentaController extends AbstractController {
     private TextField txtBuscar;
 
     @FXML
+    private ListView<ProductoDto> lstSugerencias;
+
+    @FXML
     private TextField txtCantidad;
 
     @FXML
@@ -145,7 +147,7 @@ public class PuntoVentaController extends AbstractController {
     private TableColumn<Renglon, String> colProducto;
 
     @FXML
-    private TableColumn<Renglon, BigDecimal> colCantidad;
+    private TableColumn<Renglon, String> colCantidad;
 
     @FXML
     private TableColumn<Renglon, String> colPrecio;
@@ -233,6 +235,16 @@ public class PuntoVentaController extends AbstractController {
     /** Efectivo de la caja frente al monto máximo de la empresa; null si no hay caja o control. */
     private EstadoEfectivoCaja estadoEfectivo;
 
+    /**
+     * Si el usuario escribió en el campo Cantidad desde el último agregado.
+     * Si no lo hizo y el producto se vende por kilo, litro o metro, se pide
+     * la cantidad en una ventana en vez de agregar 1.
+     */
+    private boolean cantidadEscrita;
+
+    /** Productos que se van sugiriendo mientras se escribe en el buscador. */
+    private SugerenciasProducto sugerencias;
+
     @Override
     protected void initializeComponents() {
 
@@ -259,8 +271,21 @@ public class PuntoVentaController extends AbstractController {
 
         root.addEventFilter(KeyEvent.KEY_PRESSED, this::atajo);
 
-        txtBuscar.setOnAction(e -> agregarDesdeBusqueda());
-        btnAgregar.setOnAction(e -> agregarDesdeBusqueda());
+        sugerencias = new SugerenciasProducto(txtBuscar, lstSugerencias,
+                texto -> ventaService.sugerirProductos(texto, SugerenciasProducto.MAXIMO),
+                this::agregarSugerido);
+
+        // Enter agrega la sugerencia marcada con las flechas; si no hay
+        // ninguna marcada, busca lo escrito (código de barras, código o nombre).
+        txtBuscar.setOnAction(e -> {
+            if (!sugerencias.elegirMarcado()) {
+                agregarDesdeBusqueda();
+            }
+        });
+        btnAgregar.setOnAction(e -> {
+            sugerencias.ocultar();
+            agregarDesdeBusqueda();
+        });
 
         txtBuscar.setOnKeyPressed(e -> {
             if (e.getCode() == KeyCode.DOWN && !tblCarrito.getItems().isEmpty()) {
@@ -268,6 +293,8 @@ public class PuntoVentaController extends AbstractController {
                 enfocarTabla();
             }
         });
+
+        txtCantidad.textProperty().addListener((obs, o, n) -> cantidadEscrita = true);
 
         // Enter en la cantidad agrega lo buscado, o vuelve a la búsqueda si está vacía.
         txtCantidad.setOnAction(e -> {
@@ -310,26 +337,15 @@ public class PuntoVentaController extends AbstractController {
 
         colCodigo.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getProducto().getCodigo()));
         colProducto.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getProducto().getNombre()));
-        colPrecio.setCellValueFactory(c -> new SimpleStringProperty(VentaFormato.importe(c.getValue().getPrecioUnitario())));
+        colPrecio.setCellValueFactory(c -> new SimpleStringProperty(VentaFormato.precioUnitario(
+                c.getValue().getPrecioUnitario(), c.getValue().getProducto().getUnidadMedida())));
         colSubtotal.setCellValueFactory(c -> new SimpleStringProperty(VentaFormato.importe(c.getValue().getSubtotal())));
 
-        colCantidad.setCellValueFactory(c -> new SimpleObjectProperty<>(c.getValue().getCantidad()));
-        colCantidad.setCellFactory(TextFieldTableCell.forTableColumn(new StringConverter<>() {
-
-            @Override
-            public String toString(BigDecimal cantidad) {
-                return CantidadUtils.formatearEditable(cantidad);
-            }
-
-            @Override
-            public BigDecimal fromString(String texto) {
-                try {
-                    return NumberUtils.parseDecimal(texto);
-                } catch (NumberFormatException e) {
-                    return null;
-                }
-            }
-        }));
+        // La cantidad se muestra con su unidad ("0,25 kg") y al editarla se
+        // acepta también en otra unidad de la misma magnitud ("300 g").
+        colCantidad.setCellValueFactory(c -> new SimpleStringProperty(VentaFormato.cantidad(
+                c.getValue().getCantidad(), c.getValue().getProducto().getUnidadMedida())));
+        colCantidad.setCellFactory(TextFieldTableCell.forTableColumn());
         colCantidad.setOnEditCommit(e -> cambiarCantidad(e.getRowValue(), e.getNewValue()));
 
         colDisponible.setCellValueFactory(c -> new ReadOnlyObjectWrapper<>(c.getValue()));
@@ -623,14 +639,7 @@ public class PuntoVentaController extends AbstractController {
             return;
         }
 
-        BigDecimal cantidad;
-
-        try {
-            cantidad = Objects.requireNonNullElse(NumberUtils.parseDecimal(txtCantidad.getText()), BigDecimal.ONE);
-        } catch (NumberFormatException e) {
-            warning("Ingrese una cantidad válida.");
-            txtCantidad.requestFocus();
-            txtCantidad.selectAll();
+        if (!cantidadEntendible()) {
             return;
         }
 
@@ -658,8 +667,66 @@ public class PuntoVentaController extends AbstractController {
                 return;
             }
 
-            agregar(producto.get(), cantidad);
+            agregarElegido(producto.get());
         });
+    }
+
+    /** Agrega el producto elegido en las sugerencias del buscador. */
+    private void agregarSugerido(ProductoDto producto) {
+        if (cantidadEntendible()) {
+            execute(() -> agregarElegido(producto));
+        }
+    }
+
+    /**
+     * Controla que se entienda lo escrito en Cantidad (todavía sin el
+     * producto, que define la unidad); si no, avisa y deja el foco ahí.
+     */
+    private boolean cantidadEntendible() {
+
+        try {
+            CantidadConUnidad.leer(txtCantidad.getText());
+            return true;
+        } catch (IllegalArgumentException e) {
+            warning(e.getMessage());
+            txtCantidad.requestFocus();
+            txtCantidad.selectAll();
+            return false;
+        }
+    }
+
+    /**
+     * Agrega el producto con la cantidad escrita, pasada a su unidad. Si se
+     * vende por kilo, litro o metro y no se escribió cantidad, pregunta cuánto.
+     */
+    private void agregarElegido(ProductoDto elegido) {
+
+        if (!cantidadEscrita && CarritoVenta.pideCantidad(elegido)) {
+            new CantidadFraccionadaDialog(elegido).mostrar().ifPresentOrElse(
+                    cantidad -> agregar(elegido, cantidad),
+                    this::enfocarBusqueda);
+            return;
+        }
+
+        BigDecimal cantidad;
+
+        try {
+            cantidad = Objects.requireNonNullElse(
+                    CantidadConUnidad.leer(txtCantidad.getText(), elegido.getUnidadMedida()), BigDecimal.ONE);
+        } catch (IllegalArgumentException e) {
+            warning(e.getMessage());
+            txtCantidad.requestFocus();
+            txtCantidad.selectAll();
+            return;
+        }
+
+        agregar(elegido, cantidad);
+    }
+
+    /** Vuelve la cantidad a 1, como si no se hubiera escrito nada. */
+    private void reiniciarCantidad() {
+        txtCantidad.setText("1");
+        cantidadEscrita = false;
     }
 
     private void agregar(ProductoDto producto, BigDecimal cantidad) {
@@ -681,14 +748,14 @@ public class PuntoVentaController extends AbstractController {
         tblCarrito.scrollTo(renglon);
 
         txtBuscar.clear();
-        txtCantidad.setText("1");
+        reiniciarCantidad();
         enfocarBusqueda();
     }
 
-    private void cambiarCantidad(Renglon renglon, BigDecimal cantidad) {
+    private void cambiarCantidad(Renglon renglon, String texto) {
 
         try {
-            carrito.cambiarCantidad(renglon, cantidad);
+            carrito.cambiarCantidad(renglon, texto);
         } catch (IllegalArgumentException e) {
             warning(e.getMessage());
         }
@@ -1133,7 +1200,7 @@ public class PuntoVentaController extends AbstractController {
 
         carrito.vaciar();
         txtBuscar.clear();
-        txtCantidad.setText("1");
+        reiniciarCantidad();
         txtDescuento.clear();
         txtPagaCon.clear();
         cmbCliente.setValue(CONSUMIDOR_FINAL);
