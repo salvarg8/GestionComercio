@@ -1,0 +1,654 @@
+package org.gestionComercio.manual;
+
+import javafx.application.Platform;
+import javafx.scene.Node;
+import javafx.scene.Parent;
+import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBar.ButtonData;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.CheckBox;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.DialogPane;
+import javafx.scene.control.PasswordField;
+import javafx.scene.control.TableView;
+import javafx.scene.control.TextField;
+import javafx.scene.control.TextInputControl;
+import javafx.scene.image.PixelReader;
+import javafx.scene.image.WritableImage;
+import javafx.stage.Stage;
+import javafx.stage.Window;
+import org.gestionComercio.navigation.AppView;
+import org.gestionComercio.navigation.Navigator;
+import org.springframework.context.ApplicationContext;
+
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
+
+/**
+ * Recorre la aplicación y guarda las capturas del manual. Corre en su propio
+ * hilo: cada acción sobre la interfaz se hace en el hilo de JavaFX y se espera
+ * a que termine. Los diálogos (que bloquean con showAndWait) se abren sin
+ * esperar y se buscan entre las ventanas abiertas.
+ *
+ * <p>Los nombres de los archivos son los que usan los capítulos de
+ * {@code docs/manual}. Si una captura falla, sigue con las demás y al final
+ * informa cuáles faltaron.
+ */
+final class GuionCapturas {
+
+    /** Tamaño de la ventana principal en las capturas: entra completa en el ancho de una página A4. */
+    private static final double ANCHO = 1280;
+    private static final double ALTO = 760;
+
+    private static final long ESPERA_PANTALLA = 1500;
+    private static final long ESPERA_DIALOGO = 900;
+
+    private final ApplicationContext ctx;
+    private final Stage ventana;
+    private final Path destino;
+    private final Navigator navigator;
+    private final DatosDeEjemplo datos;
+
+    private final List<String> fallidas = new ArrayList<>();
+    private int guardadas;
+
+    GuionCapturas(ApplicationContext ctx, Stage ventana, Path destino) {
+        this.ctx = ctx;
+        this.ventana = ventana;
+        this.destino = destino;
+        this.navigator = ctx.getBean(Navigator.class);
+        this.datos = new DatosDeEjemplo(ctx);
+    }
+
+    void ejecutar() {
+
+        ingresar();
+
+        datos.cargarBase();
+
+        cajaYPrimerosMovimientos();
+        datos.cargarMovimientos();
+
+        ventanaPrincipal();
+        configuracion();
+        caja();
+        ventas();
+        productos();
+        inventario();
+        compras();
+        facturacion();
+        reportesYBackup();
+
+        System.out.println("Capturas guardadas: " + guardadas);
+        if (!fallidas.isEmpty()) {
+            throw new IllegalStateException("Faltaron " + fallidas.size() + " capturas: " + fallidas);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Guion
+    // ------------------------------------------------------------------
+
+    private void ingresar() {
+
+        esperarHasta(() -> fx(() -> ventana.isShowing() && ventana.getScene() != null
+                && ventana.getScene().lookup("#btnIngresar") != null), 60_000, "el login");
+        esperar(ESPERA_PANTALLA);
+
+        fx(() -> {
+            this.<TextField>nodo("txtUsuario").setText("admin");
+            this.<PasswordField>nodo("txtPassword").setText("admin123");
+        });
+        esperar(300);
+        capturar("login", () -> fx(() -> guardar(ventana.getScene().getRoot(), "login")));
+
+        Platform.runLater(() -> this.<Button>nodo("btnIngresar").fire());
+
+        esperarHasta(() -> fx(() -> ventana.getScene().lookup("#contentPane") != null), 60_000, "la ventana principal");
+        esperar(ESPERA_PANTALLA);
+
+        fx(() -> {
+            ventana.setMaximized(false);
+            ventana.setWidth(ANCHO);
+            ventana.setHeight(ALTO);
+            ventana.centerOnScreen();
+        });
+        esperar(ESPERA_PANTALLA);
+    }
+
+    private void cajaYPrimerosMovimientos() {
+
+        navegar(AppView.CAJA);
+        pantalla("caja-sin-abrir");
+
+        // Abre la caja de verdad: las ventas de ejemplo se registran en ella.
+        Window abrir = abrirDialogo(() -> this.<Button>nodo("btnAbrir").fire());
+        fx(() -> escribir(abrir, 0, "20000"));
+        esperar(400);
+        guardarDialogo(abrir, "abrir-caja");
+        aceptar(abrir);
+        cerrarDialogos();
+    }
+
+    private void ventanaPrincipal() {
+        navegar(AppView.INICIO);
+        pantalla("ventana-principal");
+    }
+
+    private void configuracion() {
+
+        navegar(AppView.EMPRESA_CONFIG);
+        pantalla("empresa");
+
+        navegar(AppView.CONFIGURACION_SISTEMA);
+        pantalla("configuracion-sistema");
+
+        navegar(AppView.LICENCIA);
+        pantalla("licencia");
+
+        navegar(AppView.USUARIO_LIST);
+        pantalla("usuarios");
+
+        navegar(AppView.USUARIO_FORM);
+        fx(() -> {
+            escribir("txtNombre", "Ana");
+            escribir("txtApellido", "Torres");
+            escribir("txtDocumento", "36111222");
+            escribir("txtUsuario", "atorres");
+        });
+        pantalla("usuario-form");
+
+        navegar(AppView.ROL_FORM);
+        fx(() -> {
+            escribir("txtNombre", "ENCARGADO");
+            escribir("txtDescripcion", "Caja, ventas, anulaciones y compras");
+        });
+        pantalla("rol-form");
+
+        navegar(AppView.CAMBIAR_PASSWORD);
+        pantalla("cambiar-password");
+
+        navegar(AppView.ETIQUETAS_CONFIG);
+        pantalla("etiquetas-config");
+
+        navegar(AppView.MERCADO_PAGO_CONFIG);
+        pantalla("mercadopago-config");
+
+        navegar(AppView.BACKUP);
+        pantalla("backup");
+    }
+
+    private void caja() {
+
+        navegar(AppView.CAJA);
+        pantalla("caja-abierta");
+
+        Window movimiento = abrirDialogo(() -> this.<Button>nodo("btnRegistrarMovimiento").fire());
+        fx(() -> escribir(movimiento, 0, "8000"));
+        fx(() -> escribir(movimiento, 1, "Pago de limpieza"));
+        esperar(400);
+        guardarDialogo(movimiento, "movimiento-caja");
+        cancelar(movimiento);
+
+        Window cierre = abrirDialogo(() -> this.<Button>nodo("btnCerrar").fire());
+        fx(() -> escribir(cierre, 0, "45000"));
+        esperar(400);
+        guardarDialogo(cierre, "cerrar-caja");
+        cancelar(cierre);
+
+        navegar(AppView.CAJA_HISTORIAL);
+        pantalla("caja-historial");
+    }
+
+    private void ventas() {
+
+        navegar(AppView.PUNTO_VENTA);
+        for (String codigo : List.of("BEB-001", "BEB-001", "ALM-004", "LAC-001", "GOL-001")) {
+            fx(() -> escribir("txtBuscar", datos.producto(codigo).getCodigoBarras()));
+            pulsar("btnAgregar");
+        }
+        fx(() -> escribir("txtPagaCon", "20000"));
+        esperar(500);
+        pantalla("punto-venta");
+
+        Window confirmar = abrirDialogo(() -> this.<Button>nodo("btnConfirmar").fire());
+        guardarDialogo(confirmar, "confirmar-venta");
+        cancelar(confirmar);
+        Window vaciar = abrirDialogo(() -> this.<Button>nodo("btnVaciar").fire());
+        aceptar(vaciar);
+
+        navegar(AppView.VENTA_LIST);
+        pantalla("ventas-listado");
+
+        Window detalle = abrirDialogo(() -> botonDeFila("tblVentas", "Ver detalle").fire());
+        guardarDialogo(detalle, "venta-detalle");
+        cancelar(detalle);
+
+        Window anular = abrirDialogo(() -> botonDeFila("tblVentas", "Anular").fire());
+        fx(() -> escribir(anular, 0, "Error en la carga: se cobró dos veces"));
+        esperar(300);
+        guardarDialogo(anular, "anular-venta");
+        cancelar(anular);
+
+        navegar(AppView.CLIENTE_LIST);
+        pantalla("clientes");
+
+        navegar(AppView.CLIENTE_FORM);
+        fx(() -> {
+            escribir("txtNumeroDocumento", "28999111");
+            escribir("txtNombre", "Sofía");
+            escribir("txtApellido", "Herrera");
+            escribir("txtTelefono", "351 655-4433");
+        });
+        pantalla("cliente-form");
+    }
+
+    private void productos() {
+
+        navegar(AppView.PRODUCTO_LIST);
+        pantalla("productos");
+
+        navegar(AppView.PRODUCTO_FORM);
+        fx(() -> {
+            escribir("txtCodigo", "BEB-004");
+            escribir("txtCodigoBarras", DatosDeEjemplo.ean13("779089500102"));
+            escribir("txtNombre", "Gaseosa naranja 2,25 L");
+            escribir("txtPrecioCompra", "1750");
+            escribir("txtPrecioVenta", "2550");
+            escribir("txtStockMinimo", "6");
+        });
+        pantalla("producto-form");
+
+        navegar(AppView.PROVEEDOR_FORM);
+        fx(() -> {
+            escribir("txtRazonSocial", "Mayorista La Esquina S.A.");
+            escribir("txtCuit", DatosDeEjemplo.cuit("3070111222"));
+            escribir("txtTelefono", "351 488-7766");
+            escribir("txtEmail", "ventas@laesquina.com.ar");
+        });
+        pantalla("proveedor-form");
+
+        navegar(AppView.ACTUALIZACION_PRECIOS);
+        fx(() -> {
+            escribir("txtPorcentaje", "8");
+            elegir("cmbCategoria", "Bebidas");
+        });
+        esperar(400);
+        pulsar("btnPrevisualizar");
+        cerrarDialogos();
+        pantalla("actualizar-precios");
+
+        navegar(AppView.ETIQUETAS);
+        fx(() -> {
+            elegir("cmbCategoria", "Lácteos");
+        });
+        pulsar("btnBuscar");
+        fx(() -> this.<TableView<?>>nodo("tblProductos").getSelectionModel().selectAll());
+        pulsar("btnAgregar");
+        pantalla("etiquetas");
+    }
+
+    private void inventario() {
+
+        navegar(AppView.STOCK_CONSULTA);
+        pantalla("stock");
+
+        Window entrada = abrirDialogo(() -> botonDeFila("tblStock", "Registrar entrada").fire());
+        fx(() -> escribir(entrada, 0, "12"));
+        fx(() -> escribir(entrada, 1, "Devolución de cliente"));
+        esperar(300);
+        guardarDialogo(entrada, "entrada-stock");
+        cancelar(entrada);
+
+        Window ajuste = abrirDialogo(() -> botonDeFila("tblStock", "Ajustar stock").fire());
+        fx(() -> {
+            escribir(ajuste, 0, "4");
+            ajuste.getScene().getRoot().lookupAll(".combo-box").stream()
+                    .map(n -> (ComboBox<?>) n)
+                    .findFirst()
+                    .ifPresent(combo -> combo.getSelectionModel().select(0));
+        });
+        esperar(300);
+        guardarDialogo(ajuste, "ajuste-stock");
+        cancelar(ajuste);
+
+        navegar(AppView.MOVIMIENTO_HISTORIAL);
+        pantalla("movimientos");
+    }
+
+    private void compras() {
+
+        navegar(AppView.COMPRA_LIST);
+        pantalla("compras");
+
+        navegar(AppView.COMPRA_FORM);
+        fx(() -> {
+            elegir("cmbProveedor", "Lácteos");
+            escribir("txtNumeroFactura", "A-0003-00001580");
+        });
+        for (String[] renglon : List.of(new String[]{"LAC-001", "48", "1100"}, new String[]{"LAC-002", "12", "1650"},
+                new String[]{"LAC-003", "12", "1900"})) {
+            fx(() -> {
+                escribir("txtBuscar", datos.producto(renglon[0]).getCodigoBarras());
+                escribir("txtCantidad", renglon[1]);
+                escribir("txtCosto", renglon[2]);
+            });
+            pulsar("btnAgregar");
+        }
+        fx(() -> this.<CheckBox>nodo("chkActualizarPrecios").setSelected(true));
+        pantalla("compra-form");
+    }
+
+    private void facturacion() {
+
+        navegar(AppView.FACTURACION_CONFIG);
+        pantalla("facturacion-config");
+
+        navegar(AppView.FACTURACION_PENDIENTES);
+        pantalla("comprobantes-pendientes");
+    }
+
+    private void reportesYBackup() {
+
+        navegar(AppView.REPORTES);
+        fx(() -> {
+            elegir("cmbReporte", "forma de pago");
+        });
+        esperar(500);
+        pulsar("btnActualizar");
+        cerrarDialogos();
+        pantalla("reportes");
+    }
+
+    // ------------------------------------------------------------------
+    // Capturas
+    // ------------------------------------------------------------------
+
+
+    /**
+     * Presiona un botón de la ventana principal sin esperar a que termine su
+     * acción (puede abrir un aviso, que bloquea) y cierra los avisos que abra.
+     */
+    private void pulsar(String id) {
+        Platform.runLater(() -> this.<Button>nodo(id).fire());
+        esperar(800);
+        cerrarDialogos();
+    }
+
+    private void navegar(AppView vista) {
+        cerrarDialogos();
+        Platform.runLater(() -> navigator.navigate(vista));
+        esperar(ESPERA_PANTALLA);
+        cerrarDialogos();
+    }
+
+    /** Captura la ventana principal, cerrando antes cualquier aviso que haya quedado abierto. */
+    private void pantalla(String nombre) {
+        esperar(400);
+        cerrarDialogos();
+        capturar(nombre, () -> fx(() -> guardar(ventana.getScene().getRoot(), nombre)));
+    }
+
+    private void guardarDialogo(Window dialogo, String nombre) {
+        if (dialogo == null) {
+            fallidas.add(nombre);
+            System.err.println("No se abrió el diálogo de " + nombre);
+            return;
+        }
+        esperar(ESPERA_DIALOGO);
+        capturar(nombre, () -> fx(() -> guardar(dialogo.getScene().getRoot(), nombre)));
+    }
+
+    private void capturar(String nombre, Runnable captura) {
+        try {
+            captura.run();
+            guardadas++;
+            System.out.println("Captura: " + nombre);
+        } catch (RuntimeException e) {
+            fallidas.add(nombre);
+            System.err.println("Falló la captura " + nombre + ": " + e);
+            e.printStackTrace();
+        }
+    }
+
+    /** En el hilo de JavaFX. */
+    private void guardar(Parent raiz, String nombre) {
+
+        WritableImage imagen = raiz.getScene().snapshot(null);
+        int ancho = (int) imagen.getWidth();
+        int alto = (int) imagen.getHeight();
+
+        BufferedImage salida = new BufferedImage(ancho, alto, BufferedImage.TYPE_INT_RGB);
+        PixelReader pixeles = imagen.getPixelReader();
+        for (int y = 0; y < alto; y++) {
+            for (int x = 0; x < ancho; x++) {
+                salida.setRGB(x, y, pixeles.getArgb(x, y));
+            }
+        }
+
+        try {
+            ImageIO.write(salida, "png", destino.resolve(nombre + ".png").toFile());
+        } catch (IOException e) {
+            throw new IllegalStateException("No se pudo guardar " + nombre, e);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Diálogos
+    // ------------------------------------------------------------------
+
+    /** Ejecuta la acción que abre un diálogo modal (sin esperarla: bloquea) y devuelve su ventana. */
+    private Window abrirDialogo(Runnable accion) {
+        Set<Window> antes = fx(() -> new HashSet<>(Window.getWindows()));
+        Platform.runLater(() -> {
+            try {
+                accion.run();
+            } catch (RuntimeException e) {
+                System.err.println("No se pudo abrir el diálogo: " + e);
+            }
+        });
+        return esperarVentanaNueva(antes, 10_000);
+    }
+
+
+    private Window esperarVentanaNueva(Set<Window> antes, long milisegundos) {
+        long limite = System.currentTimeMillis() + milisegundos;
+        while (System.currentTimeMillis() < limite) {
+            Window nueva = fx(() -> Window.getWindows().stream()
+                    .filter(w -> !antes.contains(w) && w.isShowing() && w != ventana && w.getScene() != null)
+                    .reduce((primera, segunda) -> segunda)
+                    .orElse(null));
+            if (nueva != null) {
+                esperar(ESPERA_DIALOGO);
+                return nueva;
+            }
+            esperar(150);
+        }
+        return null;
+    }
+
+    private Window dialogoAbierto() {
+        return Window.getWindows().stream()
+                .filter(w -> w != ventana && w.isShowing() && w.getScene() != null
+                        && w.getScene().getRoot() instanceof DialogPane)
+                .reduce((primera, segunda) -> segunda)
+                .orElse(null);
+    }
+
+    /** Cierra los avisos que hayan quedado abiertos (por ejemplo, "Operación realizada"). */
+    private void cerrarDialogos() {
+        esperar(300);
+        for (int i = 0; i < 5; i++) {
+            Window dialogo = fx(this::dialogoAbierto);
+            if (dialogo == null) {
+                return;
+            }
+            cancelar(dialogo);
+        }
+    }
+
+    /** Cancela el diálogo; si no tiene un botón de cancelar, lo acepta (avisos con un solo botón). */
+    private void cancelar(Window dialogo) {
+        presionar(dialogo, tipo -> tipo.getButtonData().isCancelButton()
+                || tipo.getButtonData() == ButtonData.NO);
+    }
+
+    private void aceptar(Window dialogo) {
+        presionar(dialogo, tipo -> tipo.getButtonData().isDefaultButton()
+                || tipo.getButtonData() == ButtonData.OK_DONE || tipo.getButtonData() == ButtonData.YES);
+    }
+
+    private void presionar(Window dialogo, Predicate<ButtonType> preferido) {
+
+        if (dialogo == null) {
+            return;
+        }
+
+        Platform.runLater(() -> {
+            if (dialogo.getScene() != null && dialogo.getScene().getRoot() instanceof DialogPane pane) {
+                List<ButtonType> tipos = pane.getButtonTypes();
+                ButtonType elegido = tipos.stream().filter(preferido).findFirst()
+                        .orElse(tipos.size() == 1 ? tipos.get(0) : null);
+                if (elegido != null && pane.lookupButton(elegido) instanceof Button boton) {
+                    boton.fire();
+                    return;
+                }
+            }
+            dialogo.hide();
+        });
+
+        esperarHasta(() -> fx(() -> !dialogo.isShowing()), 10_000, "que se cierre un diálogo");
+        esperar(400);
+    }
+
+    // ------------------------------------------------------------------
+    // Controles
+    // ------------------------------------------------------------------
+
+    /** Un nodo de la ventana principal, por su fx:id. En el hilo de JavaFX. */
+    @SuppressWarnings("unchecked")
+    private <T extends Node> T nodo(String id) {
+        Node nodo = ventana.getScene().lookup("#" + id);
+        if (nodo == null) {
+            throw new IllegalStateException("No está el control #" + id + " en la pantalla.");
+        }
+        return (T) nodo;
+    }
+
+    /** En el hilo de JavaFX. Si el campo no existe en la pantalla, sigue sin él. */
+    private void escribir(String id, String texto) {
+        Node nodo = ventana.getScene().lookup("#" + id);
+        if (nodo instanceof TextInputControl campo) {
+            campo.setText(texto);
+        } else {
+            System.err.println("No está el campo #" + id);
+        }
+    }
+
+    /**
+     * Elige en una lista desplegable el primer elemento cuyo texto (el que se
+     * ve en pantalla) contiene el indicado. En el hilo de JavaFX.
+     */
+    private void elegir(String id, String texto) {
+        ComboBox<Object> combo = nodo(id);
+        combo.getItems().stream()
+                .filter(item -> {
+                    String visible = combo.getConverter() != null
+                            ? combo.getConverter().toString(item)
+                            : Objects.toString(item);
+                    return visible != null && visible.contains(texto);
+                })
+                .findFirst()
+                .ifPresentOrElse(combo::setValue, () -> System.err.println("No está \"" + texto + "\" en #" + id));
+    }
+
+    /** Escribe en el n-ésimo campo de texto de un diálogo. En el hilo de JavaFX. */
+    private void escribir(Window dialogo, int indice, String texto) {
+        if (dialogo == null) {
+            return;
+        }
+        List<TextInputControl> campos = dialogo.getScene().getRoot().lookupAll(".text-input").stream()
+                .filter(n -> n instanceof TextInputControl && n.isVisible() && !((TextInputControl) n).isDisabled()
+                        && ((TextInputControl) n).isEditable())
+                .map(n -> (TextInputControl) n)
+                .toList();
+        if (indice < campos.size()) {
+            campos.get(indice).setText(texto);
+        }
+    }
+
+    /** El botón de acción (por su tooltip) de la primera fila de la tabla que lo tenga. En el hilo de JavaFX. */
+    private Button botonDeFila(String tablaId, String tooltip) {
+        TableView<?> tabla = nodo(tablaId);
+        return tabla.lookupAll(".btn-icon").stream()
+                .filter(n -> n instanceof Button b && b.getTooltip() != null && tooltip.equals(b.getTooltip().getText())
+                        && b.isVisible())
+                .map(n -> (Button) n)
+                .min((a, b) -> Double.compare(a.localToScene(0, 0).getY(), b.localToScene(0, 0).getY()))
+                .orElseThrow(() -> new IllegalStateException("No hay un botón \"" + tooltip + "\" en #" + tablaId));
+    }
+
+    // ------------------------------------------------------------------
+    // Hilos
+    // ------------------------------------------------------------------
+
+    private <T> T fx(Callable<T> trabajo) {
+        CompletableFuture<T> resultado = new CompletableFuture<>();
+        Platform.runLater(() -> {
+            try {
+                resultado.complete(trabajo.call());
+            } catch (Throwable e) {
+                resultado.completeExceptionally(e);
+            }
+        });
+        try {
+            return resultado.get(60, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            Throwable causa = e.getCause() != null ? e.getCause() : e;
+            throw causa instanceof RuntimeException runtime ? runtime : new IllegalStateException(causa);
+        }
+    }
+
+    private void fx(Runnable trabajo) {
+        fx(() -> {
+            trabajo.run();
+            return null;
+        });
+    }
+
+    private void esperarHasta(Callable<Boolean> condicion, long milisegundos, String que) {
+        long limite = System.currentTimeMillis() + milisegundos;
+        while (System.currentTimeMillis() < limite) {
+            try {
+                if (Boolean.TRUE.equals(condicion.call())) {
+                    return;
+                }
+            } catch (Exception e) {
+                // Todavía no.
+            }
+            esperar(200);
+        }
+        throw new IllegalStateException("Se esperó demasiado " + que + ".");
+    }
+
+    private static void esperar(long milisegundos) {
+        try {
+            Thread.sleep(milisegundos);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
+}

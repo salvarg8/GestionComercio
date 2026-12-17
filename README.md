@@ -43,6 +43,8 @@ violación corta la compilación.
 | `src/test`                           | Tests unitarios y de integración                       |
 | `scripts/migracion`                  | Script para pasar datos de SQLite a PostgreSQL         |
 | `scripts/instalador`                 | Instalador de Windows (jpackage + Inno Setup)          |
+| `scripts/manual`                     | Capturas de pantalla del manual de usuario             |
+| `docs/manual`                        | Manual de usuario: capítulos en Markdown y capturas    |
 | `data/` (no versionada)              | Datos locales: logos subidos, base SQLite anterior     |
 
 ## Base de datos para desarrollo
@@ -147,6 +149,8 @@ Queda en `target\instalador\salida\`. El script:
    (`-VersionPostgres`, por defecto 17.12) a `scripts\instalador\descargas` (no
    se versiona) y verifica la firma de EnterpriseDB.
 5. Compila [GestionComercio.iss](scripts/instalador/GestionComercio.iss).
+6. Genera el manual de usuario en PDF (`Manual de usuario - GestionComercio
+   <versión>.pdf`), para entregarlo junto con el instalador.
 
 La versión es la del `pom.xml` (`<version>`): la usan el instalador, Windows
 ("Aplicaciones instaladas") y la aplicación, que la muestra en el login y en el
@@ -629,6 +633,27 @@ de prueba; para no depender de eso, emitir una licencia para la PC de desarrollo
 
 Limitación conocida: sin conexión no se puede revocar una licencia. Una licencia
 reemplazada sigue siendo válida en otra base que la tenga activada.
+
+## Manual de usuario (COM39)
+
+El manual para el comerciante y sus empleados está en
+[docs/manual](docs/manual): un capítulo en Markdown por tema (el orden lo da
+`capitulos.txt`) y sus capturas en `img/`. Maven copia la carpeta a los
+recursos y la aplicación arma el PDF al presionar **Ayuda** en el menú o
+**F1** (`ManualUsuario`, con commonmark y openhtmltopdf); lo guarda en la
+carpeta temporal del usuario y lo reabre mientras no cambie. El script del
+instalador deja también el PDF junto al instalador.
+
+Las capturas se regeneran solas cuando cambian las pantallas (requiere Docker:
+levanta la aplicación contra un PostgreSQL vacío con datos de ejemplo y la
+recorre):
+
+```powershell
+.\scripts\manual\generar-capturas.ps1
+```
+
+Las del sitio de ARCA se sacan a mano. Cómo escribir y mantener el manual:
+[docs/manual/README.md](docs/manual/README.md).
 
 ## Ejecutar
 

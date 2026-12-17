@@ -32,7 +32,8 @@
 
       <TextField fx:id="txtPasswordVisible" layoutX="63.0" layoutY="310.0" prefWidth="272.0" visible="false" managed="false"/>
 
-      <Label fx:id="lblVersion" styleClass="login-footer" AnchorPane.bottomAnchor="4.0" AnchorPane.rightAnchor="10.0" />
+      <!-- Las anclas se miden desde dentro del relleno del panel (30 px, login.css): en negativo, la versión queda en la esquina. -->
+      <Label fx:id="lblVersion" styleClass="login-footer" AnchorPane.bottomAnchor="-22.0" AnchorPane.rightAnchor="-18.0" />
 
 
    </children>
