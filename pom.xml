@@ -29,9 +29,14 @@
 
         <mapstruct.version>1.6.3</mapstruct.version>
 
-        <pdfbox.version>3.0.5</pdfbox.version>
+        <!-- La misma que usa openhtmltopdf (manual de usuario), para no mezclar versiones de PDFBox. -->
+        <pdfbox.version>3.0.8</pdfbox.version>
 
         <poi.version>5.4.1</poi.version>
+
+        <commonmark.version>0.33.0</commonmark.version>
+
+        <openhtmltopdf.version>1.2.8</openhtmltopdf.version>
 
         <bouncycastle.version>1.80</bouncycastle.version>
 
@@ -110,6 +115,28 @@
             <groupId>org.apache.pdfbox</groupId>
             <artifactId>pdfbox</artifactId>
             <version>${pdfbox.version}</version>
+        </dependency>
+
+        <!-- ===================================== -->
+        <!-- Manual de usuario: Markdown a PDF (COM39) -->
+        <!-- ===================================== -->
+
+        <dependency>
+            <groupId>org.commonmark</groupId>
+            <artifactId>commonmark</artifactId>
+            <version>${commonmark.version}</version>
+        </dependency>
+
+        <dependency>
+            <groupId>org.commonmark</groupId>
+            <artifactId>commonmark-ext-gfm-tables</artifactId>
+            <version>${commonmark.version}</version>
+        </dependency>
+
+        <dependency>
+            <groupId>io.github.openhtmltopdf</groupId>
+            <artifactId>openhtmltopdf-pdfbox</artifactId>
+            <version>${openhtmltopdf.version}</version>
         </dependency>
 
         <!-- ===================================== -->
@@ -275,6 +302,75 @@
                     </annotationProcessorPaths>
 
                 </configuration>
+
+            </plugin>
+
+            <!-- ========================== -->
+            <!-- Manual de usuario (COM39)  -->
+            <!-- ========================== -->
+
+            <!--
+                Los capítulos y las capturas de docs/manual viajan dentro de la
+                aplicación: el botón Ayuda arma el PDF con ellos. Es una ejecución
+                aparte para no reemplazar los recursos (y el filtrado de
+                application.properties) que define spring-boot-starter-parent.
+            -->
+            <plugin>
+
+                <groupId>org.apache.maven.plugins</groupId>
+
+                <artifactId>maven-resources-plugin</artifactId>
+
+                <executions>
+
+                    <execution>
+
+                        <id>manual-de-usuario</id>
+
+                        <phase>process-resources</phase>
+
+                        <goals>
+
+                            <goal>copy-resources</goal>
+
+                        </goals>
+
+                        <configuration>
+
+                            <outputDirectory>${project.build.outputDirectory}/org/gestionComercio/manual</outputDirectory>
+
+                            <resources>
+
+                                <resource>
+
+                                    <directory>docs/manual</directory>
+
+                                    <includes>
+
+                                        <include>capitulos.txt</include>
+
+                                        <include>*.md</include>
+
+                                        <include>img/*.png</include>
+
+                                    </includes>
+
+                                    <!-- Notas para quien mantiene el manual: no son un capítulo. -->
+                                    <excludes>
+
+                                        <exclude>README.md</exclude>
+
+                                    </excludes>
+
+                                </resource>
+
+                            </resources>
+
+                        </configuration>
+
+                    </execution>
+
+                </executions>
 
             </plugin>
 

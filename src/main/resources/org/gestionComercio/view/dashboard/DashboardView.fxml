@@ -121,6 +121,8 @@
 
             <Separator />
 
+            <Button fx:id="btnAyuda" maxWidth="Infinity" styleClass="menu-button" text="Ayuda  (F1)" />
+
             <Button fx:id="btnCambiarPassword" maxWidth="Infinity" styleClass="menu-button" text="Cambiar contraseña" />
 
             <Button fx:id="btnCerrarSesion" maxWidth="Infinity" styleClass="logout-button" text="Cerrar sesión"/>

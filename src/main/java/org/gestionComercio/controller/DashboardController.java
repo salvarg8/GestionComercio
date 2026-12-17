@@ -8,12 +8,15 @@ import javafx.scene.Cursor;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.Tooltip;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.StackPane;
 import lombok.RequiredArgsConstructor;
 import org.gestionComercio.config.VersionAplicacion;
 import org.gestionComercio.controller.base.AbstractController;
 import org.gestionComercio.controller.licencia.CambiosLicencia;
 import org.gestionComercio.licencia.EstadoLicencia;
+import org.gestionComercio.manual.ManualUsuario;
 import org.gestionComercio.navigation.AppView;
 import org.gestionComercio.navigation.Navigator;
 import org.gestionComercio.security.SesionUsuario;
@@ -34,6 +37,7 @@ public class DashboardController extends AbstractController {
     private final LicenciaService licenciaService;
     private final CambiosLicencia cambiosLicencia;
     private final RecuperacionCobrosQr recuperacionCobrosQr;
+    private final ManualUsuario manualUsuario;
 
     /** Referencia fuerte: se registra como WeakChangeListener para no retener el dashboard de sesiones anteriores. */
     private final ChangeListener<EstadoLicencia> alCambiarLicencia = (obs, anterior, estado) -> {
@@ -101,6 +105,9 @@ public class DashboardController extends AbstractController {
 
     @FXML
     private Label lblVersion;
+
+    @FXML
+    private Button btnAyuda;
 
     @FXML
     private Button btnCambiarPassword;
@@ -192,6 +199,20 @@ public class DashboardController extends AbstractController {
         btnReportes.setOnAction(e -> navigator.navigate(AppView.REPORTES));
 
         btnConfiguracion.setOnAction(e -> navigator.navigate(AppView.CONFIGURACION));
+
+        btnAyuda.setOnAction(e -> manualUsuario.abrir());
+
+        // F1 abre el manual desde cualquier pantalla de la ventana principal.
+        contentPane.sceneProperty().addListener((obs, anterior, escena) -> {
+            if (escena != null) {
+                escena.addEventFilter(KeyEvent.KEY_PRESSED, evento -> {
+                    if (evento.getCode() == KeyCode.F1) {
+                        evento.consume();
+                        manualUsuario.abrir();
+                    }
+                });
+            }
+        });
 
         btnCambiarPassword.setOnAction(e -> navigator.navigate(AppView.CAMBIAR_PASSWORD));
 

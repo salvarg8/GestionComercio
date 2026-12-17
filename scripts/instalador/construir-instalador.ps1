@@ -11,8 +11,11 @@
        seguridad") para instalarlos con la aplicación.
     4. Descarga (una sola vez) el instalador oficial de PostgreSQL 17 y verifica su firma.
     5. Compila GestionComercio.iss con Inno Setup.
+    6. Genera el manual de usuario en PDF, para entregarlo junto con el
+       instalador (la aplicación lo abre también desde Ayuda).
 
     Resultado: target\instalador\salida\GestionComercio-<versión>-instalador.exe
+    y "Manual de usuario - GestionComercio <versión>.pdf".
 
     Requisitos: JDK 21 (con jpackage), Maven, Inno Setup 6 y pgsql\bin con las
     herramientas de PostgreSQL 17.
@@ -234,5 +237,13 @@ Ejecutar $iscc @(
     (Join-Path $PSScriptRoot "$Nombre.iss")
 )
 
+Paso 'Generando el manual de usuario en PDF'
+$manual = Join-Path $salida "Manual de usuario - $Nombre $version.pdf"
+Ejecutar (Join-Path $jdk 'bin\java.exe') @(
+    '-cp', (Join-Path $Destino 'app\*'),
+    'org.gestionComercio.manual.GeneradorManualPdf', $manual, $version
+)
+
 $resultado = Join-Path $salida "$Nombre-$version-instalador.exe"
 Write-Host "`nListo: $resultado ($([Math]::Round((Get-Item $resultado).Length / 1MB)) MB)" -ForegroundColor Green
+Write-Host "Manual: $manual" -ForegroundColor Green

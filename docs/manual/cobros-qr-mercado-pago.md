@@ -1,8 +1,5 @@
 # Cobrar con QR de Mercado Pago
 
-> Capítulo del manual de usuario (COM39). Mientras el manual no exista
-> completo, este capítulo se usa por separado.
-
 Con el cobro con QR, el cliente paga escaneando un código con la app de
 Mercado Pago y el sistema **registra la venta sólo cuando Mercado Pago confirma
 el pago**. No hace falta mirar el celular del cliente ni la cuenta de Mercado
@@ -13,7 +10,8 @@ licencia tiene que incluir el módulo **Cobro con QR**.
 
 ## 1. Configuración (una sola vez)
 
-La hace un administrador (permiso "Configurar los cobros con QR de Mercado Pago", módulo Cobros con QR de Roles) desde
+La hace un administrador (permiso "Configurar los cobros con QR de Mercado
+Pago", módulo Cobros con QR de Roles) desde
 **Configuración › Mercado Pago**. La pantalla guía los pasos en orden:
 
 1. **Clave del token.** Se elige una clave de al menos 8 caracteres. Protege el
@@ -34,6 +32,8 @@ La hace un administrador (permiso "Configurar los cobros con QR de Mercado Pago"
 6. **Habilitar** los cobros con QR.
 
 En cada PC nueva sólo hay que escribir la clave del token y elegir su caja.
+
+![Configuración de los cobros con QR de Mercado Pago](img/mercadopago-config.png)
 
 ## 2. Cobrar una venta
 

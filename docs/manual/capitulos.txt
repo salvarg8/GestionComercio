@@ -1,0 +1,14 @@
+# Capítulos del manual de usuario, en orden (uno por renglón).
+# El botón Ayuda de la aplicación arma el PDF con estos archivos.
+introduccion.md
+primeros-pasos.md
+caja.md
+ventas.md
+productos.md
+inventario.md
+compras.md
+facturacion-electronica.md
+cobros-qr-mercado-pago.md
+reportes.md
+copias-de-seguridad.md
+preguntas-frecuentes.md
