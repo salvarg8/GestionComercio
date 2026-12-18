@@ -319,6 +319,136 @@ class MigracionesIntegrationTest {
         }
     }
 
+    @Test
+    @DisplayName("V16 carga las ventas pendientes: el saldo de cada cliente es la suma de sus ventas pendientes")
+    void cuentaCorrienteSobreBaseExistente() {
+        // En un esquema aparte: hasta V15, se cargan clientes y ventas y recién entonces se aplica V16.
+        String esquema = "prueba_v16";
+        String e = esquema + ".";
+
+        try {
+            flyway(esquema).target("15").load().migrate();
+
+            long empresa = jdbc.queryForObject("insert into " + e + "empresas (estado_registro, fecha_creacion, "
+                    + "fecha_modificacion, razon_social, cuit, condicion_iva) values ('ACTIVO', now(), now(), "
+                    + "'Empresa', '30000000007', 'RESPONSABLE_INSCRIPTO') returning id", Long.class);
+            long rol = jdbc.queryForObject("insert into " + e + "roles (estado_registro, fecha_creacion, "
+                    + "fecha_modificacion, nombre) values ('ACTIVO', now(), now(), 'ADMIN') returning id", Long.class);
+            long usuario = jdbc.queryForObject("insert into " + e + "usuarios (estado_registro, fecha_creacion, "
+                    + "fecha_modificacion, usuario, password, nombre, apellido, estado_usuario, empresa_id, rol_id, "
+                    + "tipo_documento, documento) values ('ACTIVO', now(), now(), 'cajero', 'x', 'Ana', 'Pérez', "
+                    + "'ACTIVO', ?, ?, 'DNI', '1') returning id", Long.class, empresa, rol);
+
+            String cliente = "insert into " + e + "clientes (estado_registro, fecha_creacion, fecha_modificacion, "
+                    + "nombre, tipo_documento, numero_documento, condicion_iva) values ('ACTIVO', now(), now(), ?, "
+                    + "'DNI', ?, 'CONSUMIDOR_FINAL') returning id";
+            long conTickets = jdbc.queryForObject(cliente, Long.class, "Con tickets", "1");
+            long conFactura = jdbc.queryForObject(cliente, Long.class, "Con factura", "2");
+            long alDia = jdbc.queryForObject(cliente, Long.class, "Al día", "3");
+
+            String venta = "insert into " + e + "ventas (estado_registro, fecha_creacion, fecha_modificacion, "
+                    + "fecha, tipo_comprobante, numero_comprobante, subtotal, descuento, total, forma_pago, "
+                    + "estado_venta, cliente_id, usuario_id) values ('ACTIVO', now(), now(), "
+                    + "now() - make_interval(days => ?), ?, ?, ?, 0, ?, ?, ?, ?, " + usuario + ") returning id";
+
+            long ticket1 = jdbc.queryForObject(venta, Long.class,
+                    5, "TICKET", 1, 1000, 1000, "CUENTA_CORRIENTE", "PENDIENTE", conTickets);
+            long ticket2 = jdbc.queryForObject(venta, Long.class,
+                    3, "TICKET", 2, 500.50, 500.50, "CUENTA_CORRIENTE", "PENDIENTE", conTickets);
+            jdbc.queryForObject(venta, Long.class, 2, "TICKET", 3, 300, 300, "EFECTIVO", "PAGADA", conTickets);
+            long factura = jdbc.queryForObject(venta, Long.class,
+                    1, "FACTURA_B", null, 2000, 2000, "CUENTA_CORRIENTE", "PENDIENTE", conFactura);
+            jdbc.queryForObject(venta, Long.class, 1, "TICKET", 4, 700, 700, "TARJETA_DEBITO", "PAGADA", alDia);
+            // Sin cliente o sin importe: no se cargan.
+            jdbc.queryForObject(venta, Long.class, 1, "TICKET", 5, 900, 900, "CUENTA_CORRIENTE", "PENDIENTE", null);
+            jdbc.queryForObject(venta, Long.class, 1, "REMITO", 1, 0, 0, "CUENTA_CORRIENTE", "PENDIENTE", alDia);
+            // Una venta en cuenta corriente ya anulada no se debe.
+            long anulada = jdbc.queryForObject(venta, Long.class,
+                    1, "TICKET", 6, 800, 800, "CUENTA_CORRIENTE", "PENDIENTE", conTickets);
+            jdbc.update("update " + e + "ventas set estado_venta = 'ANULADA', fecha_anulacion = now(), "
+                    + "motivo_anulacion = 'Error', usuario_anulacion_id = ? where id = ?", usuario, anulada);
+
+            jdbc.update("insert into " + e + "comprobantes_arca (estado_registro, fecha_creacion, "
+                    + "fecha_modificacion, venta_id, tipo_comprobante, estado, ambiente, cuit_emisor, punto_venta, "
+                    + "numero, fecha, importe_total) values ('ACTIVO', now(), now(), ?, 'FACTURA_B', 'ENVIADO', "
+                    + "'HOMOLOGACION', '30000000007', 3, 123, current_date, 2000)", factura);
+
+            flyway(esquema).load().migrate();
+
+            // Criterio de aceptación: saldo de cada cliente = suma de sus ventas pendientes.
+            assertEquals(0, jdbc.queryForObject("select count(*) from " + e + "clientes c where "
+                    + "(select coalesce(sum(m.importe), 0) from " + e + "movimientos_cuenta_corriente m "
+                    + "where m.cliente_id = c.id) <> "
+                    + "(select coalesce(sum(v.total), 0) from " + e + "ventas v "
+                    + "where v.cliente_id = c.id and v.estado_venta = 'PENDIENTE')", Integer.class));
+
+            String saldo = "select coalesce(sum(importe), 0) from " + e + "movimientos_cuenta_corriente "
+                    + "where cliente_id = ?";
+            assertEquals(0, new java.math.BigDecimal("1500.50")
+                    .compareTo(jdbc.queryForObject(saldo, java.math.BigDecimal.class, conTickets)));
+            assertEquals(0, new java.math.BigDecimal("2000")
+                    .compareTo(jdbc.queryForObject(saldo, java.math.BigDecimal.class, conFactura)));
+            assertEquals(0, jdbc.queryForObject("select count(*) from " + e + "movimientos_cuenta_corriente "
+                    + "where cliente_id = ?", Integer.class, alDia));
+
+            // Un movimiento de venta por venta pendiente, del más viejo al más nuevo, con su referencia.
+            List<String> movimientos = jdbc.queryForList("select tipo || '|' || venta_id || '|' || descripcion "
+                    + "|| '|' || usuario_id from " + e + "movimientos_cuenta_corriente order by id", String.class);
+            assertEquals(List.of(
+                    "VENTA|" + ticket1 + "|Ticket N° 00000001|" + usuario,
+                    "VENTA|" + ticket2 + "|Ticket N° 00000002|" + usuario,
+                    "VENTA|" + factura + "|Factura B N° 0003-00000123|" + usuario), movimientos);
+            assertEquals(0, jdbc.queryForObject("select count(*) from " + e + "movimientos_cuenta_corriente m "
+                    + "join " + e + "ventas v on v.id = m.venta_id where m.fecha <> v.fecha", Integer.class));
+
+            // Ningún movimiento se edita ni se borra.
+            assertThrows(DataIntegrityViolationException.class, () -> jdbc.update("update " + e
+                    + "movimientos_cuenta_corriente set importe = 1 where venta_id = ?", ticket1));
+            assertThrows(DataIntegrityViolationException.class, () -> jdbc.update("delete from " + e
+                    + "movimientos_cuenta_corriente where venta_id = ?", ticket1));
+
+            // Restricciones: signo por tipo, forma de pago sólo en pagos, una venta suma deuda una vez,
+            // cada movimiento se anula una sola vez y con la venta que anula.
+            String movimiento = "insert into " + e + "movimientos_cuenta_corriente (estado_registro, "
+                    + "fecha_creacion, fecha_modificacion, cliente_id, tipo, importe, fecha, descripcion, venta_id, "
+                    + "forma_pago, movimiento_anulado_id, usuario_id) values ('ACTIVO', now(), now(), "
+                    + conTickets + ", ?, ?, now(), 'Movimiento', ?, ?, ?, " + usuario + ")";
+            long ventaTicket1 = jdbc.queryForObject("select id from " + e + "movimientos_cuenta_corriente "
+                    + "where venta_id = ?", Long.class, ticket1);
+
+            assertThrows(DataIntegrityViolationException.class,
+                    () -> jdbc.update(movimiento, "PAGO", 100, null, "EFECTIVO", null));
+            assertThrows(DataIntegrityViolationException.class,
+                    () -> jdbc.update(movimiento, "PAGO", -100, null, null, null));
+            assertThrows(DataIntegrityViolationException.class,
+                    () -> jdbc.update(movimiento, "PAGO", -100, null, "CUENTA_CORRIENTE", null));
+            assertThrows(DataIntegrityViolationException.class,
+                    () -> jdbc.update(movimiento, "RECARGO", 100, null, "EFECTIVO", null));
+            assertThrows(DataIntegrityViolationException.class,
+                    () -> jdbc.update(movimiento, "RECARGO", -100, null, null, null));
+            assertThrows(DataIntegrityViolationException.class,
+                    () -> jdbc.update(movimiento, "VENTA", 1000, ticket1, null, null));
+            assertThrows(DataIntegrityViolationException.class,
+                    () -> jdbc.update(movimiento, "ANULACION_VENTA", -1000, null, null, ventaTicket1));
+            assertThrows(DataIntegrityViolationException.class,
+                    () -> jdbc.update(movimiento, "ANULACION_VENTA", -1000, ticket1, null, null));
+
+            assertEquals(1, jdbc.update(movimiento, "PAGO", -100, null, "EFECTIVO", null));
+            assertEquals(1, jdbc.update(movimiento, "RECARGO", 100, null, null, null));
+            assertEquals(1, jdbc.update(movimiento, "ANULACION_VENTA", -1000, ticket1, null, ventaTicket1));
+            assertThrows(DataIntegrityViolationException.class,
+                    () -> jdbc.update(movimiento, "ANULACION_VENTA", -1000, ticket1, null, ventaTicket1));
+
+            // Límite de crédito: opcional y no negativo.
+            assertEquals(1, jdbc.update("update " + e + "clientes set limite_credito = 0 where id = ?", alDia));
+            assertThrows(DataIntegrityViolationException.class, () -> jdbc.update("update " + e
+                    + "clientes set limite_credito = -1 where id = ?", alDia));
+            assertEquals(1, jdbc.update("update " + e + "clientes set limite_credito = null where id = ?", alDia));
+        } finally {
+            jdbc.execute("drop schema if exists " + esquema + " cascade");
+        }
+    }
+
     private FluentConfiguration flyway(String esquema) {
         return Flyway.configure()
                 .dataSource(dataSource)
