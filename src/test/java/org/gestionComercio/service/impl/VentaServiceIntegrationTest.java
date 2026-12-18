@@ -7,6 +7,8 @@ import org.apache.pdfbox.text.PDFTextStripper;
 import org.gestionComercio.config.AuditorProvider;
 import org.gestionComercio.config.JpaAuditingConfig;
 import org.gestionComercio.dto.cliente.ClienteDto;
+import org.gestionComercio.dto.cuentacorriente.MovimientoCuentaCorrienteDto;
+import org.gestionComercio.dto.cuentacorriente.PagoCuentaCorrienteDto;
 import org.gestionComercio.dto.producto.ProductoDto;
 import org.gestionComercio.dto.venta.DetalleVentaDto;
 import org.gestionComercio.dto.venta.ResumenVentas;
@@ -36,6 +38,7 @@ import org.gestionComercio.enums.PermisoCodigo;
 import org.gestionComercio.enums.TipoComprobante;
 import org.gestionComercio.enums.TipoDocumento;
 import org.gestionComercio.enums.TipoMovimientoCaja;
+import org.gestionComercio.enums.TipoMovimientoCuentaCorriente;
 import org.gestionComercio.enums.UnidadMedida;
 import org.gestionComercio.exception.AuthorizationException;
 import org.gestionComercio.exception.BusinessException;
@@ -57,6 +60,7 @@ import org.gestionComercio.repository.NumeradorComprobanteRepository;
 import org.gestionComercio.repository.VentaRepository;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.ComprobanteVentaService;
+import org.gestionComercio.service.CuentaCorrienteService;
 import org.gestionComercio.service.InventarioService;
 import org.gestionComercio.service.VentaService;
 import org.gestionComercio.licencia.ModulosTodosHabilitados;
@@ -124,6 +128,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         DetalleVentaMapperImpl.class,
         ProductoMapperImpl.class,
         ClienteMapperImpl.class,
+        LibroCuentaCorriente.class,
+        CuentaCorrienteServiceImpl.class,
         InventarioServiceImpl.class,
         InventarioComprobanteServiceImpl.class,
         RegistradorMovimientosInventario.class,
@@ -141,6 +147,9 @@ class VentaServiceIntegrationTest {
 
     @Autowired
     private ComprobanteVentaService comprobanteVentaService;
+
+    @Autowired
+    private CuentaCorrienteService cuentaCorrienteService;
 
     @Autowired
     private InventarioService inventarioService;
@@ -772,6 +781,222 @@ class VentaServiceIntegrationTest {
 
         assertThat(estadoDe(ventaId)).isEqualTo(EstadoVenta.ANULADA);
         assertThat(stockDe(gaseosa)).isEqualByComparingTo("10");
+    }
+
+    // ------------------------------------------------------------------
+    // Cuenta corriente (COM59)
+    // ------------------------------------------------------------------
+
+    private VentaDto ventaEnCuentaCorriente(Long clienteId, Long productoId, String cantidad) {
+        VentaDto dto = venta(FormaPago.CUENTA_CORRIENTE, renglon(productoId, cantidad));
+        dto.setClienteId(clienteId);
+        return ventaService.registrar(dto);
+    }
+
+    private void pagar(Long clienteId, String importe) {
+        cuentaCorrienteService.registrarPago(PagoCuentaCorrienteDto.builder()
+                .clienteId(clienteId).importe(new BigDecimal(importe)).formaPago(FormaPago.TRANSFERENCIA).build());
+    }
+
+    @Test
+    @DisplayName("Una venta en cuenta corriente suma su total a la deuda del cliente y no mueve caja")
+    void cuentaCorrienteSumaDeuda() {
+        Long cajaId = abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        Long clienteId = crearCliente(EstadoRegistro.ACTIVO);
+
+        VentaDto guardada = ventaEnCuentaCorriente(clienteId, gaseosa, "2");
+
+        assertThat(guardada.getEstadoVenta()).isEqualTo(EstadoVenta.PENDIENTE);
+        assertThat(guardada.getCajaId()).isEqualTo(cajaId);
+        assertThat(guardada.getDetalles()).hasSize(1);
+        assertThat(movimientosDeCaja(cajaId)).isEmpty();
+        assertThat(stockDe(gaseosa)).isEqualByComparingTo("8");
+
+        assertThat(cuentaCorrienteService.saldo(clienteId)).isEqualByComparingTo("3000.00");
+        List<MovimientoCuentaCorrienteDto> historial = cuentaCorrienteService.historial(clienteId);
+        assertThat(historial).singleElement().satisfies(m -> {
+            assertThat(m.getTipo()).isEqualTo(TipoMovimientoCuentaCorriente.VENTA);
+            assertThat(m.getImporte()).isEqualByComparingTo("3000.00");
+            assertThat(m.getVentaId()).isEqualTo(guardada.getId());
+            assertThat(m.getDescripcion()).isEqualTo(guardada.getComprobante());
+            assertThat(m.getUsuarioId()).isEqualTo(usuario.getId());
+        });
+    }
+
+    @Test
+    @DisplayName("En cuenta corriente sin cliente no se registra nada")
+    void cuentaCorrienteSinCliente() {
+        abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        long ventasAntes = ventaRepository.count();
+
+        assertThatThrownBy(() -> ventaService.registrar(venta(FormaPago.CUENTA_CORRIENTE, renglon(gaseosa, "1"))))
+                .isInstanceOfSatisfying(ValidationException.class, e ->
+                        assertThat(e.getValidationResult().getErrors())
+                                .extracting(err -> err.getField())
+                                .containsExactly("clienteId"));
+
+        assertThat(ventaRepository.count()).isEqualTo(ventasAntes);
+        assertThat(stockDe(gaseosa)).isEqualByComparingTo("10");
+    }
+
+    @Test
+    @DisplayName("El saldo a favor del cliente cubre la venta en cuenta corriente: queda pagada, o pendiente si no alcanza")
+    void saldoAFavorCubreLaVenta() {
+        abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        Long clienteId = crearCliente(EstadoRegistro.ACTIVO);
+        pagar(clienteId, "2000.00");
+
+        VentaDto cubierta = ventaEnCuentaCorriente(clienteId, gaseosa, "1");
+        VentaDto parcial = ventaEnCuentaCorriente(clienteId, gaseosa, "1");
+
+        assertThat(cubierta.getEstadoVenta()).isEqualTo(EstadoVenta.PAGADA);
+        assertThat(estadoDe(cubierta.getId())).isEqualTo(EstadoVenta.PAGADA);
+        assertThat(parcial.getEstadoVenta()).isEqualTo(EstadoVenta.PENDIENTE);
+        assertThat(cuentaCorrienteService.saldo(clienteId)).isEqualByComparingTo("1000.00");
+    }
+
+    @Test
+    @DisplayName("Una venta en cuenta corriente de total cero queda pagada y no suma deuda")
+    void cuentaCorrienteTotalCero() {
+        abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        Long clienteId = crearCliente(EstadoRegistro.ACTIVO);
+        VentaDto dto = venta(FormaPago.CUENTA_CORRIENTE, renglon(gaseosa, "1"));
+        dto.setClienteId(clienteId);
+        dto.setDescuento(new BigDecimal("1500.00"));
+
+        VentaDto guardada = ventaService.registrar(dto);
+
+        assertThat(guardada.getEstadoVenta()).isEqualTo(EstadoVenta.PAGADA);
+        assertThat(cuentaCorrienteService.historial(clienteId)).isEmpty();
+
+        ventaService.anular(guardada.getId(), "Error de carga");
+
+        assertThat(cuentaCorrienteService.historial(clienteId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Anular una venta en cuenta corriente pendiente descuenta su deuda con un movimiento de anulación")
+    void anularCuentaCorrienteRevierteDeuda() {
+        Long cajaId = abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        Long clienteId = crearCliente(EstadoRegistro.ACTIVO);
+        VentaDto venta = ventaEnCuentaCorriente(clienteId, gaseosa, "1");
+
+        VentaDto anulada = ventaService.anular(venta.getId(), "Venta duplicada");
+
+        assertThat(anulada.getEstadoVenta()).isEqualTo(EstadoVenta.ANULADA);
+        assertThat(stockDe(gaseosa)).isEqualByComparingTo("10");
+        assertThat(movimientosDeCaja(cajaId)).isEmpty();
+        assertThat(cuentaCorrienteService.saldo(clienteId)).isEqualByComparingTo("0");
+
+        List<MovimientoCuentaCorrienteDto> historial = cuentaCorrienteService.historial(clienteId);
+        assertThat(historial).extracting(MovimientoCuentaCorrienteDto::getTipo)
+                .containsExactly(TipoMovimientoCuentaCorriente.VENTA, TipoMovimientoCuentaCorriente.ANULACION_VENTA);
+        assertThat(historial.get(0).isAnulado()).isTrue();
+        assertThat(historial.get(1).getMovimientoAnuladoId()).isEqualTo(historial.get(0).getId());
+        assertThat(historial.get(1).getImporte()).isEqualByComparingTo("-1500.00");
+        assertThat(historial.get(1).getDescripcion())
+                .isEqualTo("Anulación de venta " + venta.getComprobante() + ": Venta duplicada");
+        assertThat(historial.get(1).getVentaEstado()).isEqualTo(EstadoVenta.ANULADA);
+    }
+
+    @Test
+    @DisplayName("Lo ya pagado de una venta anulada queda como saldo a favor y cubre la próxima venta")
+    void anularConPagoParcialDejaSaldoAFavor() {
+        abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        Long clienteId = crearCliente(EstadoRegistro.ACTIVO);
+        VentaDto venta = ventaEnCuentaCorriente(clienteId, gaseosa, "1");
+        pagar(clienteId, "1000.00");
+        assertThat(estadoDe(venta.getId())).isEqualTo(EstadoVenta.PENDIENTE);
+
+        ventaService.anular(venta.getId(), "Devolución");
+
+        assertThat(estadoDe(venta.getId())).isEqualTo(EstadoVenta.ANULADA);
+        assertThat(cuentaCorrienteService.saldo(clienteId)).isEqualByComparingTo("-1000.00");
+
+        Long caramelo = crearProducto("Caramelo", "800.00", "10", UnidadMedida.UNIDAD, true);
+        VentaDto siguiente = ventaEnCuentaCorriente(clienteId, caramelo, "1");
+
+        assertThat(siguiente.getEstadoVenta()).isEqualTo(EstadoVenta.PAGADA);
+        assertThat(cuentaCorrienteService.saldo(clienteId)).isEqualByComparingTo("-200.00");
+    }
+
+    @Test
+    @DisplayName("Anular una venta ya pagada libera lo pagado para la siguiente deuda")
+    void anularVentaPagadaCubreLaSiguiente() {
+        abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        Long clienteId = crearCliente(EstadoRegistro.ACTIVO);
+        VentaDto primera = ventaEnCuentaCorriente(clienteId, gaseosa, "1");
+        VentaDto segunda = ventaEnCuentaCorriente(clienteId, gaseosa, "1");
+        pagar(clienteId, "1500.00");
+        assertThat(estadoDe(primera.getId())).isEqualTo(EstadoVenta.PAGADA);
+        assertThat(estadoDe(segunda.getId())).isEqualTo(EstadoVenta.PENDIENTE);
+
+        VentaDto anulada = ventaService.anular(primera.getId(), "Devolución");
+
+        assertThat(anulada.getEstadoVenta()).isEqualTo(EstadoVenta.ANULADA);
+        assertThat(estadoDe(primera.getId())).isEqualTo(EstadoVenta.ANULADA);
+        assertThat(estadoDe(segunda.getId())).isEqualTo(EstadoVenta.PAGADA);
+        assertThat(cuentaCorrienteService.saldo(clienteId)).isEqualByComparingTo("0");
+    }
+
+    @Test
+    @DisplayName("Una venta en cuenta corriente anulada no se puede volver a anular ni deja dos anulaciones")
+    void anularCuentaCorrienteDosVeces() {
+        abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        Long clienteId = crearCliente(EstadoRegistro.ACTIVO);
+        Long ventaId = ventaEnCuentaCorriente(clienteId, gaseosa, "1").getId();
+        ventaService.anular(ventaId, "Venta duplicada");
+
+        assertThatThrownBy(() -> ventaService.anular(ventaId, "Otra vez"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("ya está anulada");
+
+        assertThat(cuentaCorrienteService.historial(clienteId)).hasSize(2);
+        assertThat(cuentaCorrienteService.saldo(clienteId)).isEqualByComparingTo("0");
+    }
+
+    @Test
+    @DisplayName("Anular una venta en cuenta corriente mientras se registra un pago del mismo cliente: van de a una")
+    void anulacionYPagoSimultaneos() throws Exception {
+        abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        Long clienteId = crearCliente(EstadoRegistro.ACTIVO);
+        Long primera = ventaEnCuentaCorriente(clienteId, gaseosa, "1").getId();
+        Long segunda = ventaEnCuentaCorriente(clienteId, gaseosa, "1").getId();
+
+        ExecutorService ejecutor = Executors.newFixedThreadPool(2);
+        CountDownLatch largada = new CountDownLatch(1);
+
+        try {
+            Future<?> anulacion = ejecutor.submit(() -> {
+                largada.await();
+                return ventaService.anular(primera, "Devolución");
+            });
+            Future<?> pago = ejecutor.submit(() -> {
+                largada.await();
+                pagar(clienteId, "1500.00");
+                return null;
+            });
+
+            largada.countDown();
+            anulacion.get(30, TimeUnit.SECONDS);
+            pago.get(30, TimeUnit.SECONDS);
+        } finally {
+            ejecutor.shutdownNow();
+        }
+
+        // Sea cual sea el orden, el pago termina cubriendo la única venta vigente.
+        assertThat(estadoDe(primera)).isEqualTo(EstadoVenta.ANULADA);
+        assertThat(estadoDe(segunda)).isEqualTo(EstadoVenta.PAGADA);
+        assertThat(cuentaCorrienteService.saldo(clienteId)).isEqualByComparingTo("0");
     }
 
     @Test

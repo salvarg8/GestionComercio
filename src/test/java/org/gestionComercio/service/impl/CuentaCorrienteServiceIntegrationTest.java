@@ -66,7 +66,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * historial, pagos imputados a las ventas más viejas, caja y anulaciones.
  *
  * <p>Las ventas en cuenta corriente se cargan directamente (venta pendiente y
- * su movimiento de deuda), porque venderlas desde el punto de venta es COM59.
+ * su movimiento de deuda), para probar los pagos sin pasar por el registro de
+ * ventas; venderlas y anularlas se prueba en {@link VentaServiceIntegrationTest}.
  */
 @DataJpaTest(properties = {
         "spring.jpa.hibernate.ddl-auto=validate",
@@ -77,6 +78,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Import({
         PostgresTestcontainersConfig.class,
         CuentaCorrienteServiceImpl.class,
+        LibroCuentaCorriente.class,
         ConfiguracionServiceImpl.class,
         ConfiguracionMapperImpl.class,
         NumeradorComprobanteRepository.class,
