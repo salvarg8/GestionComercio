@@ -99,6 +99,7 @@ public class VentaServiceImpl implements VentaService {
     private final ConfiguracionService configuracionService;
     private final ControlEfectivoCaja controlEfectivoCaja;
     private final CobroQrRepository cobroQrRepository;
+    private final LibroCuentaCorriente libroCuentaCorriente;
 
     @Override
     public VentaDto registrar(VentaDto dto) {
@@ -177,7 +178,11 @@ public class VentaServiceImpl implements VentaService {
 
     /**
      * Numera (salvo las facturas), guarda la venta, registra su factura, la
-     * salida de stock y, si es en efectivo con caja, el ingreso en la caja.
+     * salida de stock y, si es en efectivo con caja, el ingreso en la caja. Una
+     * venta en cuenta corriente no mueve caja: suma su total a la cuenta del
+     * cliente (y queda PAGADA si el saldo a favor del cliente la cubre).
+     *
+     * @return la venta guardada; si es en cuenta corriente, leída de nuevo con su estado final
      */
     private Venta guardar(Venta venta) {
 
@@ -211,6 +216,17 @@ public class VentaServiceImpl implements VentaService {
                     .build());
         }
 
+        if (venta.getFormaPago() == FormaPago.CUENTA_CORRIENTE && venta.getTotal().signum() > 0) {
+
+            // Bloquea al cliente: sus ventas, pagos y anulaciones se imputan de a una.
+            clienteRepository.findParaModificar(venta.getCliente().getId()).orElseThrow();
+
+            libroCuentaCorriente.cargarVenta(venta, referencia, venta.getUsuario());
+
+            // Imputar vació el contexto de persistencia y pudo dejar la venta PAGADA.
+            venta = ventaRepository.findConDetalles(venta.getId()).orElseThrow();
+        }
+
         return venta;
     }
 
@@ -224,6 +240,10 @@ public class VentaServiceImpl implements VentaService {
         }
 
         String motivoAnulacion = validarMotivo(motivo);
+
+        // En cuenta corriente, primero el cliente y después la venta: el mismo orden que un pago,
+        // que bloquea al cliente y después actualiza sus ventas.
+        ventaRepository.findClienteCuentaCorriente(ventaId).ifPresent(clienteRepository::findParaModificar);
 
         Venta venta = ventaRepository.findParaModificar(ventaId)
                 .orElseThrow(() -> new EntityNotFoundException("No existe una venta con ID: " + ventaId));
@@ -274,8 +294,12 @@ public class VentaServiceImpl implements VentaService {
         venta.setMotivoAnulacion(motivoAnulacion);
         venta.setUsuarioAnulacion(usuario);
 
-        // Antes de pedir el reembolso: esa actualización vacía el contexto de persistencia.
+        // Antes de descontar la deuda y de pedir el reembolso: las dos vacían el contexto de persistencia.
         VentaDto anulada = ventaMapper.toDto(ventaRepository.save(venta));
+
+        // En cuenta corriente se descuenta la deuda: lo que ya se había pagado queda como saldo a favor.
+        libroCuentaCorriente.anularVenta(venta, recortar("Anulación de " + referencia + ": " + motivoAnulacion),
+                usuario);
 
         // Último paso: el reembolso queda pedido sólo si todo lo anterior se pudo hacer.
         anulada.setCobroQr(pedirReembolso(venta.getId(), referencia, ahora));
@@ -608,9 +632,6 @@ public class VentaServiceImpl implements VentaService {
                 .cliente(cliente)
                 .usuario(usuario)
                 .caja(caja)
-                .estadoVenta(dto.getFormaPago() == FormaPago.CUENTA_CORRIENTE
-                        ? EstadoVenta.PENDIENTE
-                        : EstadoVenta.PAGADA)
                 .build();
 
         BigDecimal subtotal = BigDecimal.ZERO.setScale(2);
@@ -640,6 +661,11 @@ public class VentaServiceImpl implements VentaService {
         venta.setSubtotal(subtotal);
         venta.setDescuento(descuento.add(total.subtract(redondeado)));
         venta.setTotal(redondeado);
+
+        // En cuenta corriente queda pendiente hasta que la cubran los pagos; con total cero no se debe nada.
+        venta.setEstadoVenta(dto.getFormaPago() == FormaPago.CUENTA_CORRIENTE && redondeado.signum() > 0
+                ? EstadoVenta.PENDIENTE
+                : EstadoVenta.PAGADA);
 
         return venta;
     }

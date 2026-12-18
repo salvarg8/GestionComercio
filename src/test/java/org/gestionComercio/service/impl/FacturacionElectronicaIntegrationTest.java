@@ -51,6 +51,7 @@ import org.gestionComercio.mapper.ProductoMapperImpl;
 import org.gestionComercio.mapper.VentaMapperImpl;
 import org.gestionComercio.repository.BloqueoArcaRepository;
 import org.gestionComercio.repository.EmpresaRepository;
+import org.gestionComercio.repository.MovimientoCuentaCorrienteRepository;
 import org.gestionComercio.repository.NumeradorComprobanteRepository;
 import org.gestionComercio.repository.TicketAccesoArcaRepository;
 import org.gestionComercio.repository.VentaRepository;
@@ -117,6 +118,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         FacturacionElectronicaIntegrationTest.ArcaDePrueba.class,
         ArcaConfig.class,
         VentaServiceImpl.class,
+        LibroCuentaCorriente.class,
         ControlEfectivoCaja.class,
         ConfiguracionServiceImpl.class,
         ConfiguracionMapperImpl.class,
@@ -167,6 +169,7 @@ class FacturacionElectronicaIntegrationTest {
     @Autowired private ComprobanteVentaService comprobanteVentaService;
     @Autowired private InventarioService inventarioService;
     @Autowired private VentaRepository ventaRepository;
+    @Autowired private MovimientoCuentaCorrienteRepository movimientoCuentaCorrienteRepository;
     @Autowired private EmpresaRepository empresaRepository;
     @Autowired private TicketAccesoArcaRepository ticketRepository;
     @Autowired private SesionUsuario sesionUsuario;
@@ -291,6 +294,11 @@ class FacturacionElectronicaIntegrationTest {
     }
 
     private VentaDto registrar(TipoComprobante tipo, Long clienteId, Long productoId, String cantidad) {
+        return registrar(tipo, clienteId, productoId, cantidad, FormaPago.EFECTIVO);
+    }
+
+    private VentaDto registrar(TipoComprobante tipo, Long clienteId, Long productoId, String cantidad,
+                               FormaPago formaPago) {
         DetalleVentaDto renglon = new DetalleVentaDto();
         renglon.setProductoId(productoId);
         renglon.setCantidad(new BigDecimal(cantidad));
@@ -298,7 +306,7 @@ class FacturacionElectronicaIntegrationTest {
         VentaDto dto = VentaDto.builder()
                 .tipoComprobante(tipo)
                 .clienteId(clienteId)
-                .formaPago(FormaPago.EFECTIVO)
+                .formaPago(formaPago)
                 .detalles(new ArrayList<>(List.of(renglon)))
                 .build();
 
@@ -551,6 +559,42 @@ class FacturacionElectronicaIntegrationTest {
                 Long.parseLong(CUIT_EMPRESA), factura.getFecha()));
 
         assertThat(textoPdf(venta.getId())).contains("Anulada con Nota de crédito B");
+    }
+
+    @Test
+    @DisplayName("COM59: una venta en cuenta corriente se factura al vender, igual que las demás, y al anularla se emite la nota de crédito y se descuenta la deuda")
+    void facturaEnCuentaCorriente() throws Exception {
+        Long cliente = crearCliente(CondicionIVA.CONSUMIDOR_FINAL, TipoDocumento.DNI);
+        long ultimo = arca.ultimo(PUNTO_VENTA, 6);
+
+        VentaDto venta = registrar(TipoComprobante.FACTURA_B, cliente, crearProducto("1210.00"), "1",
+                FormaPago.CUENTA_CORRIENTE);
+
+        assertThat(venta.getEstadoVenta()).isEqualTo(EstadoVenta.PENDIENTE);
+        assertThat(venta.getFactura().getEstado()).isEqualTo(EstadoComprobanteArca.PENDIENTE);
+        assertThat(movimientoCuentaCorrienteRepository.saldo(cliente)).isEqualByComparingTo("1210.00");
+
+        // Se autoriza en el momento, aunque todavía no se haya cobrado: WSFEv1 no tiene condición de venta.
+        ComprobanteArcaDto factura = unico(facturacion.autorizar(venta.getId()));
+
+        assertThat(factura.isAutorizado()).isTrue();
+        assertThat(factura.getNumero()).isEqualTo(ultimo + 1);
+
+        Wsfe.SolicitudCae enviada = arca.solicitudes().get(arca.solicitudes().size() - 1);
+        assertThat(enviada.tipoComprobante()).isEqualTo(6);
+        assertThat(enviada.docTipo()).isEqualTo(96);
+        assertThat(enviada.condicionIvaReceptor()).isEqualTo(5);
+        assertThat(enviada.importeTotal()).isEqualByComparingTo("1210.00");
+
+        // La condición de venta va en el comprobante impreso.
+        assertThat(textoPdf(venta.getId())).contains("Forma de pago:").contains("Cuenta corriente");
+        assertThat(ventaService.obtener(venta.getId()).getEstadoVenta()).isEqualTo(EstadoVenta.PENDIENTE);
+
+        VentaDto anulada = ventaService.anular(venta.getId(), "Devolución del cliente");
+
+        assertThat(anulada.getNotaCredito()).isNotNull();
+        assertThat(anulada.getNotaCredito().getTipoComprobante()).isEqualTo(TipoComprobante.NOTA_CREDITO_B);
+        assertThat(movimientoCuentaCorrienteRepository.saldo(cliente)).isEqualByComparingTo("0");
     }
 
     @Test

@@ -124,12 +124,41 @@ final class VentaFormato {
                     + "devuelva el dinero desde Mercado Pago, por fuera del sistema.";
         }
 
-        if (formaPago != null && formaPago != FormaPago.CUENTA_CORRIENTE) {
+        if (formaPago == FormaPago.CUENTA_CORRIENTE) {
+            return stock + sinCaja + (total != null && total.signum() > 0
+                    ? " Se descuentan " + importe(total) + " de la cuenta corriente del cliente: lo que ya haya "
+                            + "pagado de esta venta queda como saldo a favor."
+                    : "");
+        }
+
+        if (formaPago != null) {
             return stock + sinCaja + " Si corresponde devolver el dinero (" + formaPago.getDescripcion().toLowerCase()
                     + "), hágalo por fuera del sistema.";
         }
 
         return stock + sinCaja;
+    }
+
+    /**
+     * Lo que se informa al registrar una venta en cuenta corriente: a qué
+     * cuenta se cargó y, si el saldo a favor del cliente la cubrió, que quedó
+     * pagada.
+     *
+     * @return null si la venta no es en cuenta corriente
+     */
+    static String cargaCuentaCorriente(VentaDto venta) {
+
+        if (venta.getFormaPago() != FormaPago.CUENTA_CORRIENTE) {
+            return null;
+        }
+
+        String cargada = "Se cargó a la cuenta corriente de " + venta.getClienteNombre() + ".";
+
+        if (venta.getEstadoVenta() == EstadoVenta.PAGADA && venta.getTotal() != null && venta.getTotal().signum() > 0) {
+            return cargada + " El saldo a favor del cliente la cubrió: quedó pagada.";
+        }
+
+        return cargada;
     }
 
     /**

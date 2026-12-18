@@ -2,6 +2,7 @@ package org.gestionComercio.repository;
 
 import org.gestionComercio.dto.cuentacorriente.MovimientoImputable;
 import org.gestionComercio.entity.MovimientoCuentaCorriente;
+import org.gestionComercio.enums.TipoMovimientoCuentaCorriente;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
@@ -46,6 +47,20 @@ public interface MovimientoCuentaCorrienteRepository extends Repository<Movimien
             order by m.fecha asc, m.id asc
             """)
     List<MovimientoImputable> findImputables(@Param("clienteId") Long clienteId);
+
+    /**
+     * El movimiento de un tipo de la venta; con VENTA, la deuda que sumó (a
+     * lo sumo una por venta). Vacío si la venta no sumó deuda.
+     */
+    @Query("""
+            select m from MovimientoCuentaCorriente m
+              join fetch m.cliente
+            where m.venta.id = :ventaId
+              and m.tipo = :tipo
+            """)
+    Optional<MovimientoCuentaCorriente> findByVentaIdAndTipo(
+            @Param("ventaId") Long ventaId,
+            @Param("tipo") TipoMovimientoCuentaCorriente tipo);
 
     /** @return true si el movimiento ya fue anulado. */
     boolean existsByMovimientoAnuladoId(Long movimientoAnuladoId);
