@@ -75,6 +75,30 @@ class MovimientoCuentaCorrienteTest {
     }
 
     @Test
+    void elPagoEnEfectivoGuardaLaCajaALaQueIngreso() {
+
+        Caja caja = Caja.builder().id(3L).build();
+
+        MovimientoCuentaCorriente m = MovimientoCuentaCorriente.pago(
+                cliente, new BigDecimal("400"), FormaPago.EFECTIVO, caja, "Pago", usuario);
+
+        assertThat(m.getCaja()).isSameAs(caja);
+        assertThat(MovimientoCuentaCorriente.pago(cliente, BigDecimal.TEN, FormaPago.EFECTIVO, "Pago", usuario)
+                .getCaja()).isNull();
+    }
+
+    @Test
+    void soloLosPagosEnEfectivoIngresanAUnaCaja() {
+
+        Caja caja = Caja.builder().id(3L).build();
+
+        assertThatThrownBy(() -> MovimientoCuentaCorriente.pago(
+                cliente, BigDecimal.TEN, FormaPago.TRANSFERENCIA, caja, "Pago", usuario))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Sólo los pagos en efectivo ingresan a una caja.");
+    }
+
+    @Test
     void elRecargoSumaDeuda() {
 
         MovimientoCuentaCorriente m = MovimientoCuentaCorriente.recargo(cliente, new BigDecimal("100"), "Recargo 10%", usuario);

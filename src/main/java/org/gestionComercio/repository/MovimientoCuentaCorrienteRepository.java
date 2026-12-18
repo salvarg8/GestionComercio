@@ -1,5 +1,6 @@
 package org.gestionComercio.repository;
 
+import org.gestionComercio.dto.cuentacorriente.MovimientoImputable;
 import org.gestionComercio.entity.MovimientoCuentaCorriente;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
@@ -21,6 +22,33 @@ public interface MovimientoCuentaCorrienteRepository extends Repository<Movimien
     MovimientoCuentaCorriente save(MovimientoCuentaCorriente movimiento);
 
     Optional<MovimientoCuentaCorriente> findById(Long id);
+
+    /** El movimiento con su cliente y su caja, para anularlo. */
+    @Query("""
+            select m from MovimientoCuentaCorriente m
+              join fetch m.cliente
+              left join fetch m.caja
+            where m.id = :id
+            """)
+    Optional<MovimientoCuentaCorriente> findParaAnular(@Param("id") Long id);
+
+    /**
+     * Los movimientos del cliente reducidos a lo que hace falta para imputar
+     * los pagos, sin cargar entidades.
+     */
+    @Query("""
+            select new org.gestionComercio.dto.cuentacorriente.MovimientoImputable(
+                     m.id, m.tipo, m.importe, m.fecha, v.id, a.id)
+            from MovimientoCuentaCorriente m
+              left join m.venta v
+              left join m.movimientoAnulado a
+            where m.cliente.id = :clienteId
+            order by m.fecha asc, m.id asc
+            """)
+    List<MovimientoImputable> findImputables(@Param("clienteId") Long clienteId);
+
+    /** @return true si el movimiento ya fue anulado. */
+    boolean existsByMovimientoAnuladoId(Long movimientoAnuladoId);
 
     /** Saldo del cliente: positivo si debe, negativo si tiene saldo a favor, cero sin movimientos. */
     @Query("""

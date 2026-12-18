@@ -88,6 +88,14 @@ public class MovimientoCuentaCorriente extends BaseEntity {
     private Usuario usuario;
 
     /**
+     * La caja a la que ingresó el efectivo; sólo en los pagos en efectivo, y
+     * null si se registró sin caja abierta (la configuración no la exigía).
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "caja_id", updatable = false)
+    private Caja caja;
+
+    /**
      * La deuda que suma una venta en cuenta corriente: el total de la venta,
      * a su cliente.
      *
@@ -116,11 +124,29 @@ public class MovimientoCuentaCorriente extends BaseEntity {
     public static MovimientoCuentaCorriente pago(
             Cliente cliente, BigDecimal importe, FormaPago formaPago, String descripcion, Usuario usuario) {
 
+        return pago(cliente, importe, formaPago, null, descripcion, usuario);
+    }
+
+    /**
+     * Un pago del cliente, que descuenta deuda (o deja saldo a favor).
+     *
+     * @param importe   lo que pagó, en positivo
+     * @param formaPago con qué pagó; no puede ser cuenta corriente
+     * @param caja      la caja a la que ingresó el efectivo; sólo en efectivo, null si no ingresó a ninguna
+     * @throws IllegalArgumentException si algún dato no es válido
+     */
+    public static MovimientoCuentaCorriente pago(Cliente cliente, BigDecimal importe, FormaPago formaPago,
+                                                 Caja caja, String descripcion, Usuario usuario) {
+
         requerir(formaPago != null, "La forma de pago es obligatoria.");
         requerir(formaPago != FormaPago.CUENTA_CORRIENTE, "Un pago no se puede hacer en cuenta corriente.");
 
-        return armar(cliente, TipoMovimientoCuentaCorriente.PAGO, positivo(importe).negate(), descripcion,
-                null, formaPago, null, usuario);
+        MovimientoCuentaCorriente movimiento = armar(cliente, TipoMovimientoCuentaCorriente.PAGO,
+                positivo(importe).negate(), descripcion, null, formaPago, null, usuario);
+        movimiento.caja = caja;
+        movimiento.verificarConsistencia();
+
+        return movimiento;
     }
 
     /**
@@ -227,6 +253,9 @@ public class MovimientoCuentaCorriente extends BaseEntity {
                 tipo == TipoMovimientoCuentaCorriente.PAGO
                         ? "La forma de pago es obligatoria."
                         : "Sólo los pagos indican la forma de pago.");
+
+        requerir(caja == null || formaPago == FormaPago.EFECTIVO,
+                "Sólo los pagos en efectivo ingresan a una caja.");
         requerir(formaPago != FormaPago.CUENTA_CORRIENTE, "Un pago no se puede hacer en cuenta corriente.");
 
         requerir(tipo.esAnulacion() == (movimientoAnulado != null), tipo.esAnulacion()

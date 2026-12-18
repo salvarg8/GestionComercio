@@ -5,10 +5,12 @@ import org.gestionComercio.dto.reporte.VentasPorDia;
 import org.gestionComercio.dto.reporte.VentasPorFormaPago;
 import org.gestionComercio.dto.reporte.VentasPorUsuario;
 import org.gestionComercio.dto.venta.VentasPorCaja;
+import org.gestionComercio.entity.Usuario;
 import org.gestionComercio.entity.Venta;
 import org.gestionComercio.enums.EstadoVenta;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -50,6 +52,29 @@ public interface VentaRepository extends JpaRepository<Venta, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select v from Venta v where v.id = :id")
     Optional<Venta> findParaModificar(@Param("id") Long id);
+
+    /**
+     * Pasa al estado {@code nuevo} las ventas indicadas que sigan en el estado
+     * {@code anterior}. Es una sola actualización condicional: si mientras
+     * tanto otra transacción anuló una venta, ésta no la toca.
+     *
+     * @return cuántas ventas cambió
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update Venta v
+               set v.estadoVenta = :nuevo,
+                   v.fechaModificacion = :ahora,
+                   v.usuarioModificacion = :usuario
+            where v.id in :ids
+              and v.estadoVenta = :anterior
+            """)
+    int cambiarEstado(
+            @Param("ids") Collection<Long> ids,
+            @Param("anterior") EstadoVenta anterior,
+            @Param("nuevo") EstadoVenta nuevo,
+            @Param("ahora") LocalDateTime ahora,
+            @Param("usuario") Usuario usuario);
 
     /**
      * Ventas de la más reciente a la más antigua, sin sus renglones. Cada

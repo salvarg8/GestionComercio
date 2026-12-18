@@ -11,7 +11,10 @@ public enum TipoMovimientoCaja implements Descriptible {
 
     APERTURA("Apertura", 0, false),
     VENTA("Venta", 1, false),
+    /** Pago en efectivo de un cliente a su cuenta corriente. */
     COBRO("Cobro", 1, false),
+    /** Devolución del efectivo de un pago de cuenta corriente anulado. */
+    ANULACION_COBRO("Anulación de cobro", -1, false),
     /** Devolución del efectivo de una venta anulada. */
     ANULACION_VENTA("Anulación de venta", -1, false),
     /** Pago en efectivo de una compra. */
