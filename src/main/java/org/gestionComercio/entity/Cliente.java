@@ -17,6 +17,7 @@ import lombok.experimental.SuperBuilder;
 import org.gestionComercio.enums.CondicionIVA;
 import org.gestionComercio.enums.TipoDocumento;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -68,6 +69,13 @@ public class Cliente extends BaseEntity {
 
     @Column(length = 100)
     private String email;
+
+    /**
+     * Cuánto puede deber en cuenta corriente: null es sin límite; cero, sin
+     * crédito. No puede ser negativo.
+     */
+    @Column(precision = 12, scale = 2)
+    private BigDecimal limiteCredito;
 
     @Builder.Default
     @OneToMany(mappedBy = "cliente")
