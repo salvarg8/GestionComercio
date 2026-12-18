@@ -92,6 +92,14 @@ public enum PermisoCodigo {
     VENTA_CREAR("Ventas", "Crear ventas"),
     VENTA_ANULAR("Ventas", "Anular ventas"),
 
+    // Cuenta corriente de clientes
+    CUENTA_CORRIENTE_VER("Cuenta corriente",
+            "Ver el saldo y los movimientos de la cuenta corriente de los clientes"),
+    CUENTA_CORRIENTE_REGISTRAR_PAGO("Cuenta corriente",
+            "Registrar pagos de los clientes a su cuenta corriente (los pagos en efectivo ingresan a la caja)"),
+    CUENTA_CORRIENTE_ANULAR_PAGO("Cuenta corriente",
+            "Anular pagos de cuenta corriente (si fueron en efectivo, el dinero sale de la caja)"),
+
     // Facturación electrónica
     FACTURACION_CONFIGURAR("Facturación electrónica",
             "Configurar la facturación electrónica: certificado de ARCA, ambiente y punto de venta"),

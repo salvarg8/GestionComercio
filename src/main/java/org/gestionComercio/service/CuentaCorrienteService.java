@@ -1,0 +1,79 @@
+package org.gestionComercio.service;
+
+import org.gestionComercio.dto.cuentacorriente.MovimientoCuentaCorrienteDto;
+import org.gestionComercio.dto.cuentacorriente.PagoCuentaCorrienteDto;
+
+import java.math.BigDecimal;
+import java.util.List;
+
+/**
+ * Cuenta corriente de los clientes: saldo, historial, pagos y anulación de
+ * pagos.
+ *
+ * <p>Cada cliente tiene un libro de movimientos; el saldo es la suma de sus
+ * importes (positivo: el cliente debe; negativo: tiene saldo a favor). Los
+ * pagos se hacen contra el saldo total y se imputan a las deudas de la más
+ * vieja a la más nueva: una venta en cuenta corriente pasa a PAGADA cuando
+ * queda cubierta por completo, y vuelve a PENDIENTE si se anula un pago y ya
+ * no lo está. Lo que sobra queda como saldo a favor para las próximas deudas.
+ *
+ * <p>Las operaciones de un mismo cliente se hacen de a una (se bloquea el
+ * cliente), y cada una se confirma o se descarta entera: pago, caja y estado
+ * de las ventas juntos.
+ */
+public interface CuentaCorrienteService {
+
+    /**
+     * Saldo del cliente: positivo si debe, negativo si tiene saldo a favor,
+     * cero si no tiene movimientos. Requiere CUENTA_CORRIENTE_VER.
+     *
+     * @throws org.gestionComercio.exception.EntityNotFoundException si el cliente no existe
+     */
+    BigDecimal saldo(Long clienteId);
+
+    /**
+     * Movimientos del cliente, del más antiguo al más reciente, cada uno con
+     * el saldo que dejó, si fue anulado y, si es de una venta, el estado de
+     * la venta. Requiere CUENTA_CORRIENTE_VER.
+     *
+     * @throws org.gestionComercio.exception.EntityNotFoundException si el cliente no existe
+     */
+    List<MovimientoCuentaCorrienteDto> historial(Long clienteId);
+
+    /**
+     * Registra un pago del usuario de la sesión, que descuenta deuda o deja
+     * saldo a favor. Requiere CUENTA_CORRIENTE_REGISTRAR_PAGO.
+     *
+     * <p>Se acepta cualquier forma de pago menos cuenta corriente; Mercado Pago
+     * se registra a mano (sin cobro con QR). Sólo el efectivo mueve caja: un
+     * ingreso (tipo COBRO) en la caja abierta del usuario. Sin caja abierta,
+     * el pago en efectivo se rechaza si la configuración exige caja; si no la
+     * exige, se registra sin ingreso en caja, igual que una venta.
+     *
+     * @return el pago registrado
+     * @throws org.gestionComercio.exception.BusinessException si faltan datos, el importe no es
+     *         mayor que cero o tiene más de dos decimales, la forma de pago es cuenta corriente, o
+     *         es en efectivo sin caja abierta y la configuración la exige
+     * @throws org.gestionComercio.exception.EntityNotFoundException si el cliente no existe
+     */
+    MovimientoCuentaCorrienteDto registrarPago(PagoCuentaCorrienteDto pago);
+
+    /**
+     * Anula un pago con un movimiento opuesto (el pago no se borra), que
+     * vuelve a sumar la deuda. Requiere CUENTA_CORRIENTE_ANULAR_PAGO.
+     *
+     * <p>Si el pago ingresó efectivo a una caja, se devuelve con un egreso
+     * (tipo ANULACION_COBRO): de esa caja si sigue abierta, si no de la caja
+     * abierta del usuario de la sesión. Las ventas que el pago cubría y ya no
+     * quedan cubiertas vuelven a PENDIENTE.
+     *
+     * @param motivo obligatorio, hasta 255 caracteres
+     * @return el movimiento de anulación
+     * @throws org.gestionComercio.exception.BusinessException si falta el motivo, el movimiento
+     *         no es un pago o ya está anulado, o hay que devolver efectivo y no hay caja abierta
+     *         donde hacerlo o su efectivo no alcanza
+     * @throws org.gestionComercio.exception.EntityNotFoundException si el movimiento no existe
+     */
+    MovimientoCuentaCorrienteDto anularPago(Long movimientoId, String motivo);
+
+}
