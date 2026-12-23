@@ -77,8 +77,8 @@ Abajo, los **movimientos**, del más reciente al más antiguo:
 | Columna | Qué muestra |
 |---------|-------------|
 | **Tipo** | *Venta*, *Pago*, *Anulación de venta*, *Anulación de pago* o *Recargo* |
-| **Debe** | Lo que el movimiento sumó a la deuda (las compras y los recargos) |
-| **Haber** | Lo que la descontó (los pagos) |
+| **Debe** | Lo que el movimiento sumó a la deuda (las compras, los recargos y las anulaciones de pagos) |
+| **Haber** | Lo que la descontó (los pagos y las anulaciones de ventas) |
 | **Saldo** | Cómo quedó la cuenta después de ese movimiento |
 | **Estado** | En las ventas, *Pendiente* o *Pagada*; en los pagos anulados, *Anulado* |
 
@@ -128,6 +128,37 @@ impresora elegida. Para reimprimirlo, presione **Imprimir comprobante del
 pago** en la fila del pago. Si el pago se anuló, sale marcado como
 **ANULADO**.
 
+## Anular un pago
+
+Un pago mal cargado se **anula**: no se borra, queda en la cuenta marcado
+como anulado, con quién, cuándo y por qué.
+
+1. En la fila del pago, presione **Anular pago**.
+2. Revise los datos y escriba el **Motivo de la anulación**.
+3. Presione **Anular pago**.
+
+![Anular un pago](img/anular-pago.png)
+
+Al anular:
+
+- El cliente **vuelve a deber** ese importe, y las compras que el pago
+  cubría vuelven a quedar **Pendientes**.
+- Si el pago fue en **efectivo**, el dinero **sale de la caja** (hay que
+  devolvérselo al cliente): de la caja del pago si sigue abierta o, si ya se
+  cerró, de **su caja abierta**. Tiene que tener una caja abierta con
+  efectivo suficiente.
+- Con otros medios, la devolución del dinero se hace por fuera del sistema.
+
+La anulación no se puede deshacer.
+
+## Anular una venta en cuenta corriente
+
+Se anula desde el listado de ventas, como cualquier otra (capítulo
+**Ventas**, *Anular una venta*). Los productos vuelven al stock, no se mueve
+la caja y el importe se **descuenta de la deuda** del cliente. Si el cliente
+ya había pagado algo de esa compra, ese dinero no se pierde: cubre sus otras
+compras pendientes o le queda como **saldo a favor**.
+
 ## Resumen de cuenta
 
 El **resumen de cuenta** es el estado de cuenta para entregarle al cliente:
@@ -175,46 +206,14 @@ El recargo **no se puede anular**: revise bien el porcentaje antes de
 aplicarlo. No es un comprobante fiscal; consulte con su contador si
 corresponde emitir una nota de débito.
 
-## Anular un pago
-
-Un pago mal cargado se **anula**: no se borra, queda en la cuenta marcado
-como anulado, con quién, cuándo y por qué.
-
-1. En la fila del pago, presione **Anular pago**.
-2. Revise los datos y escriba el **Motivo de la anulación**.
-3. Presione **Anular pago**.
-
-![Anular un pago](img/anular-pago.png)
-
-Al anular:
-
-- El cliente **vuelve a deber** ese importe, y las compras que el pago
-  cubría vuelven a quedar **Pendientes**.
-- Si el pago fue en **efectivo**, el dinero **sale de la caja** (hay que
-  devolvérselo al cliente): de la caja del pago si sigue abierta o, si ya se
-  cerró, de **su caja abierta**. Tiene que tener una caja abierta con
-  efectivo suficiente.
-- Con otros medios, la devolución del dinero se hace por fuera del sistema.
-
-La anulación no se puede deshacer.
-
-## Anular una venta en cuenta corriente
-
-Se anula desde el listado de ventas, como cualquier otra (capítulo
-**Ventas**, *Anular una venta*). Los productos vuelven al stock, no se mueve
-la caja y el importe se **descuenta de la deuda** del cliente. Si el cliente
-ya había pagado algo de esa compra, ese dinero no se pierde: cubre sus otras
-compras pendientes o le queda como **saldo a favor**.
-
 ## Permisos
 
 La cuenta corriente tiene su propio grupo de permisos en el rol
 (**Configuración › Usuarios y roles**):
 
 - **Ver** el saldo y los movimientos, y sacar el resumen de cuenta. Sin este
-  permiso, el botón
-  **Cuenta corriente** del menú y la columna de saldo en **Clientes** no
-  aparecen.
+  permiso, el botón **Cuenta corriente** del menú y la columna de saldo en
+  **Clientes** no aparecen.
 - **Registrar pagos.** Sin él, no aparece **Registrar pago**.
 - **Anular pagos.** Sin él, no aparece **Anular pago**.
 - **Recargos:** actualizar la deuda de los clientes. Sin él, no aparece
@@ -224,4 +223,5 @@ La cuenta corriente tiene su propio grupo de permisos en el rol
   ventas con su usuario y contraseña.
 
 Vender en cuenta corriente sólo requiere poder vender (y, si supera el límite
-del cliente, la autorización).
+del cliente, la autorización). El reporte **Deudores de cuenta corriente**
+tiene su propio permiso, en el grupo **Reportes**.
