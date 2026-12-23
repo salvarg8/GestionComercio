@@ -7,6 +7,7 @@ import org.gestionComercio.dto.configuracion.ConfiguracionDto;
 import org.gestionComercio.dto.inventario.LineaInventario;
 import org.gestionComercio.dto.mercadopago.CobroQrDto;
 import org.gestionComercio.dto.producto.ProductoDto;
+import org.gestionComercio.dto.venta.AutorizacionCredito;
 import org.gestionComercio.dto.venta.DetalleVentaDto;
 import org.gestionComercio.dto.venta.ResumenVentas;
 import org.gestionComercio.dto.venta.VentaDto;
@@ -33,6 +34,7 @@ import org.gestionComercio.enums.TipoComprobante;
 import org.gestionComercio.enums.TipoMovimientoCaja;
 import org.gestionComercio.exception.BusinessException;
 import org.gestionComercio.exception.EntityNotFoundException;
+import org.gestionComercio.exception.LimiteCreditoExcedidoException;
 import org.gestionComercio.exception.ValidationException;
 import org.gestionComercio.mapper.ClienteMapper;
 import org.gestionComercio.mapper.ProductoMapper;
@@ -41,6 +43,7 @@ import org.gestionComercio.repository.CajaRepository;
 import org.gestionComercio.repository.ClienteRepository;
 import org.gestionComercio.repository.CobroQrRepository;
 import org.gestionComercio.repository.MovimientoCajaRepository;
+import org.gestionComercio.repository.MovimientoCuentaCorrienteRepository;
 import org.gestionComercio.repository.NumeradorComprobanteRepository;
 import org.gestionComercio.repository.ProductoRepository;
 import org.gestionComercio.repository.VentaRepository;
@@ -100,9 +103,16 @@ public class VentaServiceImpl implements VentaService {
     private final ControlEfectivoCaja controlEfectivoCaja;
     private final CobroQrRepository cobroQrRepository;
     private final LibroCuentaCorriente libroCuentaCorriente;
+    private final MovimientoCuentaCorrienteRepository movimientoCuentaCorrienteRepository;
+    private final AutorizadorEncargado autorizadorEncargado;
 
     @Override
     public VentaDto registrar(VentaDto dto) {
+        return registrar(dto, null);
+    }
+
+    @Override
+    public VentaDto registrar(VentaDto dto, AutorizacionCredito autorizacion) {
 
         sesionUsuario.requerirPermiso(PermisoCodigo.VENTA_CREAR);
 
@@ -136,7 +146,47 @@ public class VentaServiceImpl implements VentaService {
             throw new ValidationException(result);
         }
 
-        return ventaMapper.toDto(guardar(armarVenta(dto, usuario, caja, configuracion.getRedondeo())));
+        Venta venta = armarVenta(dto, usuario, caja, configuracion.getRedondeo());
+
+        venta.setUsuarioAutorizacionCredito(controlarLimiteCredito(venta, autorizacion));
+
+        return ventaMapper.toDto(guardar(venta));
+    }
+
+    /**
+     * En cuenta corriente, bloquea al cliente (hasta el fin de la transacción,
+     * así dos ventas simultáneas no pasan juntas el límite) y controla que su
+     * saldo más el total no supere su límite de crédito.
+     *
+     * @return quien autorizó superar el límite, o null si no hizo falta
+     */
+    private Usuario controlarLimiteCredito(Venta venta, AutorizacionCredito autorizacion) {
+
+        if (venta.getFormaPago() != FormaPago.CUENTA_CORRIENTE || venta.getTotal().signum() <= 0) {
+            return null;
+        }
+
+        Cliente cliente = clienteRepository.findParaModificar(venta.getCliente().getId()).orElseThrow();
+
+        BigDecimal limite = cliente.getLimiteCredito();
+
+        if (limite == null) {
+            return null;
+        }
+
+        BigDecimal saldo = movimientoCuentaCorrienteRepository.saldo(cliente.getId());
+
+        if (saldo.add(venta.getTotal()).compareTo(limite) <= 0) {
+            return null;
+        }
+
+        if (autorizacion == null) {
+            throw new LimiteCreditoExcedidoException(
+                    clienteMapper.toDto(cliente).getNombreCompleto(), limite, saldo, venta.getTotal());
+        }
+
+        return autorizadorEncargado.autorizar(PermisoCodigo.CUENTA_CORRIENTE_AUTORIZAR_LIMITE,
+                autorizacion.usuario(), autorizacion.password(), "superar el límite de crédito del cliente");
     }
 
     @Override

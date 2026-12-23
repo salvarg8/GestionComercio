@@ -1,10 +1,15 @@
 package org.gestionComercio.service;
 
+import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.cuentacorriente.MovimientoCuentaCorrienteDto;
 import org.gestionComercio.dto.cuentacorriente.PagoCuentaCorrienteDto;
+import org.gestionComercio.dto.cuentacorriente.RecargoCuentaCorrienteDto;
+import org.gestionComercio.dto.cuentacorriente.ResumenCuentaCorrienteDto;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Cuenta corriente de los clientes: saldo, historial, pagos y anulación de
@@ -39,6 +44,78 @@ public interface CuentaCorrienteService {
      * @throws org.gestionComercio.exception.EntityNotFoundException si el cliente no existe
      */
     List<MovimientoCuentaCorrienteDto> historial(Long clienteId);
+
+    /**
+     * Saldo de cada cliente que tiene movimientos, por ID de cliente (los que
+     * no aparecen tienen saldo cero). Requiere CUENTA_CORRIENTE_VER.
+     */
+    Map<Long, BigDecimal> saldos();
+
+    /**
+     * Todos los clientes, activos y dados de baja (uno dado de baja puede
+     * seguir debiendo), ordenados por apellido y nombre, para elegir de quién
+     * ver la cuenta. Requiere CUENTA_CORRIENTE_VER.
+     */
+    List<ClienteDto> listarClientes();
+
+    /**
+     * Comprobante de un pago, para entregarle al cliente: importe, forma de
+     * pago, saldo antes y después del pago, y la marca de ANULADO si se anuló.
+     * Sale en el formato de los tickets de la configuración del sistema
+     * (rollo térmico o A4). No es un comprobante fiscal.
+     * Requiere CUENTA_CORRIENTE_VER o CUENTA_CORRIENTE_REGISTRAR_PAGO.
+     *
+     * @return el PDF
+     * @throws org.gestionComercio.exception.BusinessException si el movimiento no es un pago
+     * @throws org.gestionComercio.exception.EntityNotFoundException si el movimiento no existe
+     *         o no hay datos de la empresa cargados
+     */
+    byte[] generarComprobantePago(Long pagoId);
+
+    /**
+     * Resumen de la cuenta del cliente en un período: saldo al empezar, los
+     * movimientos del período con el saldo que dejó cada uno, y saldo al
+     * terminar (si el período llega a hoy, es el saldo actual de la cuenta).
+     * Requiere CUENTA_CORRIENTE_VER.
+     *
+     * @param desde primer día; null = desde el primer movimiento
+     * @param hasta último día, incluido; null = hoy
+     * @throws org.gestionComercio.exception.BusinessException si desde es posterior a hasta
+     * @throws org.gestionComercio.exception.EntityNotFoundException si el cliente no existe
+     */
+    ResumenCuentaCorrienteDto resumen(Long clienteId, LocalDate desde, LocalDate hasta);
+
+    /**
+     * El {@link #resumen(Long, LocalDate, LocalDate) resumen de cuenta} en PDF
+     * (A4), para entregarle al cliente. No es un comprobante fiscal.
+     * Requiere CUENTA_CORRIENTE_VER.
+     *
+     * @throws org.gestionComercio.exception.EntityNotFoundException si no hay datos de la empresa cargados
+     */
+    byte[] generarResumenPdf(Long clienteId, LocalDate desde, LocalDate hasta);
+
+    /**
+     * Cuánto sería un recargo de {@code porcentaje} sobre lo que el cliente
+     * debe hoy, sin registrar nada. Requiere CUENTA_CORRIENTE_RECARGO.
+     *
+     * @throws org.gestionComercio.exception.BusinessException si el porcentaje no es válido
+     *         (mayor que cero, hasta 100, con hasta 2 decimales) o el cliente no debe nada
+     */
+    RecargoCuentaCorrienteDto previsualizarRecargo(Long clienteId, BigDecimal porcentaje);
+
+    /**
+     * Actualiza la deuda del cliente con un recargo de {@code porcentaje} sobre
+     * lo que debe hoy (calculado con el cliente bloqueado, así coincide con el
+     * libro). Queda como un movimiento RECARGO que suma deuda, a nombre del
+     * usuario de la sesión; no mueve la caja ni emite comprobante fiscal. No
+     * se puede anular. Requiere CUENTA_CORRIENTE_RECARGO.
+     *
+     * @param observacion opcional (ej.: "Actualización de diciembre")
+     * @return el movimiento del recargo
+     * @throws org.gestionComercio.exception.BusinessException si el porcentaje no es válido o el
+     *         cliente no debe nada
+     */
+    MovimientoCuentaCorrienteDto aplicarRecargo(Long clienteId, BigDecimal porcentaje, String observacion);
 
     /**
      * Registra un pago del usuario de la sesión, que descuenta deuda o deja

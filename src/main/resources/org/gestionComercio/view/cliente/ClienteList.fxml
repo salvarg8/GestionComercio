@@ -85,6 +85,12 @@
                              text="Email"
                              prefWidth="200"/>
 
+                <TableColumn fx:id="colSaldo"
+                             text="Cuenta corriente"
+                             prefWidth="140"
+                             visible="false"
+                             style="-fx-alignment: CENTER-RIGHT;"/>
+
                 <TableColumn fx:id="colEstado"
                              text="Estado"
                              prefWidth="110"
@@ -92,7 +98,7 @@
 
                 <TableColumn fx:id="colAcciones"
                              text="Acciones"
-                             prefWidth="120"/>
+                             prefWidth="150"/>
 
             </columns>
 

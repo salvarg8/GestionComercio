@@ -97,8 +97,8 @@ no se le pueden indicar mililitros.
 
 Por defecto la venta es a **Consumidor final**. Para venderle a un cliente
 cargado, use el campo **Cliente** (**F4**) y escriba parte de su nombre o
-documento. El cliente es necesario para emitir factura A o para identificar al
-comprador en ventas grandes.
+documento. El cliente es necesario para emitir factura A, para vender en
+cuenta corriente o para identificar al comprador en ventas grandes.
 
 ### Comprobante
 
@@ -118,6 +118,13 @@ Si el comercio cobra con QR de Mercado Pago, aparece además **Mercado Pago QR
 
 El botón de confirmar dice con qué forma de pago se va a registrar la venta:
 revíselo antes de presionar **F12**.
+
+**Cuenta corriente** (fiado) exige elegir el **Cliente** (**F4**): sin
+cliente, el sistema lo avisa y no deja confirmar. El botón dice **Cargar a
+cuenta corriente**. La venta se suma a lo que debe el cliente, no mueve la
+caja y queda **Pendiente** hasta que la pague; si el cliente tenía saldo a
+favor que la cubre, queda **Pagada**. Ver el capítulo **Cuenta corriente de
+clientes**.
 
 ### Descuento
 
@@ -174,6 +181,9 @@ la factura electrónica.
 
 ![Detalle de una venta](img/venta-detalle.png)
 
+Si una venta en cuenta corriente superó el límite de crédito del cliente, el
+detalle muestra quién la autorizó (**Límite superado, autorizó**).
+
 ## Anular una venta
 
 Una venta mal cargada o devuelta se **anula**: no se borra, queda en el
@@ -197,6 +207,9 @@ Al anular:
 - Si se cobró con **QR de Mercado Pago**, se devuelve el dinero al cliente
   por Mercado Pago.
 - Con tarjeta o transferencia, el dinero se devuelve por fuera del sistema.
+- Si fue en **cuenta corriente**, el importe se descuenta de la deuda del
+  cliente y no se mueve la caja. Lo que el cliente ya hubiera pagado de esa
+  venta queda como **saldo a favor** (o cubre sus otras compras pendientes).
 
 La anulación no se puede deshacer. Anular requiere un permiso especial: si no
 ve el botón, pídaselo a un encargado.
@@ -219,9 +232,18 @@ Para cargar un cliente:
 4. Elija la **Condición frente al IVA**. Para factura A, el cliente tiene que
    tener CUIT y ser responsable inscripto o monotributista.
 5. Opcional: teléfono, email y dirección.
-6. Presione **Guardar**.
+6. Opcional: el **Límite de crédito (cuenta corriente)**, es decir, cuánto
+   puede deber como máximo. Vacío, no tiene límite; en 0, no puede comprar en
+   cuenta corriente (capítulo **Cuenta corriente de clientes**, *Límite de
+   crédito*).
+7. Presione **Guardar**.
 
 ![Formulario de un cliente](img/cliente-form.png)
 
 Un cliente que ya no se usa se **da de baja** (no se borra: sus ventas se
 conservan) y se puede **volver a habilitar** cuando haga falta.
+
+Quien tiene permiso para ver las cuentas corrientes ve además la columna
+**Cuenta corriente**, con lo que debe cada cliente (o su saldo a favor), y el
+botón **Ver cuenta corriente** en cada fila (capítulo **Cuenta corriente de
+clientes**).

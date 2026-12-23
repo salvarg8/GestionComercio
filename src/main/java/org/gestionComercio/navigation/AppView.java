@@ -175,6 +175,20 @@ public enum AppView {
             PermisoCodigo.CLIENTE_EDITAR
     ),
 
+    /**
+     * Saldo y movimientos de la cuenta corriente de un cliente. Registrar y
+     * anular pagos se habilitan según CUENTA_CORRIENTE_REGISTRAR_PAGO y
+     * CUENTA_CORRIENTE_ANULAR_PAGO. Acepta como dato el cliente (o su ID).
+     */
+    CUENTA_CORRIENTE(
+            "/org/gestionComercio/view/cuentacorriente/CuentaCorriente.fxml",
+            "Cuenta corriente",
+            NavigationType.CONTENT,
+            WindowMode.MAXIMIZED,
+            false,
+            PermisoCodigo.CUENTA_CORRIENTE_VER
+    ),
+
     PRODUCTO_LIST(
             "/org/gestionComercio/view/producto/ProductoList.fxml",
             "Productos",

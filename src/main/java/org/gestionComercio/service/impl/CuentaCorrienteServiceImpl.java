@@ -1,8 +1,12 @@
 package org.gestionComercio.service.impl;
 
 import lombok.RequiredArgsConstructor;
+import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.cuentacorriente.MovimientoCuentaCorrienteDto;
 import org.gestionComercio.dto.cuentacorriente.PagoCuentaCorrienteDto;
+import org.gestionComercio.dto.cuentacorriente.RecargoCuentaCorrienteDto;
+import org.gestionComercio.dto.cuentacorriente.ResumenCuentaCorrienteDto;
+import org.gestionComercio.dto.empresa.EmpresaDto;
 import org.gestionComercio.entity.Caja;
 import org.gestionComercio.entity.Cliente;
 import org.gestionComercio.entity.MovimientoCaja;
@@ -15,20 +19,30 @@ import org.gestionComercio.enums.TipoMovimientoCaja;
 import org.gestionComercio.enums.TipoMovimientoCuentaCorriente;
 import org.gestionComercio.exception.BusinessException;
 import org.gestionComercio.exception.EntityNotFoundException;
+import org.gestionComercio.mapper.ClienteMapper;
+import org.gestionComercio.mapper.EmpresaMapper;
+import org.gestionComercio.report.ReciboPagoPdf;
+import org.gestionComercio.report.ResumenCuentaPdf;
 import org.gestionComercio.repository.CajaRepository;
 import org.gestionComercio.repository.ClienteRepository;
+import org.gestionComercio.repository.EmpresaRepository;
 import org.gestionComercio.repository.MovimientoCajaRepository;
 import org.gestionComercio.repository.MovimientoCuentaCorrienteRepository;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.ConfiguracionService;
 import org.gestionComercio.service.CuentaCorrienteService;
 import org.gestionComercio.util.CurrencyUtils;
+import org.gestionComercio.util.DateUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -54,6 +68,9 @@ public class CuentaCorrienteServiceImpl implements CuentaCorrienteService {
     private final MovimientoCajaRepository movimientoCajaRepository;
     private final ConfiguracionService configuracionService;
     private final SesionUsuario sesionUsuario;
+    private final ClienteMapper clienteMapper;
+    private final EmpresaRepository empresaRepository;
+    private final EmpresaMapper empresaMapper;
 
     @Transactional(readOnly = true)
     @Override
@@ -73,6 +90,132 @@ public class CuentaCorrienteServiceImpl implements CuentaCorrienteService {
         sesionUsuario.requerirPermiso(PermisoCodigo.CUENTA_CORRIENTE_VER);
 
         verificarCliente(clienteId);
+
+        return armarHistorial(clienteId);
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public Map<Long, BigDecimal> saldos() {
+
+        sesionUsuario.requerirPermiso(PermisoCodigo.CUENTA_CORRIENTE_VER);
+
+        Map<Long, BigDecimal> saldos = new HashMap<>();
+
+        for (Object[] fila : movimientoRepository.saldosPorCliente()) {
+            saldos.put((Long) fila[0], (BigDecimal) fila[1]);
+        }
+
+        return saldos;
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public List<ClienteDto> listarClientes() {
+
+        sesionUsuario.requerirPermiso(PermisoCodigo.CUENTA_CORRIENTE_VER);
+
+        return clienteMapper.toDtoList(clienteRepository.buscar("", "", null));
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public byte[] generarComprobantePago(Long pagoId) {
+
+        sesionUsuario.requerirAlgunPermiso(PermisoCodigo.CUENTA_CORRIENTE_VER,
+                PermisoCodigo.CUENTA_CORRIENTE_REGISTRAR_PAGO);
+
+        if (pagoId == null) {
+            throw new BusinessException("Debe indicar el pago.");
+        }
+
+        MovimientoCuentaCorriente pago = movimientoRepository.findParaAnular(pagoId)
+                .orElseThrow(() -> new EntityNotFoundException(
+                        "No existe un movimiento de cuenta corriente con ID: " + pagoId));
+
+        if (pago.getTipo() != TipoMovimientoCuentaCorriente.PAGO) {
+            throw new BusinessException("Sólo los pagos tienen comprobante; el movimiento \""
+                    + pago.getDescripcion() + "\" es " + pago.getTipo().getDescripcion().toLowerCase() + ".");
+        }
+
+        Cliente cliente = pago.getCliente();
+
+        // El saldo que dejó el pago y su anulación, si la tiene, salen del historial completo.
+        List<MovimientoCuentaCorrienteDto> historial = armarHistorial(cliente.getId());
+
+        MovimientoCuentaCorrienteDto registrado = historial.stream()
+                .filter(m -> pagoId.equals(m.getId()))
+                .findFirst()
+                .orElseThrow();
+
+        MovimientoCuentaCorrienteDto anulacion = historial.stream()
+                .filter(m -> pagoId.equals(m.getMovimientoAnuladoId()))
+                .findFirst()
+                .orElse(null);
+
+        EmpresaDto empresa = empresaRepository.findFirstByOrderByIdAsc()
+                .map(empresaMapper::toDto)
+                .orElseThrow(() -> new EntityNotFoundException(
+                        "No hay datos de la empresa cargados. Complételos en Configuración."));
+
+        return ReciboPagoPdf.generar(registrado, anulacion, clienteMapper.toDto(cliente), empresa,
+                ComprobanteVentaServiceImpl.opciones(configuracionService.vigente()));
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public ResumenCuentaCorrienteDto resumen(Long clienteId, LocalDate desde, LocalDate hasta) {
+
+        sesionUsuario.requerirPermiso(PermisoCodigo.CUENTA_CORRIENTE_VER);
+
+        verificarCliente(clienteId);
+
+        LocalDate fin = hasta == null ? LocalDate.now() : hasta;
+
+        if (desde != null && desde.isAfter(fin)) {
+            throw new BusinessException("La fecha desde no puede ser posterior a la fecha hasta.");
+        }
+
+        LocalDateTime inicio = desde == null ? null : desde.atStartOfDay();
+        LocalDateTime limite = DateUtils.finDelDia(fin);
+
+        BigDecimal saldoAnterior = BigDecimal.ZERO;
+        BigDecimal saldoFinal = null;
+        List<MovimientoCuentaCorrienteDto> delPeriodo = new ArrayList<>();
+
+        // El historial viene en orden y con el saldo que dejó cada movimiento.
+        for (MovimientoCuentaCorrienteDto movimiento : armarHistorial(clienteId)) {
+
+            if (inicio != null && movimiento.getFecha().isBefore(inicio)) {
+                saldoAnterior = movimiento.getSaldo();
+            } else if (!movimiento.getFecha().isAfter(limite)) {
+                delPeriodo.add(movimiento);
+                saldoFinal = movimiento.getSaldo();
+            }
+        }
+
+        ClienteDto cliente = clienteMapper.toDto(clienteRepository.findById(clienteId).orElseThrow());
+
+        return new ResumenCuentaCorrienteDto(cliente, desde, fin, saldoAnterior, delPeriodo,
+                saldoFinal == null ? saldoAnterior : saldoFinal);
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public byte[] generarResumenPdf(Long clienteId, LocalDate desde, LocalDate hasta) {
+
+        ResumenCuentaCorrienteDto resumen = resumen(clienteId, desde, hasta);
+
+        EmpresaDto empresa = empresaRepository.findFirstByOrderByIdAsc()
+                .map(empresaMapper::toDto)
+                .orElseThrow(() -> new EntityNotFoundException(
+                        "No hay datos de la empresa cargados. Complételos en Configuración."));
+
+        return ResumenCuentaPdf.generar(resumen, empresa, LocalDateTime.now());
+    }
+
+    /** Los movimientos del cliente, cada uno con el saldo que dejó y si fue anulado. */
+    private List<MovimientoCuentaCorrienteDto> armarHistorial(Long clienteId) {
 
         List<MovimientoCuentaCorriente> movimientos = movimientoRepository.findHistorial(clienteId);
 
@@ -194,6 +337,102 @@ public class CuentaCorrienteServiceImpl implements CuentaCorrienteService {
         imputar(pago.getCliente().getId(), usuario);
 
         return anulado;
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public RecargoCuentaCorrienteDto previsualizarRecargo(Long clienteId, BigDecimal porcentaje) {
+
+        sesionUsuario.requerirPermiso(PermisoCodigo.CUENTA_CORRIENTE_RECARGO);
+
+        BigDecimal valido = validarPorcentaje(porcentaje);
+
+        verificarCliente(clienteId);
+
+        return calcularRecargo(movimientoRepository.saldo(clienteId), valido);
+    }
+
+    @Override
+    public MovimientoCuentaCorrienteDto aplicarRecargo(Long clienteId, BigDecimal porcentaje, String observacion) {
+
+        sesionUsuario.requerirPermiso(PermisoCodigo.CUENTA_CORRIENTE_RECARGO);
+
+        BigDecimal valido = validarPorcentaje(porcentaje);
+        String nota = validarObservacion(observacion);
+
+        if (clienteId == null) {
+            throw new BusinessException("Debe indicar el cliente.");
+        }
+
+        // Bloquea al cliente: el recargo se calcula sobre el saldo que queda en el libro.
+        Cliente cliente = clienteRepository.findParaModificar(clienteId)
+                .orElseThrow(() -> new EntityNotFoundException("No existe un cliente con ID: " + clienteId));
+
+        RecargoCuentaCorrienteDto recargo = calcularRecargo(movimientoRepository.saldo(clienteId), valido);
+
+        Usuario usuario = sesionUsuario.getUsuario();
+
+        MovimientoCuentaCorriente movimiento = movimientoRepository.save(crear(() -> MovimientoCuentaCorriente.recargo(
+                cliente, recargo.importe(), descripcionRecargo(recargo, nota), usuario)));
+
+        MovimientoCuentaCorrienteDto registrado = toDto(movimiento);
+        registrado.setSaldo(recargo.saldoDespues());
+
+        // Un saldo a favor posterior cubre también los recargos: se vuelve a imputar.
+        imputar(cliente.getId(), usuario);
+
+        return registrado;
+    }
+
+    /** El recargo sobre lo que debe; rechaza si no debe nada o si da menos de un centavo. */
+    private static RecargoCuentaCorrienteDto calcularRecargo(BigDecimal saldo, BigDecimal porcentaje) {
+
+        if (saldo == null || saldo.signum() <= 0) {
+            throw new BusinessException("El cliente no debe nada: no hay deuda que actualizar.");
+        }
+
+        RecargoCuentaCorrienteDto recargo = RecargoCuentaCorrienteDto.calcular(saldo, porcentaje);
+
+        if (recargo.importe().signum() <= 0) {
+            throw new BusinessException("El recargo da menos de un centavo: no se aplica.");
+        }
+
+        return recargo;
+    }
+
+    private static BigDecimal validarPorcentaje(BigDecimal porcentaje) {
+
+        if (porcentaje == null) {
+            throw new BusinessException("Debe indicar el porcentaje del recargo.");
+        }
+
+        if (porcentaje.signum() <= 0) {
+            throw new BusinessException("El porcentaje del recargo debe ser mayor que cero.");
+        }
+
+        if (porcentaje.compareTo(RecargoCuentaCorrienteDto.PORCENTAJE_MAXIMO) > 0) {
+            throw new BusinessException("El porcentaje del recargo no puede superar el 100 %.");
+        }
+
+        if (porcentaje.stripTrailingZeros().scale() > 2) {
+            throw new BusinessException("El porcentaje del recargo admite como máximo 2 decimales.");
+        }
+
+        return porcentaje;
+    }
+
+    /** "Recargo del 5 % sobre $ 13.680,00" o "…: Actualización de diciembre". */
+    static String descripcionRecargo(RecargoCuentaCorrienteDto recargo, String observacion) {
+
+        String descripcion = "Recargo del " + porcentaje(recargo.porcentaje()) + " % sobre "
+                + CurrencyUtils.format(recargo.saldo());
+
+        return recortar(observacion == null ? descripcion : descripcion + ": " + observacion);
+    }
+
+    /** "5", "2,5": sin ceros de más, con coma decimal. */
+    static String porcentaje(BigDecimal porcentaje) {
+        return porcentaje.stripTrailingZeros().toPlainString().replace('.', ',');
     }
 
     /** Imputa lo pagado a las deudas del cliente (ver {@link LibroCuentaCorriente#imputar}). */

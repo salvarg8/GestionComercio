@@ -10,6 +10,7 @@ import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.cuentacorriente.MovimientoCuentaCorrienteDto;
 import org.gestionComercio.dto.cuentacorriente.PagoCuentaCorrienteDto;
 import org.gestionComercio.dto.producto.ProductoDto;
+import org.gestionComercio.dto.venta.AutorizacionCredito;
 import org.gestionComercio.dto.venta.DetalleVentaDto;
 import org.gestionComercio.dto.venta.ResumenVentas;
 import org.gestionComercio.dto.venta.VentaDto;
@@ -22,6 +23,7 @@ import org.gestionComercio.entity.DetalleCobroQr;
 import org.gestionComercio.entity.Empresa;
 import org.gestionComercio.entity.Marca;
 import org.gestionComercio.entity.MovimientoCaja;
+import org.gestionComercio.entity.Permiso;
 import org.gestionComercio.entity.Producto;
 import org.gestionComercio.entity.Proveedor;
 import org.gestionComercio.entity.Rol;
@@ -31,6 +33,7 @@ import org.gestionComercio.enums.CondicionIVA;
 import org.gestionComercio.enums.EstadoCaja;
 import org.gestionComercio.enums.EstadoCobroQr;
 import org.gestionComercio.enums.EstadoRegistro;
+import org.gestionComercio.enums.EstadoUsuario;
 import org.gestionComercio.enums.EstadoVenta;
 import org.gestionComercio.enums.FormaPago;
 import org.gestionComercio.enums.OrigenMovimientoInventario;
@@ -40,7 +43,9 @@ import org.gestionComercio.enums.TipoDocumento;
 import org.gestionComercio.enums.TipoMovimientoCaja;
 import org.gestionComercio.enums.TipoMovimientoCuentaCorriente;
 import org.gestionComercio.enums.UnidadMedida;
+import org.gestionComercio.exception.AuthenticationException;
 import org.gestionComercio.exception.AuthorizationException;
+import org.gestionComercio.exception.LimiteCreditoExcedidoException;
 import org.gestionComercio.exception.BusinessException;
 import org.gestionComercio.exception.ValidationException;
 import org.gestionComercio.arca.AlmacenClaveEnMemoria;
@@ -110,6 +115,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Import({
         PostgresTestcontainersConfig.class,
         VentaServiceImpl.class,
+        AutorizadorEncargado.class,
+        AuthenticationServiceImpl.class,
+        BCryptPasswordService.class,
         ControlEfectivoCaja.class,
         ConfiguracionServiceImpl.class,
         ConfiguracionMapperImpl.class,
@@ -876,6 +884,243 @@ class VentaServiceIntegrationTest {
         ventaService.anular(guardada.getId(), "Error de carga");
 
         assertThat(cuentaCorrienteService.historial(clienteId)).isEmpty();
+    }
+
+    // ------------------------------------------------------------------
+    // Límite de crédito (COM61)
+    // ------------------------------------------------------------------
+
+    private Long clienteConLimite(String limite) {
+        Long clienteId = crearCliente(EstadoRegistro.ACTIVO);
+        transaccion.executeWithoutResult(status -> entityManager.find(Cliente.class, clienteId)
+                .setLimiteCredito(limite == null ? null : new BigDecimal(limite)));
+        return clienteId;
+    }
+
+    private VentaDto pedidoEnCuentaCorriente(Long clienteId, Long productoId, String cantidad) {
+        VentaDto dto = venta(FormaPago.CUENTA_CORRIENTE, renglon(productoId, cantidad));
+        dto.setClienteId(clienteId);
+        return dto;
+    }
+
+    /** Un usuario que entra con "clave", con los permisos indicados en su rol. */
+    private Usuario encargado(String login, PermisoCodigo... permisos) {
+        return transaccion.execute(status -> {
+            Rol rol = Rol.builder().nombre("ROL-" + login).build();
+            for (PermisoCodigo codigo : permisos) {
+                Permiso permiso = entityManager
+                        .createQuery("select p from Permiso p where p.codigo = :codigo", Permiso.class)
+                        .setParameter("codigo", codigo).getResultStream().findFirst()
+                        .orElseGet(() -> {
+                            Permiso nuevo = Permiso.builder().codigo(codigo).descripcion(codigo.name()).build();
+                            entityManager.persist(nuevo);
+                            return nuevo;
+                        });
+                rol.getPermisos().add(permiso);
+            }
+            Usuario u = Usuario.builder()
+                    .usuario(login).password(new BCryptPasswordService().encode("clave"))
+                    .nombre("Eva").apellido("Encargada").estadoUsuario(EstadoUsuario.ACTIVO)
+                    .empresa(entityManager.merge(usuario).getEmpresa()).rol(rol)
+                    .tipoDocumento(TipoDocumento.DNI).documento("9" + SECUENCIA.incrementAndGet())
+                    .build();
+            entityManager.persist(rol);
+            entityManager.persist(u);
+            return u;
+        });
+    }
+
+    private Long autorizadorCreditoDe(Long ventaId) {
+        return transaccion.execute(status -> {
+            Usuario autorizo = entityManager.find(Venta.class, ventaId).getUsuarioAutorizacionCredito();
+            return autorizo == null ? null : autorizo.getId();
+        });
+    }
+
+    @Test
+    @DisplayName("Un cliente sin límite de crédito compra en cuenta corriente sin tope")
+    void sinLimiteSinTope() {
+        abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "150000.00", "10", UnidadMedida.UNIDAD, true);
+        Long clienteId = clienteConLimite(null);
+
+        VentaDto guardada = ventaService.registrar(pedidoEnCuentaCorriente(clienteId, gaseosa, "5"));
+
+        assertThat(cuentaCorrienteService.saldo(clienteId)).isEqualByComparingTo("750000.00");
+        assertThat(autorizadorCreditoDe(guardada.getId())).isNull();
+    }
+
+    @Test
+    @DisplayName("Dentro del límite se vende sin autorización; justo en el límite también")
+    void dentroDelLimite() {
+        abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        Long clienteId = clienteConLimite("3000.00");
+
+        ventaService.registrar(pedidoEnCuentaCorriente(clienteId, gaseosa, "1"));
+        VentaDto justa = ventaService.registrar(pedidoEnCuentaCorriente(clienteId, gaseosa, "1"));
+
+        assertThat(cuentaCorrienteService.saldo(clienteId)).isEqualByComparingTo("3000.00");
+        assertThat(autorizadorCreditoDe(justa.getId())).isNull();
+    }
+
+    @Test
+    @DisplayName("Sin autorización, la venta que supera el límite se rechaza con los importes y no registra nada")
+    void superaElLimiteSeRechaza() {
+        Long cajaId = abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        Long clienteId = clienteConLimite("2000.00");
+        ventaService.registrar(pedidoEnCuentaCorriente(clienteId, gaseosa, "1"));
+        long ventasAntes = ventaRepository.count();
+
+        assertThatThrownBy(() -> ventaService.registrar(pedidoEnCuentaCorriente(clienteId, gaseosa, "1")))
+                .isInstanceOfSatisfying(LimiteCreditoExcedidoException.class, e -> {
+                    assertThat(e.getLimite()).isEqualByComparingTo("2000.00");
+                    assertThat(e.getSaldo()).isEqualByComparingTo("1500.00");
+                    assertThat(e.getImporte()).isEqualByComparingTo("1500.00");
+                    assertThat(e.getDisponible()).isEqualByComparingTo("500.00");
+                    assertThat(e.getExceso()).isEqualByComparingTo("1000.00");
+                    assertThat(e.getCliente()).isEqualTo("Gómez, Juan");
+                });
+
+        assertThat(ventaRepository.count()).isEqualTo(ventasAntes);
+        assertThat(stockDe(gaseosa)).isEqualByComparingTo("9");
+        assertThat(cuentaCorrienteService.saldo(clienteId)).isEqualByComparingTo("1500.00");
+        assertThat(movimientosDeCaja(cajaId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Con límite cero no se puede vender en cuenta corriente sin autorización; en efectivo sí")
+    void limiteCeroSinCredito() {
+        abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        Long clienteId = clienteConLimite("0");
+
+        assertThatThrownBy(() -> ventaService.registrar(pedidoEnCuentaCorriente(clienteId, gaseosa, "1")))
+                .isInstanceOf(LimiteCreditoExcedidoException.class)
+                .hasMessageContaining("no tiene crédito");
+
+        VentaDto efectivo = venta(FormaPago.EFECTIVO, renglon(gaseosa, "1"));
+        efectivo.setClienteId(clienteId);
+        assertThat(ventaService.registrar(efectivo).getEstadoVenta()).isEqualTo(EstadoVenta.PAGADA);
+    }
+
+    @Test
+    @DisplayName("El saldo a favor amplía lo que puede comprar: el límite se compara con el saldo más la venta")
+    void saldoAFavorAmpliaElDisponible() {
+        abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        Long clienteId = clienteConLimite("1000.00");
+        pagar(clienteId, "500.00");
+
+        VentaDto guardada = ventaService.registrar(pedidoEnCuentaCorriente(clienteId, gaseosa, "1"));
+
+        assertThat(cuentaCorrienteService.saldo(clienteId)).isEqualByComparingTo("1000.00");
+        assertThat(autorizadorCreditoDe(guardada.getId())).isNull();
+    }
+
+    @Test
+    @DisplayName("El usuario de la sesión con permiso autoriza superar el límite y queda guardado en la venta")
+    void autorizaLaSesion() {
+        abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        Long clienteId = clienteConLimite("1000.00");
+
+        VentaDto guardada = ventaService.registrar(pedidoEnCuentaCorriente(clienteId, gaseosa, "1"),
+                AutorizacionCredito.deLaSesion());
+
+        assertThat(guardada.getEstadoVenta()).isEqualTo(EstadoVenta.PENDIENTE);
+        assertThat(guardada.getUsuarioAutorizacionCreditoNombreCompleto()).isEqualTo("Ana Pérez");
+        assertThat(autorizadorCreditoDe(guardada.getId())).isEqualTo(usuario.getId());
+        assertThat(cuentaCorrienteService.saldo(clienteId)).isEqualByComparingTo("1500.00");
+    }
+
+    @Test
+    @DisplayName("Sin el permiso, el de la sesión no puede autorizar; un encargado con permiso sí, sin cambiar la sesión")
+    void autorizaUnEncargado() {
+        abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        Long clienteId = clienteConLimite("1000.00");
+        Usuario eva = encargado("eva" + sufijo, PermisoCodigo.CUENTA_CORRIENTE_AUTORIZAR_LIMITE);
+        Usuario cajero = encargado("cajero" + sufijo, PermisoCodigo.VENTA_CREAR);
+        EnumSet<PermisoCodigo> sinAutorizar = EnumSet.allOf(PermisoCodigo.class);
+        sinAutorizar.remove(PermisoCodigo.CUENTA_CORRIENTE_AUTORIZAR_LIMITE);
+        sesionUsuario.iniciarSesion(usuario, sinAutorizar);
+
+        assertThatThrownBy(() -> ventaService.registrar(pedidoEnCuentaCorriente(clienteId, gaseosa, "1"),
+                AutorizacionCredito.deLaSesion()))
+                .isInstanceOf(AuthorizationException.class);
+        assertThatThrownBy(() -> ventaService.registrar(pedidoEnCuentaCorriente(clienteId, gaseosa, "1"),
+                AutorizacionCredito.deEncargado(cajero.getUsuario(), "clave")))
+                .isInstanceOf(AuthorizationException.class)
+                .hasMessageContaining(cajero.getUsuario());
+        assertThatThrownBy(() -> ventaService.registrar(pedidoEnCuentaCorriente(clienteId, gaseosa, "1"),
+                AutorizacionCredito.deEncargado(eva.getUsuario(), "mal")))
+                .isInstanceOf(AuthenticationException.class);
+        assertThat(cuentaCorrienteService.saldo(clienteId)).isEqualByComparingTo("0");
+
+        VentaDto guardada = ventaService.registrar(pedidoEnCuentaCorriente(clienteId, gaseosa, "1"),
+                AutorizacionCredito.deEncargado(" " + eva.getUsuario() + " ", "clave"));
+
+        assertThat(autorizadorCreditoDe(guardada.getId())).isEqualTo(eva.getId());
+        assertThat(guardada.getUsuarioId()).isEqualTo(usuario.getId());
+        assertThat(sesionUsuario.getUsuario().getId()).isEqualTo(usuario.getId());
+    }
+
+    @Test
+    @DisplayName("Si no hace falta, la autorización se ignora y no queda nadie como autorizante")
+    void autorizacionInnecesariaSeIgnora() {
+        abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        Long clienteId = clienteConLimite("5000.00");
+
+        VentaDto guardada = ventaService.registrar(pedidoEnCuentaCorriente(clienteId, gaseosa, "1"),
+                AutorizacionCredito.deEncargado("nadie", "x"));
+
+        assertThat(autorizadorCreditoDe(guardada.getId())).isNull();
+    }
+
+    @Test
+    @DisplayName("Dos ventas simultáneas no pasan juntas el límite: el cliente se bloquea y la segunda ve la primera")
+    void ventasSimultaneasNoPasanElLimite() throws Exception {
+        abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        Long clienteId = clienteConLimite("2000.00");
+        EnumSet<PermisoCodigo> permisos = EnumSet.allOf(PermisoCodigo.class);
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch largada = new CountDownLatch(1);
+
+        try {
+            List<Future<Boolean>> resultados = new ArrayList<>();
+
+            for (int i = 0; i < 2; i++) {
+                resultados.add(executor.submit(() -> {
+                    sesionUsuario.iniciarSesion(usuario, permisos);
+                    largada.await();
+                    try {
+                        ventaService.registrar(pedidoEnCuentaCorriente(clienteId, gaseosa, "1"));
+                        return true;
+                    } catch (LimiteCreditoExcedidoException e) {
+                        return false;
+                    }
+                }));
+            }
+
+            largada.countDown();
+
+            int registradas = 0;
+            for (Future<Boolean> resultado : resultados) {
+                if (resultado.get(30, TimeUnit.SECONDS)) {
+                    registradas++;
+                }
+            }
+
+            assertThat(registradas).isEqualTo(1);
+            assertThat(cuentaCorrienteService.saldo(clienteId)).isEqualByComparingTo("1500.00");
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
     @Test

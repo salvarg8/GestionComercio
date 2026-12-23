@@ -72,6 +72,16 @@ public interface MovimientoCuentaCorrienteRepository extends Repository<Movimien
             """)
     BigDecimal saldo(@Param("clienteId") Long clienteId);
 
+    /**
+     * Saldo de cada cliente con movimientos: {@code [clienteId, saldo]}. Los
+     * clientes sin movimientos no aparecen (su saldo es cero).
+     */
+    @Query("""
+            select m.cliente.id, sum(m.importe) from MovimientoCuentaCorriente m
+            group by m.cliente.id
+            """)
+    List<Object[]> saldosPorCliente();
+
     /** Movimientos del cliente, del más antiguo al más reciente. */
     @Query("""
             select m from MovimientoCuentaCorriente m

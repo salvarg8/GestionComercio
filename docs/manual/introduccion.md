@@ -15,6 +15,7 @@ Para empezar a usar el sistema por primera vez, siga el capítulo
 | Primeros pasos | Instalar, ingresar, activar la licencia, cargar los datos de la empresa, crear usuarios |
 | Caja | Abrir la caja, registrar ingresos y retiros, cerrarla |
 | Ventas | Vender en el punto de venta, imprimir, anular, clientes |
+| Cuenta corriente de clientes | Vender fiado, límite de crédito, ver lo que debe cada cliente, cobrarle, resumen de cuenta y recargos |
 | Productos y precios | Productos, categorías, marcas, proveedores, aumentos de precios y etiquetas |
 | Inventario | Consultar el stock, registrar entradas y salidas, ajustes |
 | Compras a proveedores | Registrar la mercadería que entra |

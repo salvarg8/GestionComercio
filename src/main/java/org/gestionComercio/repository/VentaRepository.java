@@ -31,6 +31,19 @@ public interface VentaRepository extends JpaRepository<Venta, Long> {
     long countByCajaIdAndFechaAfterAndEstadoVentaNotIn(
             Long cajaId, LocalDateTime fecha, Collection<EstadoVenta> estados);
 
+    /**
+     * Fecha de la venta en cuenta corriente más vieja que cada cliente todavía
+     * no terminó de pagar: {@code [clienteId, fecha]}. Los clientes sin ventas
+     * pendientes no aparecen.
+     */
+    @Query("""
+            select v.cliente.id, min(v.fecha) from Venta v
+            where v.formaPago = org.gestionComercio.enums.FormaPago.CUENTA_CORRIENTE
+              and v.estadoVenta = org.gestionComercio.enums.EstadoVenta.PENDIENTE
+            group by v.cliente.id
+            """)
+    List<Object[]> ventaPendienteMasViejaPorCliente();
+
     /** Una venta con su cliente, vendedor, caja y renglones (con sus productos). */
     @Query("""
             select v from Venta v
@@ -38,6 +51,7 @@ public interface VentaRepository extends JpaRepository<Venta, Long> {
               join fetch v.usuario
               left join fetch v.caja
               left join fetch v.usuarioAnulacion
+              left join fetch v.usuarioAutorizacionCredito
               left join fetch v.detalles d
               left join fetch d.producto
             where v.id = :id

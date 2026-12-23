@@ -85,6 +85,7 @@ final class GuionCapturas {
         configuracion();
         caja();
         ventas();
+        cuentaCorriente();
         productos();
         inventario();
         compras();
@@ -270,8 +271,70 @@ final class GuionCapturas {
             escribir("txtNombre", "Sofía");
             escribir("txtApellido", "Herrera");
             escribir("txtTelefono", "351 655-4433");
+            escribir("txtLimiteCredito", "50000");
         });
         pantalla("cliente-form");
+    }
+
+    private void cuentaCorriente() {
+
+        navegar(AppView.CUENTA_CORRIENTE);
+        fx(() -> elegir("cmbCliente", "Romero"));
+        esperar(800);
+        cerrarDialogos();
+        pantalla("cuenta-corriente");
+
+        Window pago = abrirDialogo(() -> this.<Button>nodo("btnRegistrarPago").fire());
+        esperar(300);
+        guardarDialogo(pago, "registrar-pago");
+        cancelar(pago);
+
+        Window anular = abrirDialogo(() -> botonDeFila("tblMovimientos", "Anular pago").fire());
+        fx(() -> escribir(anular, 0, "Se cargó dos veces"));
+        esperar(300);
+        guardarDialogo(anular, "anular-pago");
+        cancelar(anular);
+
+        Window resumen = abrirDialogo(() -> this.<Button>nodo("btnResumen").fire());
+        esperar(300);
+        guardarDialogo(resumen, "resumen-cuenta");
+        cancelar(resumen);
+
+        Window recargo = abrirDialogo(() -> this.<Button>nodo("btnRecargo").fire());
+        fx(() -> escribir(recargo, 0, "5"));
+        esperar(300);
+        guardarDialogo(recargo, "recargo");
+        cancelar(recargo);
+
+        // Una venta fiada que supera el límite de crédito de Romero: hay que autorizarla.
+        navegar(AppView.PUNTO_VENTA);
+        for (String codigo : List.of("ALM-004", "PAN-001", "BEB-001")) {
+            fx(() -> escribir("txtBuscar", datos.producto(codigo).getCodigoBarras()));
+            pulsar("btnAgregar");
+        }
+        fx(() -> {
+            elegir("cmbCliente", "Romero");
+            elegir("cmbFormaPago", "Cuenta corriente");
+        });
+        esperar(500);
+
+        Window confirmar = abrirDialogo(() -> this.<Button>nodo("btnConfirmar").fire());
+        Window autorizar = abrirDialogo(() -> botonAceptar(confirmar).fire());
+        esperar(300);
+        guardarDialogo(autorizar, "limite-credito");
+        cancelar(autorizar);
+        Window vaciar = abrirDialogo(() -> this.<Button>nodo("btnVaciar").fire());
+        aceptar(vaciar);
+    }
+
+    /** El botón de aceptar de un diálogo, para apretarlo desde el hilo de JavaFX. */
+    private static Button botonAceptar(Window dialogo) {
+        DialogPane pane = (DialogPane) dialogo.getScene().getRoot();
+        return pane.getButtonTypes().stream()
+                .filter(tipo -> tipo.getButtonData() == ButtonData.OK_DONE)
+                .map(tipo -> (Button) pane.lookupButton(tipo))
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("El diálogo no tiene botón de aceptar."));
     }
 
     private void productos() {
@@ -389,6 +452,12 @@ final class GuionCapturas {
         pulsar("btnActualizar");
         cerrarDialogos();
         pantalla("reportes");
+
+        fx(() -> elegir("cmbReporte", "Deudores"));
+        esperar(500);
+        pulsar("btnActualizar");
+        cerrarDialogos();
+        pantalla("reporte-deudores");
     }
 
     // ------------------------------------------------------------------

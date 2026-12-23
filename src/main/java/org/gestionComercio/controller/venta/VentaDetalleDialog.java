@@ -90,6 +90,12 @@ class VentaDetalleDialog {
         grid.addRow(2, new Label("Vendedor:"),
                 new Label(VentaFormato.usuario(venta.getUsuarioNombreCompleto(), venta.getUsuarioNombre())));
 
+        // Venta en cuenta corriente que superó el límite de crédito del cliente.
+        if (venta.getUsuarioAutorizacionCreditoNombreCompleto() != null) {
+            grid.add(new Label("Límite superado, autorizó:"), 2, 2);
+            grid.add(new Label(venta.getUsuarioAutorizacionCreditoNombreCompleto()), 3, 2);
+        }
+
         if (venta.getEstadoVenta() == EstadoVenta.ANULADA) {
 
             grid.addRow(3, new Label("Anulada el:"), new Label(DateUtils.format(venta.getFechaAnulacion())),

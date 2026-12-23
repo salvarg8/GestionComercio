@@ -62,6 +62,37 @@ stock (capítulo **Inventario**) y vuelva a confirmar.
 **Me equivoqué en una venta ya registrada.** Anúlela desde el listado de
 ventas y cárguela de nuevo (capítulo **Ventas**, *Anular una venta*).
 
+**"Para vender en cuenta corriente elija el cliente (F4)".** La cuenta
+corriente es por cliente: elíjalo en **Cliente** (**F4**) antes de confirmar.
+Si no está cargado, cárguelo en **Clientes**.
+
+**"Límite de crédito superado" al vender en cuenta corriente.** El cliente
+debería más que su límite. Un encargado puede autorizar la venta con su
+usuario y contraseña, o se cobra con otra forma de pago. Para cambiar el
+límite, edítelo en **Clientes** (capítulo **Cuenta corriente de clientes**,
+*Límite de crédito*).
+
+**No puedo anular un pago de cuenta corriente: "No hay efectivo suficiente en
+caja" o "su caja ya está cerrada".** El pago fue en efectivo y hay que
+devolver ese dinero desde una caja. Abra su caja (o espere a tener efectivo
+suficiente) y vuelva a anularlo.
+
+**Me equivoqué al registrar un pago de un cliente.** Anúlelo desde su cuenta
+corriente y regístrelo de nuevo (capítulo **Cuenta corriente de clientes**,
+*Anular un pago*).
+
+**Un cliente me pide el detalle de lo que debe.** Desde su cuenta corriente,
+presione **Resumen de cuenta**, elija el período y entréguele el PDF impreso o
+por correo (capítulo **Cuenta corriente de clientes**, *Resumen de cuenta*).
+
+**¿Quiénes me deben y desde cuándo?** Use el reporte **Deudores de cuenta
+corriente** (capítulo **Reportes**).
+
+**Apliqué un recargo con el porcentaje equivocado.** Un recargo no se puede
+anular desde el sistema. Si hay que corregirlo, comuníquese con soporte. Para
+evitarlo, revise la vista previa (**Recargo** y **Debe después**) antes de
+aplicarlo.
+
 **Al cerrar la caja hay diferencia.** Revise en la lista de movimientos que
 estén todos los gastos y retiros, y que ninguna venta con tarjeta o
 transferencia se haya registrado como efectivo. Si la diferencia se mantiene,

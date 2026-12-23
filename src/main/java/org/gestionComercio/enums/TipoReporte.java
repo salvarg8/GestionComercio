@@ -54,7 +54,14 @@ public enum TipoReporte implements Descriptible {
     MOVIMIENTOS_CAJA(
             "Movimientos de caja",
             "Ingresos y egresos de efectivo de todas las cajas en el período (sin el saldo de apertura).",
-            PermisoCodigo.REPORTE_CAJA, true);
+            PermisoCodigo.REPORTE_CAJA, true),
+
+    DEUDORES_CUENTA_CORRIENTE(
+            "Deudores de cuenta corriente",
+            "Clientes que deben en cuenta corriente, de la deuda más vieja a la más nueva. La antigüedad "
+                    + "se cuenta desde la venta más vieja que el cliente todavía no terminó de pagar. Los "
+                    + "clientes al día o con saldo a favor no aparecen.",
+            PermisoCodigo.REPORTE_CUENTA_CORRIENTE, false);
 
     private final String descripcion;
 

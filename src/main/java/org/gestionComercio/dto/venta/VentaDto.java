@@ -84,6 +84,9 @@ public class VentaDto extends BaseDto {
     /** Nombre y apellido de quien anuló la venta (sólo en ventas anuladas). */
     private String usuarioAnulacionNombreCompleto;
 
+    /** Quién autorizó superar el límite de crédito del cliente; null si no hizo falta. */
+    private String usuarioAutorizacionCreditoNombreCompleto;
+
     @Builder.Default
     private List<DetalleVentaDto> detalles = new ArrayList<>();
 

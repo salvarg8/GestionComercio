@@ -39,8 +39,11 @@ import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.enums.ComprobantePorDefecto;
 import org.gestionComercio.enums.EstadoCobroQr;
 import org.gestionComercio.enums.FormaPago;
+import org.gestionComercio.enums.PermisoCodigo;
 import org.gestionComercio.enums.TipoComprobante;
 import org.gestionComercio.exception.BusinessException;
+import org.gestionComercio.exception.LimiteCreditoExcedidoException;
+import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.navigation.AppView;
 import org.gestionComercio.navigation.Navigator;
 import org.gestionComercio.service.CobroQrService;
@@ -216,6 +219,7 @@ public class PuntoVentaController extends AbstractController {
     private final CobroQrService cobroQrService;
     private final SeguimientoCobroQr seguimientoCobroQr;
     private final RecuperacionCobrosQr recuperacionCobrosQr;
+    private final SesionUsuario sesionUsuario;
 
     private final CarritoVenta carrito = new CarritoVenta();
 
@@ -947,7 +951,22 @@ public class PuntoVentaController extends AbstractController {
                 return;
             }
 
-            VentaDto guardada = ventaService.registrar(pedido);
+            VentaDto guardada;
+
+            try {
+                guardada = ventaService.registrar(pedido);
+            } catch (LimiteCreditoExcedidoException e) {
+
+                // Se pasa del límite de crédito del cliente: sólo se registra si alguien lo autoriza.
+                Optional<VentaDto> autorizada = new AutorizarLimiteCreditoDialog(ventaService, pedido, e,
+                        sesionUsuario.tienePermiso(PermisoCodigo.CUENTA_CORRIENTE_AUTORIZAR_LIMITE)).mostrar();
+
+                if (autorizada.isEmpty()) {
+                    return;
+                }
+
+                guardada = autorizada.get();
+            }
 
             registrada[0] = true;
 

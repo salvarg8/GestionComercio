@@ -5,6 +5,7 @@ import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.compra.CompraDto;
 import org.gestionComercio.dto.compra.DetalleCompraDto;
 import org.gestionComercio.dto.configuracion.ConfiguracionDto;
+import org.gestionComercio.dto.cuentacorriente.PagoCuentaCorrienteDto;
 import org.gestionComercio.dto.empresa.EmpresaDto;
 import org.gestionComercio.dto.marca.MarcaDto;
 import org.gestionComercio.dto.permiso.PermisoDto;
@@ -30,6 +31,7 @@ import org.gestionComercio.service.CategoriaService;
 import org.gestionComercio.service.ClienteService;
 import org.gestionComercio.service.CompraService;
 import org.gestionComercio.service.ConfiguracionService;
+import org.gestionComercio.service.CuentaCorrienteService;
 import org.gestionComercio.service.EmpresaService;
 import org.gestionComercio.service.InventarioService;
 import org.gestionComercio.service.MarcaService;
@@ -96,6 +98,16 @@ final class DatosDeEjemplo {
         vender(FormaPago.TARJETA_CREDITO, "Fernández", renglon("PER-001", 2), renglon("LIM-002", 1));
 
         ctx.getBean(VentaService.class).anular(anulada.getId(), "El cliente devolvió la mercadería");
+
+        // Cuenta corriente: dos compras fiadas de Romero y un pago a cuenta en efectivo.
+        VentaDto fiada = vender(FormaPago.CUENTA_CORRIENTE, "Romero", renglon("ALM-001", 3), renglon("BEB-001", 2));
+        vender(FormaPago.CUENTA_CORRIENTE, "Romero", renglon("LAC-001", 4), renglon("PAN-001", 1));
+        ctx.getBean(CuentaCorrienteService.class).registrarPago(PagoCuentaCorrienteDto.builder()
+                .clienteId(fiada.getClienteId())
+                .importe(new BigDecimal("5000"))
+                .formaPago(FormaPago.EFECTIVO)
+                .build());
+        vender(FormaPago.CUENTA_CORRIENTE, "Fernández", renglon("ALM-004", 1), renglon("LAC-001", 2));
 
         InventarioService inventario = ctx.getBean(InventarioService.class);
         inventario.ajustarStock(productos.get("LAC-002").getId(), new BigDecimal("3"),
@@ -217,7 +229,7 @@ final class DatosDeEjemplo {
                 .telefono("351 423-8899").direccion("Bv. Illia 456, Córdoba").build());
         servicio.save(ClienteDto.builder().nombre("Carla").apellido("Romero").tipoDocumento(TipoDocumento.CUIT)
                 .numeroDocumento(cuit("2731234567")).condicionIva(CondicionIVA.MONOTRIBUTISTA)
-                .email("carla.romero@mail.com").build());
+                .email("carla.romero@mail.com").limiteCredito(new BigDecimal("20000")).build());
     }
 
     private void usuarios() {

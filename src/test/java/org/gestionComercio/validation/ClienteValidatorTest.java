@@ -13,6 +13,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.math.BigDecimal;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -296,5 +297,35 @@ class ClienteValidatorTest {
 
         assertTrue(tieneErrorEn(result, "telefono"));
         assertTrue(tieneErrorEn(result, "direccion"));
+    }
+
+    // ------------------------------------------------------------------
+    // Límite de crédito
+    // ------------------------------------------------------------------
+
+    private ValidationResult conLimite(String limite) {
+        lenient().when(clienteRepository.findByTipoDocumentoAndNumeroDocumento(any(), any()))
+                .thenReturn(Optional.empty());
+
+        ClienteDto dto = persona(TipoDocumento.DNI, "30123456");
+        dto.setLimiteCredito(limite == null ? null : new BigDecimal(limite));
+        return validator.validate(dto);
+    }
+
+    @Test
+    @DisplayName("el límite de crédito es opcional (sin límite) y puede ser cero (sin crédito)")
+    void limiteCreditoValido() {
+        assertFalse(tieneErrorEn(conLimite(null), "limiteCredito"));
+        assertFalse(tieneErrorEn(conLimite("0"), "limiteCredito"));
+        assertFalse(tieneErrorEn(conLimite("150000.50"), "limiteCredito"));
+        assertFalse(tieneErrorEn(conLimite("1000.000"), "limiteCredito"));
+    }
+
+    @Test
+    @DisplayName("el límite de crédito no puede ser negativo, ni tener más de dos decimales, ni ser enorme")
+    void limiteCreditoInvalido() {
+        assertTrue(tieneError(conLimite("-1"), "limiteCredito", "negativo"));
+        assertTrue(tieneError(conLimite("10.555"), "limiteCredito", "dos decimales"));
+        assertTrue(tieneError(conLimite("10000000000"), "limiteCredito", "demasiado grande"));
     }
 }
