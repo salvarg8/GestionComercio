@@ -83,7 +83,9 @@ Abajo, los **movimientos**, del más reciente al más antiguo:
 | **Estado** | En las ventas, *Pendiente* o *Pagada*; en los pagos anulados, *Anulado* |
 
 En la lista de **Clientes**, la columna **Cuenta corriente** muestra el saldo
-de cada uno, para ver de un vistazo quién debe.
+de cada uno, para ver de un vistazo quién debe. Para ver todos los deudores
+juntos, con desde cuándo debe cada uno, use el reporte **Deudores de cuenta
+corriente** (capítulo **Reportes**).
 
 Un cliente dado de baja sigue apareciendo para elegir: puede seguir debiendo.
 
