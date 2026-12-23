@@ -22,6 +22,8 @@ import org.gestionComercio.navigation.AppView;
 import org.gestionComercio.navigation.Navigator;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.ClienteService;
+import org.gestionComercio.service.CuentaCorrienteService;
+import org.gestionComercio.util.CurrencyUtils;
 import org.gestionComercio.util.dialog.Dialogs;
 import org.gestionComercio.view.component.table.RowActionsTableCell;
 import org.gestionComercio.view.component.table.RowActionsTableCell.Accion;
@@ -29,8 +31,10 @@ import org.kordamp.ikonli.fontawesome6.FontAwesomeSolid;
 import org.springframework.context.annotation.Scope;
 import org.springframework.stereotype.Controller;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 @Controller
 @RequiredArgsConstructor
@@ -67,6 +71,9 @@ public class ClienteListController extends AbstractController {
     private TableColumn<ClienteDto, String> colEmail;
 
     @FXML
+    private TableColumn<ClienteDto, String> colSaldo;
+
+    @FXML
     private TableColumn<ClienteDto, ClienteDto> colEstado;
 
     @FXML
@@ -81,6 +88,10 @@ public class ClienteListController extends AbstractController {
     private final ClienteService clienteService;
     private final Navigator navigator;
     private final SesionUsuario sesionUsuario;
+    private final CuentaCorrienteService cuentaCorrienteService;
+
+    /** Saldo de cuenta corriente por cliente; vacío sin CUENTA_CORRIENTE_VER. */
+    private Map<Long, BigDecimal> saldos = Map.of();
 
     @Override
     protected void initializeComponents() {
@@ -153,6 +164,11 @@ public class ClienteListController extends AbstractController {
         colEmail.setCellValueFactory(c ->
                 new SimpleStringProperty(c.getValue().getEmail()));
 
+        // Saldo de cuenta corriente: sólo con permiso para verla.
+        colSaldo.setVisible(puedeVerCuentaCorriente());
+        colSaldo.setCellValueFactory(c ->
+                new SimpleStringProperty(textoSaldo(saldos.get(c.getValue().getId()))));
+
         colEstado.setCellValueFactory(c ->
                 new SimpleObjectProperty<>(c.getValue()));
 
@@ -196,6 +212,11 @@ public class ClienteListController extends AbstractController {
 
         List<Accion<ClienteDto>> acciones = new ArrayList<>();
 
+        if (puedeVerCuentaCorriente()) {
+            acciones.add(new Accion<>(FontAwesomeSolid.FILE_INVOICE_DOLLAR, "Ver cuenta corriente",
+                    "btn-icon-edit", cliente -> true, this::verCuentaCorriente));
+        }
+
         if (sesionUsuario.tienePermiso(PermisoCodigo.CLIENTE_EDITAR)) {
             acciones.add(new Accion<>(FontAwesomeSolid.EDIT, "Editar",
                     "btn-icon-edit", ClienteDto::isActivo, this::editar));
@@ -226,6 +247,15 @@ public class ClienteListController extends AbstractController {
 
         List<ClienteDto> clientes = clienteService.buscar(filtro, estado);
 
+        if (puedeVerCuentaCorriente()) {
+            try {
+                saldos = cuentaCorrienteService.saldos();
+            } catch (RuntimeException e) {
+                // Sin saldos la columna queda vacía; el listado se muestra igual.
+                saldos = Map.of();
+            }
+        }
+
         tblClientes.getItems().setAll(clientes);
 
         lblSinResultados.setText(textoSinResultados(filtro, estado));
@@ -243,6 +273,26 @@ public class ClienteListController extends AbstractController {
         return estado == FiltroEstado.DADOS_DE_BAJA
                 ? "No hay clientes dados de baja."
                 : "No hay clientes cargados.";
+    }
+
+    private boolean puedeVerCuentaCorriente() {
+        return navigator.puedeAcceder(AppView.CUENTA_CORRIENTE);
+    }
+
+    /** "$ 1.500,00", "$ 200,00 a favor", o vacío si no debe ni tiene saldo a favor. */
+    static String textoSaldo(BigDecimal saldo) {
+
+        if (saldo == null || saldo.signum() == 0) {
+            return "";
+        }
+
+        return saldo.signum() < 0
+                ? CurrencyUtils.format(saldo.negate()) + " a favor"
+                : CurrencyUtils.format(saldo);
+    }
+
+    private void verCuentaCorriente(ClienteDto cliente) {
+        navigator.navigate(AppView.CUENTA_CORRIENTE, cliente);
     }
 
     private void nuevo() {

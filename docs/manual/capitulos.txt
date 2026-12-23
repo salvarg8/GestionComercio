@@ -4,6 +4,7 @@ introduccion.md
 primeros-pasos.md
 caja.md
 ventas.md
+cuenta-corriente.md
 productos.md
 inventario.md
 compras.md

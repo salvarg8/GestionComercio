@@ -85,6 +85,7 @@ final class GuionCapturas {
         configuracion();
         caja();
         ventas();
+        cuentaCorriente();
         productos();
         inventario();
         compras();
@@ -272,6 +273,26 @@ final class GuionCapturas {
             escribir("txtTelefono", "351 655-4433");
         });
         pantalla("cliente-form");
+    }
+
+    private void cuentaCorriente() {
+
+        navegar(AppView.CUENTA_CORRIENTE);
+        fx(() -> elegir("cmbCliente", "Romero"));
+        esperar(800);
+        cerrarDialogos();
+        pantalla("cuenta-corriente");
+
+        Window pago = abrirDialogo(() -> this.<Button>nodo("btnRegistrarPago").fire());
+        esperar(300);
+        guardarDialogo(pago, "registrar-pago");
+        cancelar(pago);
+
+        Window anular = abrirDialogo(() -> botonDeFila("tblMovimientos", "Anular pago").fire());
+        fx(() -> escribir(anular, 0, "Se cargó dos veces"));
+        esperar(300);
+        guardarDialogo(anular, "anular-pago");
+        cancelar(anular);
     }
 
     private void productos() {

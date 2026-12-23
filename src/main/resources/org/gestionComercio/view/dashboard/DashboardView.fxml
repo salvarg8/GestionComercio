@@ -107,6 +107,8 @@
 
             <Button fx:id="btnClientes" maxWidth="Infinity" styleClass="menu-button" text="Clientes" />
 
+            <Button fx:id="btnCuentaCorriente" maxWidth="Infinity" styleClass="menu-button" text="Cuenta corriente" />
+
             <Button fx:id="btnCaja" maxWidth="Infinity" styleClass="menu-button" text="Caja" />
 
             <Button fx:id="btnVentas" maxWidth="Infinity" styleClass="menu-button" text="Ventas" />

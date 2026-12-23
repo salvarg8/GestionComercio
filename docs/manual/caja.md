@@ -38,6 +38,10 @@ Se suman solos a la caja:
   transferencia o Mercado Pago no suman: ese dinero no está en el cajón.
 - Las anulaciones de ventas en efectivo (*Anulación de venta*), que restan.
 - Los pagos en efectivo a proveedores (*Pago a proveedor*), que restan.
+- Los pagos en efectivo de los clientes a su cuenta corriente (*Cobro*), y su
+  anulación (*Anulación de cobro*), que resta. Las ventas en cuenta corriente
+  no suman: el cliente todavía no pagó (capítulo **Cuenta corriente de
+  clientes**).
 
 ## Registrar un ingreso o un egreso
 
