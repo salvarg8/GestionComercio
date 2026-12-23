@@ -10,14 +10,19 @@ import org.gestionComercio.controller.base.AbstractController;
 import org.gestionComercio.controller.base.ErroresPorCampo;
 import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.enums.CondicionIVA;
+import org.gestionComercio.enums.PermisoCodigo;
 import org.gestionComercio.enums.TipoDocumento;
 import org.gestionComercio.exception.ValidationException;
 import org.gestionComercio.navigation.AppView;
 import org.gestionComercio.navigation.DataReceiver;
 import org.gestionComercio.navigation.Navigator;
+import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.ClienteService;
+import org.gestionComercio.util.NumberUtils;
 import org.springframework.context.annotation.Scope;
 import org.springframework.stereotype.Controller;
+
+import java.math.BigDecimal;
 
 @Controller
 @RequiredArgsConstructor
@@ -26,6 +31,7 @@ public class ClienteFormController extends AbstractController implements DataRec
 
     private final ClienteService clienteService;
     private final Navigator navigator;
+    private final SesionUsuario sesionUsuario;
 
     @FXML
     private Label lblTitulo;
@@ -85,6 +91,15 @@ public class ClienteFormController extends AbstractController implements DataRec
     private Label lblErrorDireccion;
 
     @FXML
+    private TextField txtLimiteCredito;
+
+    @FXML
+    private Label lblErrorLimiteCredito;
+
+    @FXML
+    private Label lblAyudaLimiteCredito;
+
+    @FXML
     private Button btnGuardar;
 
     @FXML
@@ -115,7 +130,18 @@ public class ClienteFormController extends AbstractController implements DataRec
                         cmbCondicionIva.valueProperty())
                 .registrar("telefono", txtTelefono, lblErrorTelefono, txtTelefono.textProperty())
                 .registrar("email", txtEmail, lblErrorEmail, txtEmail.textProperty())
-                .registrar("direccion", txtDireccion, lblErrorDireccion, txtDireccion.textProperty());
+                .registrar("direccion", txtDireccion, lblErrorDireccion, txtDireccion.textProperty())
+                .registrar("limiteCredito", txtLimiteCredito, lblErrorLimiteCredito,
+                        txtLimiteCredito.textProperty());
+
+        // El límite lo cambia sólo quien puede autorizar superarlo; los demás lo ven.
+        boolean puedeCambiarLimite = sesionUsuario.tienePermiso(PermisoCodigo.CUENTA_CORRIENTE_AUTORIZAR_LIMITE);
+        txtLimiteCredito.setDisable(!puedeCambiarLimite);
+        lblAyudaLimiteCredito.setText(puedeCambiarLimite
+                ? "Cuánto puede deber en cuenta corriente. Vacío: sin límite; 0: no puede comprar en cuenta "
+                + "corriente. Una venta que lo supere la tiene que autorizar un encargado."
+                : "Cuánto puede deber en cuenta corriente (vacío: sin límite). Para cambiarlo hace falta "
+                + "permiso para autorizar el límite de crédito.");
 
         lblTitulo.setText("Nuevo cliente");
         actualizarSegunTipoDocumento(cmbTipoDocumento.getValue());
@@ -151,6 +177,7 @@ public class ClienteFormController extends AbstractController implements DataRec
         txtTelefono.setText(cliente.getTelefono());
         txtEmail.setText(cliente.getEmail());
         txtDireccion.setText(cliente.getDireccion());
+        txtLimiteCredito.setText(NumberUtils.formatDecimalEditable(cliente.getLimiteCredito()));
 
         errores.limpiar();
     }
@@ -180,9 +207,18 @@ public class ClienteFormController extends AbstractController implements DataRec
 
         errores.limpiar();
 
+        BigDecimal limite;
+
+        try {
+            limite = NumberUtils.parseDecimal(txtLimiteCredito.getText());
+        } catch (NumberFormatException ex) {
+            errores.mostrar("limiteCredito", "Ingrese un importe válido, o déjelo vacío para no poner límite.");
+            return;
+        }
+
         execute(() -> {
 
-            ClienteDto dto = construirDto();
+            ClienteDto dto = construirDto(limite);
 
             try {
 
@@ -203,7 +239,7 @@ public class ClienteFormController extends AbstractController implements DataRec
         });
     }
 
-    private ClienteDto construirDto() {
+    private ClienteDto construirDto(BigDecimal limiteCredito) {
 
         return ClienteDto.builder()
                 .id(clienteActual != null ? clienteActual.getId() : null)
@@ -215,6 +251,7 @@ public class ClienteFormController extends AbstractController implements DataRec
                 .telefono(txtTelefono.getText())
                 .email(txtEmail.getText())
                 .direccion(txtDireccion.getText())
+                .limiteCredito(limiteCredito)
                 .build();
     }
 

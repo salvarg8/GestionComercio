@@ -7,6 +7,7 @@ import org.gestionComercio.enums.EstadoRegistro;
 import org.gestionComercio.enums.FiltroEstado;
 import org.gestionComercio.enums.PermisoCodigo;
 import org.gestionComercio.enums.TipoDocumento;
+import org.gestionComercio.exception.AuthorizationException;
 import org.gestionComercio.exception.EntityNotFoundException;
 import org.gestionComercio.exception.ValidationException;
 import org.gestionComercio.mapper.ClienteMapper;
@@ -18,6 +19,7 @@ import org.gestionComercio.validation.ValidationResult;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -41,6 +43,11 @@ public class ClienteServiceImpl implements ClienteService {
         normalizar(dto);
         validar(dto);
 
+        // Sin límite es lo que queda si no se indica: cargar uno requiere el permiso.
+        if (dto.getLimiteCredito() != null) {
+            requerirPermisoLimite();
+        }
+
         Cliente cliente = clienteMapper.toEntity(dto);
         cliente.setId(null);
         cliente.setEstadoRegistro(EstadoRegistro.ACTIVO);
@@ -57,6 +64,10 @@ public class ClienteServiceImpl implements ClienteService {
         validar(dto);
 
         Cliente cliente = buscar(dto.getId(), EstadoRegistro.ACTIVO);
+
+        if (!mismoLimite(cliente.getLimiteCredito(), dto.getLimiteCredito())) {
+            requerirPermisoLimite();
+        }
 
         clienteMapper.updateEntity(dto, cliente);
 
@@ -150,6 +161,18 @@ public class ClienteServiceImpl implements ClienteService {
         sesionUsuario.requerirPermiso(PermisoCodigo.CLIENTE_VER);
 
         return clienteRepository.countByEstadoRegistro(EstadoRegistro.ACTIVO);
+    }
+
+    private void requerirPermisoLimite() {
+
+        if (!sesionUsuario.tienePermiso(PermisoCodigo.CUENTA_CORRIENTE_AUTORIZAR_LIMITE)) {
+            throw new AuthorizationException("No tiene permiso para modificar el límite de crédito de los clientes.");
+        }
+    }
+
+    /** Iguales los dos vacíos, o el mismo importe aunque cambie la escala (1000 y 1000.00). */
+    static boolean mismoLimite(BigDecimal actual, BigDecimal nuevo) {
+        return actual == null || nuevo == null ? actual == nuevo : actual.compareTo(nuevo) == 0;
     }
 
     private void validar(ClienteDto dto) {

@@ -10,6 +10,7 @@ import org.gestionComercio.repository.ClienteRepository;
 import org.gestionComercio.util.CuitUtils;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
 import java.util.Optional;
 
 /**
@@ -27,6 +28,9 @@ public class ClienteValidator implements Validator<ClienteDto> {
     public static final int EMAIL_MAX = 100;
     public static final int DIRECCION_MAX = 150;
 
+    /** El mayor importe de numeric(12, 2). */
+    public static final BigDecimal LIMITE_CREDITO_MAXIMO = new BigDecimal("9999999999.99");
+
     private final ClienteRepository clienteRepository;
 
     @Override
@@ -42,7 +46,25 @@ public class ClienteValidator implements Validator<ClienteDto> {
         largoMaximo(dto.getTelefono(), TELEFONO_MAX, "telefono", "El teléfono", result);
         largoMaximo(dto.getDireccion(), DIRECCION_MAX, "direccion", "La dirección", result);
 
+        validarLimiteCredito(dto.getLimiteCredito(), result);
+
         return result;
+    }
+
+    /** Vacío (sin límite) o un importe de cero o más, con hasta dos decimales (numeric(12, 2)). */
+    private void validarLimiteCredito(BigDecimal limite, ValidationResult result) {
+
+        if (limite == null) {
+            return;
+        }
+
+        if (limite.signum() < 0) {
+            result.addError("limiteCredito", "El límite de crédito no puede ser negativo.");
+        } else if (limite.stripTrailingZeros().scale() > 2) {
+            result.addError("limiteCredito", "El límite de crédito admite hasta dos decimales.");
+        } else if (limite.compareTo(LIMITE_CREDITO_MAXIMO) > 0) {
+            result.addError("limiteCredito", "El límite de crédito es demasiado grande.");
+        }
     }
 
     /**

@@ -23,11 +23,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.math.BigDecimal;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -230,6 +233,83 @@ class ClienteServiceImplTest {
         assertThrows(AuthorizationException.class, () -> clienteService.update(dto));
 
         verifyNoInteractions(clienteRepository);
+    }
+
+    // ------------------------------------------------------------------
+    // Límite de crédito
+    // ------------------------------------------------------------------
+
+    private EnumSet<PermisoCodigo> sinAutorizarLimite() {
+        EnumSet<PermisoCodigo> permisos = EnumSet.allOf(PermisoCodigo.class);
+        permisos.remove(PermisoCodigo.CUENTA_CORRIENTE_AUTORIZAR_LIMITE);
+        return permisos;
+    }
+
+    @Test
+    @DisplayName("Sin permiso para el límite, se crea el cliente sin límite pero no con uno cargado")
+    void altaConLimiteRequierePermiso() {
+        loguearCon(sinAutorizarLimite());
+        Cliente entidad = cliente(null, "Juan");
+        lenient().when(clienteMapper.toEntity(any())).thenReturn(entidad);
+        lenient().when(clienteRepository.save(entidad)).thenReturn(entidad);
+
+        clienteService.save(dtoValido());
+
+        ClienteDto conLimite = dtoValido();
+        conLimite.setLimiteCredito(new BigDecimal("5000"));
+        AuthorizationException ex = assertThrows(AuthorizationException.class, () -> clienteService.save(conLimite));
+        assertTrue(ex.getMessage().contains("límite de crédito"));
+        verify(clienteRepository).save(entidad);
+    }
+
+    @Test
+    @DisplayName("Sin permiso para el límite, se edita el cliente si el límite no cambia; cambiarlo se rechaza")
+    void edicionDelLimiteRequierePermiso() {
+        loguearCon(sinAutorizarLimite());
+        Cliente existente = cliente(1L, "Juan");
+        existente.setLimiteCredito(new BigDecimal("1000.00"));
+        when(clienteRepository.findByIdAndEstadoRegistro(1L, EstadoRegistro.ACTIVO))
+                .thenReturn(Optional.of(existente));
+        when(clienteRepository.save(existente)).thenReturn(existente);
+
+        ClienteDto mismo = dtoValido();
+        mismo.setId(1L);
+        mismo.setLimiteCredito(new BigDecimal("1000"));
+        clienteService.update(mismo);
+
+        ClienteDto otro = dtoValido();
+        otro.setId(1L);
+        otro.setLimiteCredito(null);
+        assertThrows(AuthorizationException.class, () -> clienteService.update(otro));
+
+        verify(clienteMapper).updateEntity(mismo, existente);
+        verify(clienteMapper, never()).updateEntity(otro, existente);
+    }
+
+    @Test
+    @DisplayName("Con permiso, el límite se puede cargar, cambiar y quitar")
+    void conPermisoSeCambiaElLimite() {
+        Cliente existente = cliente(1L, "Juan");
+        existente.setLimiteCredito(new BigDecimal("1000.00"));
+        when(clienteRepository.findByIdAndEstadoRegistro(1L, EstadoRegistro.ACTIVO))
+                .thenReturn(Optional.of(existente));
+        when(clienteRepository.save(existente)).thenReturn(existente);
+
+        ClienteDto dto = dtoValido();
+        dto.setId(1L);
+        dto.setLimiteCredito(null);
+        clienteService.update(dto);
+
+        verify(clienteMapper).updateEntity(dto, existente);
+    }
+
+    @Test
+    @DisplayName("El mismo límite con otra escala no es un cambio")
+    void mismoLimite() {
+        assertTrue(ClienteServiceImpl.mismoLimite(null, null));
+        assertTrue(ClienteServiceImpl.mismoLimite(new BigDecimal("1000"), new BigDecimal("1000.00")));
+        assertFalse(ClienteServiceImpl.mismoLimite(null, BigDecimal.ZERO));
+        assertFalse(ClienteServiceImpl.mismoLimite(new BigDecimal("1000"), new BigDecimal("999.99")));
     }
 
     // ------------------------------------------------------------------

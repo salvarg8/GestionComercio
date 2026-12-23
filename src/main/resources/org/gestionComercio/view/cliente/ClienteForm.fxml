@@ -215,6 +215,31 @@
 
                 </VBox>
 
+                <!-- Límite de crédito en cuenta corriente -->
+
+                <VBox spacing="5.0" prefWidth="300" maxWidth="300">
+
+                    <children>
+
+                        <Label text="Límite de crédito (cuenta corriente)"/>
+
+                        <TextField fx:id="txtLimiteCredito"
+                                   promptText="Vacío: sin límite"/>
+
+                        <Label fx:id="lblErrorLimiteCredito"
+                               styleClass="field-error-label"
+                               wrapText="true"
+                               visible="false"
+                               managed="false"/>
+
+                    </children>
+
+                </VBox>
+
+                <Label fx:id="lblAyudaLimiteCredito"
+                       styleClass="form-hint"
+                       wrapText="true"/>
+
                 <HBox spacing="10"
                       alignment="CENTER_RIGHT">
 

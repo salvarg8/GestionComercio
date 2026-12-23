@@ -128,6 +128,29 @@ final class CuentaCorrienteFormato {
                 : pendientes == 1 ? "1 venta pendiente" : pendientes + " ventas pendientes";
     }
 
+    /** "Sin límite", "Sin crédito" (límite cero) o el importe del límite. */
+    static String limite(BigDecimal limite) {
+        return limite == null ? "Sin límite" : limite.signum() == 0 ? "Sin crédito" : importe(limite);
+    }
+
+    /**
+     * Cuánto puede comprar todavía en cuenta corriente: "Disponible: $ 2.000,00",
+     * "Excedido en $ 500,00" si debe más que su límite (porque se autorizó), o
+     * vacío sin límite.
+     */
+    static String disponible(BigDecimal limite, BigDecimal saldo) {
+
+        if (limite == null) {
+            return "";
+        }
+
+        BigDecimal disponible = limite.subtract(saldo == null ? BigDecimal.ZERO : saldo);
+
+        return disponible.signum() < 0
+                ? "Excedido en " + importe(disponible.negate())
+                : "Disponible: " + importe(disponible);
+    }
+
     /** "$ 5.000,00 el 18/12/2026 10:30" del último pago vigente, o "Sin pagos". */
     static String ultimoPago(List<MovimientoCuentaCorrienteDto> historial) {
 

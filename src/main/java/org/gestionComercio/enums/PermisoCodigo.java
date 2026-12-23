@@ -99,6 +99,8 @@ public enum PermisoCodigo {
             "Registrar pagos de los clientes a su cuenta corriente (los pagos en efectivo ingresan a la caja)"),
     CUENTA_CORRIENTE_ANULAR_PAGO("Cuenta corriente",
             "Anular pagos de cuenta corriente (si fueron en efectivo, el dinero sale de la caja)"),
+    CUENTA_CORRIENTE_AUTORIZAR_LIMITE("Cuenta corriente",
+            "Modificar el límite de crédito de los clientes y autorizar ventas en cuenta corriente que lo superan"),
 
     // Facturación electrónica
     FACTURACION_CONFIGURAR("Facturación electrónica",

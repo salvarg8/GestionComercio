@@ -28,6 +28,34 @@ momento.
 Se puede emitir el comprobante que corresponda (ticket, remito o factura):
 la factura se emite al vender, aunque el cliente la pague después.
 
+## Límite de crédito
+
+A cada cliente se le puede poner un **límite de crédito**: lo máximo que
+puede deber. Se carga en el formulario del cliente (**Clientes** › **Editar**),
+en **Límite de crédito (cuenta corriente)**:
+
+- **Vacío:** sin límite, puede deber cualquier importe.
+- **0:** sin crédito, no puede comprar en cuenta corriente sin autorización.
+- **Un importe:** lo que puede deber como máximo.
+
+Si el cliente tiene saldo a favor, ese dinero se suma a lo que puede comprar.
+
+Cuando una venta en cuenta corriente haría que el cliente deba más que su
+límite, el sistema no la registra y muestra el límite, lo que debe, el total
+de la venta y en cuánto se pasa:
+
+![Venta que supera el límite de crédito](img/limite-credito.png)
+
+- Si usted tiene permiso para autorizarlo, presione **Autorizar y
+  registrar**.
+- Si no, un encargado escribe su **Usuario** y su **Contraseña** y presiona
+  **Autorizar y registrar**. La venta queda a nombre de quien vende; en el
+  detalle de la venta figura quién autorizó superar el límite.
+- Si no corresponde, presione **Cancelar** y cobre con otra forma de pago.
+
+Cambiar el límite de un cliente también requiere ese permiso: sin él, el
+campo se ve pero no se puede modificar.
+
 ## Ver la cuenta de un cliente
 
 Presione **Cuenta corriente** en el menú y elija el cliente en **Cliente**:
@@ -41,6 +69,8 @@ Arriba se ve:
 - **Debe** (en rojo), **Saldo a favor** o **Al día**, con el importe.
 - **Ventas en cuenta corriente:** cuántas compras siguen pendientes de pago.
 - **Último pago:** importe y fecha.
+- **Límite de crédito:** el límite del cliente y cuánto le queda disponible
+  para comprar (o en cuánto se pasó, si se autorizó superarlo).
 
 Abajo, los **movimientos**, del más reciente al más antiguo:
 
@@ -137,5 +167,9 @@ La cuenta corriente tiene su propio grupo de permisos en el rol
   aparecen.
 - **Registrar pagos.** Sin él, no aparece **Registrar pago**.
 - **Anular pagos.** Sin él, no aparece **Anular pago**.
+- **Límite de crédito:** modificar el límite de los clientes y autorizar las
+  ventas que lo superan. Sin él, hace falta que un encargado autorice esas
+  ventas con su usuario y contraseña.
 
-Vender en cuenta corriente sólo requiere poder vender.
+Vender en cuenta corriente sólo requiere poder vender (y, si supera el límite
+del cliente, la autorización).

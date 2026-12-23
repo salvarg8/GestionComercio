@@ -229,7 +229,11 @@ Para cargar un cliente:
 4. Elija la **Condición frente al IVA**. Para factura A, el cliente tiene que
    tener CUIT y ser responsable inscripto o monotributista.
 5. Opcional: teléfono, email y dirección.
-6. Presione **Guardar**.
+6. Opcional: el **Límite de crédito (cuenta corriente)**, es decir, cuánto
+   puede deber como máximo. Vacío, no tiene límite; en 0, no puede comprar en
+   cuenta corriente (capítulo **Cuenta corriente de clientes**, *Límite de
+   crédito*).
+7. Presione **Guardar**.
 
 ![Formulario de un cliente](img/cliente-form.png)
 

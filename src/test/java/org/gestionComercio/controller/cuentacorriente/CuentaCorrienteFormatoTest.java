@@ -152,6 +152,22 @@ class CuentaCorrienteFormatoTest {
     }
 
     @Test
+    @DisplayName("El límite de crédito: sin límite, sin crédito o el importe, con lo disponible o lo excedido")
+    void limiteYDisponible() {
+        assertThat(CuentaCorrienteFormato.limite(null)).isEqualTo("Sin límite");
+        assertThat(CuentaCorrienteFormato.limite(BigDecimal.ZERO)).isEqualTo("Sin crédito");
+        assertThat(CuentaCorrienteFormato.limite(new BigDecimal("10000"))).isEqualTo(pesos("10000"));
+
+        assertThat(CuentaCorrienteFormato.disponible(null, new BigDecimal("500"))).isEmpty();
+        assertThat(CuentaCorrienteFormato.disponible(new BigDecimal("10000"), new BigDecimal("8000")))
+                .isEqualTo("Disponible: " + pesos("2000"));
+        assertThat(CuentaCorrienteFormato.disponible(new BigDecimal("1000"), new BigDecimal("-500")))
+                .isEqualTo("Disponible: " + pesos("1500"));
+        assertThat(CuentaCorrienteFormato.disponible(new BigDecimal("1000"), new BigDecimal("1500")))
+                .isEqualTo("Excedido en " + pesos("500"));
+    }
+
+    @Test
     @DisplayName("El archivo del recibo lleva su número")
     void nombreArchivo() {
         assertThat(CuentaCorrienteFormato.nombreArchivo(12L)).isEqualTo("Recibo-00000012");

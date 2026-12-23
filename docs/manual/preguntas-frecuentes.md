@@ -66,6 +66,12 @@ ventas y cárguela de nuevo (capítulo **Ventas**, *Anular una venta*).
 corriente es por cliente: elíjalo en **Cliente** (**F4**) antes de confirmar.
 Si no está cargado, cárguelo en **Clientes**.
 
+**"Límite de crédito superado" al vender en cuenta corriente.** El cliente
+debería más que su límite. Un encargado puede autorizar la venta con su
+usuario y contraseña, o se cobra con otra forma de pago. Para cambiar el
+límite, edítelo en **Clientes** (capítulo **Cuenta corriente de clientes**,
+*Límite de crédito*).
+
 **No puedo anular un pago de cuenta corriente: "No hay efectivo suficiente en
 caja" o "su caja ya está cerrada".** El pago fue en efectivo y hay que
 devolver ese dinero desde una caja. Abra su caja (o espere a tener efectivo
