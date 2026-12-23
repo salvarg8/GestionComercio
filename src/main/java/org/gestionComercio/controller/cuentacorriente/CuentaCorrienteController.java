@@ -1,5 +1,6 @@
 package org.gestionComercio.controller.cuentacorriente;
 
+import javafx.application.HostServices;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.fxml.FXML;
@@ -11,12 +12,14 @@ import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
+import javafx.stage.FileChooser;
 import lombok.RequiredArgsConstructor;
 import org.gestionComercio.controller.base.AbstractController;
 import org.gestionComercio.controller.venta.ImpresionComprobante;
 import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.cuentacorriente.MovimientoCuentaCorrienteDto;
 import org.gestionComercio.enums.PermisoCodigo;
+import org.gestionComercio.exception.BusinessException;
 import org.gestionComercio.impresion.ImpresoraLocal;
 import org.gestionComercio.navigation.DataReceiver;
 import org.gestionComercio.security.SesionUsuario;
@@ -30,7 +33,12 @@ import org.kordamp.ikonli.fontawesome6.FontAwesomeSolid;
 import org.springframework.context.annotation.Scope;
 import org.springframework.stereotype.Controller;
 
+import java.io.File;
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -60,6 +68,9 @@ public class CuentaCorrienteController extends AbstractController implements Dat
 
     @FXML
     private Button btnRegistrarPago;
+
+    @FXML
+    private Button btnResumen;
 
     @FXML
     private HBox panelResumen;
@@ -125,6 +136,10 @@ public class CuentaCorrienteController extends AbstractController implements Dat
     private final SesionUsuario sesionUsuario;
     private final ImpresionComprobante impresionComprobante;
     private final ImpresoraLocal impresoraLocal;
+    private final HostServices hostServices;
+
+    /** Última carpeta donde se guardó un resumen, para proponerla la próxima vez. */
+    private File carpetaResumenes;
 
     private final List<ClienteDto> clientes = new ArrayList<>();
 
@@ -150,6 +165,7 @@ public class CuentaCorrienteController extends AbstractController implements Dat
 
         cmbCliente.valueProperty().addListener((obs, anterior, cliente) -> mostrar(cliente));
         btnRegistrarPago.setOnAction(e -> registrarPago());
+        btnResumen.setOnAction(e -> generarResumen());
     }
 
     /** Abre la cuenta del cliente indicado: un {@link ClienteDto} o su ID. */
@@ -236,6 +252,7 @@ public class CuentaCorrienteController extends AbstractController implements Dat
         boolean conCliente = cliente != null && cliente.getId() != null;
 
         btnRegistrarPago.setDisable(!conCliente);
+        btnResumen.setDisable(!conCliente);
         panelResumen.setVisible(conCliente);
         panelResumen.setManaged(conCliente);
 
@@ -315,6 +332,54 @@ public class CuentaCorrienteController extends AbstractController implements Dat
                 imprimir(pago);
             }
         });
+    }
+
+    /**
+     * Pide el período, genera el resumen de cuenta en PDF, pregunta dónde
+     * guardarlo y lo abre (desde el visor se imprime o se envía).
+     */
+    private void generarResumen() {
+
+        ClienteDto cliente = cmbCliente.getValue();
+
+        if (cliente == null || cliente.getId() == null) {
+            warning("Elija el cliente.");
+            return;
+        }
+
+        new ResumenCuentaDialog(cliente, LocalDate.now()).mostrar().ifPresent(periodo -> execute(() -> {
+
+            byte[] pdf = cuentaCorrienteService.generarResumenPdf(cliente.getId(), periodo.desde(), periodo.hasta());
+
+            FileChooser chooser = new FileChooser();
+            chooser.setTitle("Guardar resumen de cuenta");
+            chooser.setInitialFileName(CuentaCorrienteFormato.nombreArchivoResumen(cliente, periodo.hasta()));
+            chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("PDF (*.pdf)", "*.pdf"));
+
+            if (carpetaResumenes != null && carpetaResumenes.isDirectory()) {
+                chooser.setInitialDirectory(carpetaResumenes);
+            }
+
+            File elegido = chooser.showSaveDialog(btnResumen.getScene().getWindow());
+
+            if (elegido == null) {
+                return;
+            }
+
+            Path archivo = elegido.getName().toLowerCase().endsWith(".pdf")
+                    ? elegido.toPath()
+                    : elegido.toPath().resolveSibling(elegido.getName() + ".pdf");
+            carpetaResumenes = archivo.toAbsolutePath().getParent().toFile();
+
+            try {
+                Files.write(archivo, pdf);
+            } catch (IOException ex) {
+                throw new BusinessException("No se pudo guardar el archivo " + archivo.getFileName()
+                        + ". Si está abierto en otro programa, ciérrelo e intente de nuevo.");
+            }
+
+            hostServices.showDocument(archivo.toUri().toString());
+        }));
     }
 
     private void anular(MovimientoCuentaCorrienteDto pago) {

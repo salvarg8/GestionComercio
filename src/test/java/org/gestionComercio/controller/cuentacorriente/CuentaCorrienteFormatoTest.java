@@ -1,5 +1,6 @@
 package org.gestionComercio.controller.cuentacorriente;
 
+import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.cuentacorriente.MovimientoCuentaCorrienteDto;
 import org.gestionComercio.enums.EstadoVenta;
 import org.gestionComercio.enums.FormaPago;
@@ -165,6 +166,24 @@ class CuentaCorrienteFormatoTest {
                 .isEqualTo("Disponible: " + pesos("1500"));
         assertThat(CuentaCorrienteFormato.disponible(new BigDecimal("1000"), new BigDecimal("1500")))
                 .isEqualTo("Excedido en " + pesos("500"));
+    }
+
+    @Test
+    @DisplayName("El archivo del resumen lleva el cliente sin acentos ni espacios y la fecha hasta")
+    void nombreArchivoResumen() {
+        ClienteDto cliente = ClienteDto.builder().nombre("María José").apellido("Núñez").build();
+        assertThat(CuentaCorrienteFormato.nombreArchivoResumen(cliente, java.time.LocalDate.of(2026, 12, 23)))
+                .isEqualTo("Resumen-cuenta_Nunez-Maria-Jose_2026-12-23.pdf");
+    }
+
+    @Test
+    @DisplayName("El período del resumen necesita fecha hasta y no puede estar al revés; desde es opcional")
+    void periodoDelResumen() {
+        java.time.LocalDate hoy = java.time.LocalDate.of(2026, 12, 23);
+        assertThat(ResumenCuentaDialog.error(null, hoy)).isNull();
+        assertThat(ResumenCuentaDialog.error(hoy.withDayOfMonth(1), hoy)).isNull();
+        assertThat(ResumenCuentaDialog.error(hoy, null)).contains("hasta");
+        assertThat(ResumenCuentaDialog.error(hoy.plusDays(1), hoy)).contains("posterior");
     }
 
     @Test

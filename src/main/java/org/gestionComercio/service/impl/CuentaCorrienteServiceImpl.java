@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.cuentacorriente.MovimientoCuentaCorrienteDto;
 import org.gestionComercio.dto.cuentacorriente.PagoCuentaCorrienteDto;
+import org.gestionComercio.dto.cuentacorriente.ResumenCuentaCorrienteDto;
 import org.gestionComercio.dto.empresa.EmpresaDto;
 import org.gestionComercio.entity.Caja;
 import org.gestionComercio.entity.Cliente;
@@ -20,6 +21,7 @@ import org.gestionComercio.exception.EntityNotFoundException;
 import org.gestionComercio.mapper.ClienteMapper;
 import org.gestionComercio.mapper.EmpresaMapper;
 import org.gestionComercio.report.ReciboPagoPdf;
+import org.gestionComercio.report.ResumenCuentaPdf;
 import org.gestionComercio.repository.CajaRepository;
 import org.gestionComercio.repository.ClienteRepository;
 import org.gestionComercio.repository.EmpresaRepository;
@@ -29,10 +31,13 @@ import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.ConfiguracionService;
 import org.gestionComercio.service.CuentaCorrienteService;
 import org.gestionComercio.util.CurrencyUtils;
+import org.gestionComercio.util.DateUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -154,6 +159,58 @@ public class CuentaCorrienteServiceImpl implements CuentaCorrienteService {
 
         return ReciboPagoPdf.generar(registrado, anulacion, clienteMapper.toDto(cliente), empresa,
                 ComprobanteVentaServiceImpl.opciones(configuracionService.vigente()));
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public ResumenCuentaCorrienteDto resumen(Long clienteId, LocalDate desde, LocalDate hasta) {
+
+        sesionUsuario.requerirPermiso(PermisoCodigo.CUENTA_CORRIENTE_VER);
+
+        verificarCliente(clienteId);
+
+        LocalDate fin = hasta == null ? LocalDate.now() : hasta;
+
+        if (desde != null && desde.isAfter(fin)) {
+            throw new BusinessException("La fecha desde no puede ser posterior a la fecha hasta.");
+        }
+
+        LocalDateTime inicio = desde == null ? null : desde.atStartOfDay();
+        LocalDateTime limite = DateUtils.finDelDia(fin);
+
+        BigDecimal saldoAnterior = BigDecimal.ZERO;
+        BigDecimal saldoFinal = null;
+        List<MovimientoCuentaCorrienteDto> delPeriodo = new ArrayList<>();
+
+        // El historial viene en orden y con el saldo que dejó cada movimiento.
+        for (MovimientoCuentaCorrienteDto movimiento : armarHistorial(clienteId)) {
+
+            if (inicio != null && movimiento.getFecha().isBefore(inicio)) {
+                saldoAnterior = movimiento.getSaldo();
+            } else if (!movimiento.getFecha().isAfter(limite)) {
+                delPeriodo.add(movimiento);
+                saldoFinal = movimiento.getSaldo();
+            }
+        }
+
+        ClienteDto cliente = clienteMapper.toDto(clienteRepository.findById(clienteId).orElseThrow());
+
+        return new ResumenCuentaCorrienteDto(cliente, desde, fin, saldoAnterior, delPeriodo,
+                saldoFinal == null ? saldoAnterior : saldoFinal);
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public byte[] generarResumenPdf(Long clienteId, LocalDate desde, LocalDate hasta) {
+
+        ResumenCuentaCorrienteDto resumen = resumen(clienteId, desde, hasta);
+
+        EmpresaDto empresa = empresaRepository.findFirstByOrderByIdAsc()
+                .map(empresaMapper::toDto)
+                .orElseThrow(() -> new EntityNotFoundException(
+                        "No hay datos de la empresa cargados. Complételos en Configuración."));
+
+        return ResumenCuentaPdf.generar(resumen, empresa, LocalDateTime.now());
     }
 
     /** Los movimientos del cliente, cada uno con el saldo que dejó y si fue anulado. */

@@ -295,6 +295,11 @@ final class GuionCapturas {
         guardarDialogo(anular, "anular-pago");
         cancelar(anular);
 
+        Window resumen = abrirDialogo(() -> this.<Button>nodo("btnResumen").fire());
+        esperar(300);
+        guardarDialogo(resumen, "resumen-cuenta");
+        cancelar(resumen);
+
         // Una venta fiada que supera el límite de crédito de Romero: hay que autorizarla.
         navegar(AppView.PUNTO_VENTA);
         for (String codigo : List.of("ALM-004", "PAN-001", "BEB-001")) {

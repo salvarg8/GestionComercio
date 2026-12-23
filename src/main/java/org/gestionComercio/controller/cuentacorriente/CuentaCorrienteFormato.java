@@ -1,5 +1,6 @@
 package org.gestionComercio.controller.cuentacorriente;
 
+import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.cuentacorriente.MovimientoCuentaCorrienteDto;
 import org.gestionComercio.enums.EstadoVenta;
 import org.gestionComercio.enums.FormaPago;
@@ -10,6 +11,8 @@ import org.gestionComercio.util.DateUtils;
 import org.gestionComercio.util.NumberUtils;
 
 import java.math.BigDecimal;
+import java.text.Normalizer;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
 
@@ -126,6 +129,17 @@ final class CuentaCorrienteFormato {
 
         return pendientes == 0 ? "Sin ventas pendientes"
                 : pendientes == 1 ? "1 venta pendiente" : pendientes + " ventas pendientes";
+    }
+
+    /** "Resumen-cuenta_Romero-Carla_2026-12-23.pdf": sin acentos ni espacios. */
+    static String nombreArchivoResumen(ClienteDto cliente, LocalDate hasta) {
+
+        String nombre = Normalizer.normalize(Objects.toString(cliente.getNombreCompleto(), ""), Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "")
+                .replaceAll("[^\\p{Alnum}]+", "-")
+                .replaceAll("(^-|-$)", "");
+
+        return "Resumen-cuenta_" + nombre + "_" + hasta + ".pdf";
     }
 
     /** "Sin límite", "Sin crédito" (límite cero) o el importe del límite. */

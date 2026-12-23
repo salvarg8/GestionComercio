@@ -128,6 +128,28 @@ impresora elegida. Para reimprimirlo, presione **Imprimir comprobante del
 pago** en la fila del pago. Si el pago se anuló, sale marcado como
 **ANULADO**.
 
+## Resumen de cuenta
+
+El **resumen de cuenta** es el estado de cuenta para entregarle al cliente:
+cuánto debía al empezar el período, cada compra y cada pago del período, y
+cuánto debe al terminar. No es una factura.
+
+1. En la cuenta del cliente, presione **Resumen de cuenta**.
+2. Elija el período: **Desde** y **Hasta** (propone el mes en curso). Deje
+   vacío **Desde** para incluir todos los movimientos desde el principio.
+3. Presione **Generar PDF** y elija dónde guardarlo.
+4. El resumen se abre en el visor de PDF: desde ahí se imprime o se envía al
+   cliente.
+
+![Elegir el período del resumen de cuenta](img/resumen-cuenta.png)
+
+El resumen trae los datos del comercio y del cliente, el **Saldo anterior**
+(lo que debía al empezar el período), los movimientos con lo que sumó
+(**Debe**) o descontó (**Haber**) cada uno y el saldo que dejó, los totales
+del período y el saldo final. Si el período llega hasta hoy, el saldo final es
+el mismo que muestra la pantalla. Los pagos anulados aparecen marcados como
+*(anulado)*, junto con su anulación.
+
 ## Anular un pago
 
 Un pago mal cargado se **anula**: no se borra, queda en la cuenta marcado
@@ -164,7 +186,8 @@ compras pendientes o le queda como **saldo a favor**.
 La cuenta corriente tiene su propio grupo de permisos en el rol
 (**Configuración › Usuarios y roles**):
 
-- **Ver** el saldo y los movimientos. Sin este permiso, el botón
+- **Ver** el saldo y los movimientos, y sacar el resumen de cuenta. Sin este
+  permiso, el botón
   **Cuenta corriente** del menú y la columna de saldo en **Clientes** no
   aparecen.
 - **Registrar pagos.** Sin él, no aparece **Registrar pago**.
