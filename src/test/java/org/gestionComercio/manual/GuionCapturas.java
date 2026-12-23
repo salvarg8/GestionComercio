@@ -300,6 +300,12 @@ final class GuionCapturas {
         guardarDialogo(resumen, "resumen-cuenta");
         cancelar(resumen);
 
+        Window recargo = abrirDialogo(() -> this.<Button>nodo("btnRecargo").fire());
+        fx(() -> escribir(recargo, 0, "5"));
+        esperar(300);
+        guardarDialogo(recargo, "recargo");
+        cancelar(recargo);
+
         // Una venta fiada que supera el límite de crédito de Romero: hay que autorizarla.
         navegar(AppView.PUNTO_VENTA);
         for (String codigo : List.of("ALM-004", "PAN-001", "BEB-001")) {

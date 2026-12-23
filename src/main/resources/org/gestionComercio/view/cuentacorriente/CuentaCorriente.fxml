@@ -35,6 +35,10 @@
 
                 <Region HBox.hgrow="ALWAYS"/>
 
+                <Button fx:id="btnRecargo"
+                        styleClass="btn-secondary"
+                        text="Actualizar deuda"/>
+
                 <Button fx:id="btnResumen"
                         styleClass="btn-secondary"
                         text="Resumen de cuenta"/>

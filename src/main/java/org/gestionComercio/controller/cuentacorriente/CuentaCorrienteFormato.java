@@ -2,6 +2,7 @@ package org.gestionComercio.controller.cuentacorriente;
 
 import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.cuentacorriente.MovimientoCuentaCorrienteDto;
+import org.gestionComercio.dto.cuentacorriente.RecargoCuentaCorrienteDto;
 import org.gestionComercio.enums.EstadoVenta;
 import org.gestionComercio.enums.FormaPago;
 import org.gestionComercio.enums.TipoMovimientoCuentaCorriente;
@@ -199,6 +200,34 @@ final class CuentaCorrienteFormato {
     /**
      * @return el mensaje de error del importe de un pago, o null si es válido
      */
+    /** El error del porcentaje de un recargo, o null si es válido (mismas reglas que el servicio). */
+    static String errorPorcentaje(BigDecimal porcentaje) {
+
+        if (porcentaje == null) {
+            return "Ingrese el porcentaje del recargo.";
+        }
+
+        if (porcentaje.signum() <= 0) {
+            return "El porcentaje debe ser mayor que cero.";
+        }
+
+        if (porcentaje.compareTo(RecargoCuentaCorrienteDto.PORCENTAJE_MAXIMO) > 0) {
+            return "El porcentaje no puede superar el 100 %.";
+        }
+
+        if (porcentaje.stripTrailingZeros().scale() > 2) {
+            return "El porcentaje admite hasta dos decimales.";
+        }
+
+        return null;
+    }
+
+    /** "Se aplicó un recargo de $ 684,00. Ahora debe $ 14.364,00." */
+    static String recargoAplicado(MovimientoCuentaCorrienteDto recargo) {
+        return "Se aplicó un recargo de " + importe(recargo.getImporte()) + ". Ahora debe "
+                + saldo(recargo.getSaldo()) + ".";
+    }
+
     static String errorImporte(BigDecimal importe) {
 
         if (importe == null) {

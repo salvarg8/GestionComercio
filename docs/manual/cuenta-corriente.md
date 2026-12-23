@@ -76,8 +76,8 @@ Abajo, los **movimientos**, del más reciente al más antiguo:
 
 | Columna | Qué muestra |
 |---------|-------------|
-| **Tipo** | *Venta*, *Pago*, *Anulación de venta* o *Anulación de pago* |
-| **Debe** | Lo que el movimiento sumó a la deuda (las compras) |
+| **Tipo** | *Venta*, *Pago*, *Anulación de venta*, *Anulación de pago* o *Recargo* |
+| **Debe** | Lo que el movimiento sumó a la deuda (las compras y los recargos) |
 | **Haber** | Lo que la descontó (los pagos) |
 | **Saldo** | Cómo quedó la cuenta después de ese movimiento |
 | **Estado** | En las ventas, *Pendiente* o *Pagada*; en los pagos anulados, *Anulado* |
@@ -150,6 +150,31 @@ del período y el saldo final. Si el período llega hasta hoy, el saldo final es
 el mismo que muestra la pantalla. Los pagos anulados aparecen marcados como
 *(anulado)*, junto con su anulación.
 
+## Actualizar la deuda (recargo)
+
+Cuando una deuda queda vieja, se puede **actualizar** con un recargo por
+porcentaje sobre lo que el cliente debe hoy.
+
+1. En la cuenta del cliente, presione **Actualizar deuda** (sólo se habilita
+   si el cliente debe).
+2. Escriba el **Recargo (%)**, por ejemplo **5** o **2,5**.
+3. Revise la vista previa: el **Recargo** en pesos y cuánto va a deber
+   (**Debe después**).
+4. Si quiere, escriba una **Observación** (por ejemplo, "actualización de
+   diciembre").
+5. Presione **Aplicar recargo**.
+
+![Actualizar la deuda con un recargo](img/recargo.png)
+
+El recargo queda en los movimientos como **Recargo**, con el porcentaje y
+sobre qué importe se calculó: así queda el historial de cada actualización.
+Suma deuda y **no mueve la caja**. Los pagos siguientes cubren primero las
+compras más viejas y después los recargos.
+
+El recargo **no se puede anular**: revise bien el porcentaje antes de
+aplicarlo. No es un comprobante fiscal; consulte con su contador si
+corresponde emitir una nota de débito.
+
 ## Anular un pago
 
 Un pago mal cargado se **anula**: no se borra, queda en la cuenta marcado
@@ -192,6 +217,8 @@ La cuenta corriente tiene su propio grupo de permisos en el rol
   aparecen.
 - **Registrar pagos.** Sin él, no aparece **Registrar pago**.
 - **Anular pagos.** Sin él, no aparece **Anular pago**.
+- **Recargos:** actualizar la deuda de los clientes. Sin él, no aparece
+  **Actualizar deuda**.
 - **Límite de crédito:** modificar el límite de los clientes y autorizar las
   ventas que lo superan. Sin él, hace falta que un encargado autorice esas
   ventas con su usuario y contraseña.

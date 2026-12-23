@@ -101,6 +101,8 @@ public enum PermisoCodigo {
             "Anular pagos de cuenta corriente (si fueron en efectivo, el dinero sale de la caja)"),
     CUENTA_CORRIENTE_AUTORIZAR_LIMITE("Cuenta corriente",
             "Modificar el límite de crédito de los clientes y autorizar ventas en cuenta corriente que lo superan"),
+    CUENTA_CORRIENTE_RECARGO("Cuenta corriente",
+            "Aplicar recargos a la deuda de los clientes (actualización por porcentaje; no mueve la caja)"),
 
     // Facturación electrónica
     FACTURACION_CONFIGURAR("Facturación electrónica",
