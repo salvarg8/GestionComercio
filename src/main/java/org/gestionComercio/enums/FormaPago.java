@@ -20,7 +20,11 @@ public enum FormaPago implements Descriptible {
         return descripcion;
     }
 
-    /** Formas de pago que se ofrecen en el punto de venta (cuenta corriente todavía no). */
+    /**
+     * Formas de pago que se pueden configurar como la forma de pago por defecto
+     * del punto de venta. Cuenta corriente no está: exige elegir un cliente en
+     * cada venta, así que el punto de venta la ofrece aparte y nunca preelegida.
+     */
     public static FormaPago[] delPuntoDeVenta() {
         return new FormaPago[]{EFECTIVO, TARJETA_DEBITO, TARJETA_CREDITO, TRANSFERENCIA, MERCADO_PAGO};
     }

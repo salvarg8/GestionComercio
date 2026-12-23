@@ -98,6 +98,9 @@ public class PuntoVentaController extends AbstractController {
 
     private static final String SIN_FORMA_PAGO = "Elija la forma de pago (F5) para confirmar la venta.";
 
+    private static final String CUENTA_CORRIENTE_SIN_CLIENTE =
+            "Para vender en cuenta corriente elija el cliente (F4).";
+
     @FXML
     private BorderPane root;
 
@@ -307,7 +310,11 @@ public class PuntoVentaController extends AbstractController {
 
         tblCarrito.setOnKeyPressed(this::teclaEnTabla);
 
-        cmbCliente.valueProperty().addListener((obs, o, n) -> actualizarFactura());
+        cmbCliente.valueProperty().addListener((obs, o, n) -> {
+            actualizarFactura();
+            // Cuenta corriente exige cliente: el botón de confirmar depende del cliente elegido.
+            actualizarTotales();
+        });
         cmbTipoComprobante.valueProperty().addListener((obs, o, n) -> mostrarAvisoFactura());
 
         cmbFormaPago.valueProperty().addListener((obs, o, n) -> {
@@ -550,8 +557,18 @@ public class PuntoVentaController extends AbstractController {
     }
 
     private static String totales(VentaDto guardada, Cobro cobro) {
+
+        String cuentaCorriente = VentaFormato.cargaCuentaCorriente(guardada);
+
         return "Total: " + VentaFormato.importe(guardada.getTotal())
-                + (cobro.vuelto() == null ? "" : "\nVuelto: " + VentaFormato.importe(cobro.vuelto()));
+                + (cobro.vuelto() == null ? "" : "\nVuelto: " + VentaFormato.importe(cobro.vuelto()))
+                + (cuentaCorriente == null ? "" : "\n" + cuentaCorriente);
+    }
+
+    /** @return true si se eligió cuenta corriente y el cliente es consumidor final */
+    private boolean cuentaCorrienteSinCliente() {
+        OpcionPago opcion = cmbFormaPago.getValue();
+        return opcion != null && opcion.cuentaCorriente() && clienteElegidoId() == null;
     }
 
     // ------------------------------------------------------------------
@@ -826,18 +843,22 @@ public class PuntoVentaController extends AbstractController {
         Cobro cobro = calcularCobro();
 
         boolean sinFormaPago = cmbFormaPago.getValue() == null;
+        boolean sinCliente = cuentaCorrienteSinCliente();
 
         lblSubtotal.setText(VentaFormato.importe(carrito.subtotal()));
         lblTotal.setText(VentaFormato.importe(cobro.total()));
         lblError.setText(cobro.error() != null ? cobro.error()
-                : sinFormaPago && !carrito.estaVacio() ? SIN_FORMA_PAGO : "");
+                : carrito.estaVacio() ? ""
+                : sinFormaPago ? SIN_FORMA_PAGO
+                : sinCliente ? CUENTA_CORRIENTE_SIN_CLIENTE : "");
 
         BigDecimal vuelto = cobro.vuelto();
         lblVuelto.setText(vuelto == null ? "—" : VentaFormato.importe(vuelto.max(BigDecimal.ZERO)));
 
         // El botón dice con qué medio se cobra: un cajero no registra en efectivo creyendo cobrar con QR.
         btnConfirmar.setText(OpcionPago.accion(cmbFormaPago.getValue()) + (sinFormaPago ? "  (F5)" : "  (F12)"));
-        btnConfirmar.setDisable(carrito.estaVacio() || !cobro.valido() || sinFormaPago || cajaBloqueada());
+        btnConfirmar.setDisable(carrito.estaVacio() || !cobro.valido() || sinFormaPago || sinCliente
+                || cajaBloqueada());
     }
 
     private void confirmar() {
@@ -867,6 +888,12 @@ public class PuntoVentaController extends AbstractController {
         if (cmbFormaPago.getValue() == null) {
             warning(SIN_FORMA_PAGO);
             elegirFormaPago();
+            return;
+        }
+
+        if (cuentaCorrienteSinCliente()) {
+            warning(CUENTA_CORRIENTE_SIN_CLIENTE);
+            cmbCliente.getEditor().requestFocus();
             return;
         }
 

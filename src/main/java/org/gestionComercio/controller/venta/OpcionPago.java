@@ -25,7 +25,8 @@ record OpcionPago(FormaPago formaPago, boolean conQr, String descripcion) {
 
     /**
      * Las formas de pago del punto de venta. Con el cobro con QR disponible,
-     * Mercado Pago aparece primero con QR y después manual.
+     * Mercado Pago aparece primero con QR y después manual. Cuenta corriente
+     * va al final (COM59).
      */
     static List<OpcionPago> delPuntoDeVenta(boolean qrDisponible) {
 
@@ -40,19 +41,22 @@ record OpcionPago(FormaPago formaPago, boolean conQr, String descripcion) {
             }
         }
 
+        opciones.add(de(FormaPago.CUENTA_CORRIENTE));
+
         return opciones;
     }
 
     /**
      * La opción que corresponde a la forma de pago por defecto de la
-     * configuración: Mercado Pago es con QR si está disponible.
+     * configuración: Mercado Pago es con QR si está disponible. Cuenta
+     * corriente nunca es la opción por defecto, porque exige elegir un cliente.
      *
      * @return la primera opción con esa forma de pago, o efectivo si no está entre las opciones
      */
     static OpcionPago porDefecto(List<OpcionPago> opciones, FormaPago preferida) {
 
         return opciones.stream()
-                .filter(o -> o.formaPago() == preferida)
+                .filter(o -> o.formaPago() == preferida && !o.cuentaCorriente())
                 .findFirst()
                 .or(() -> opciones.stream().filter(o -> o.formaPago() == FormaPago.EFECTIVO).findFirst())
                 .orElse(opciones.isEmpty() ? null : opciones.get(0));
@@ -60,6 +64,11 @@ record OpcionPago(FormaPago formaPago, boolean conQr, String descripcion) {
 
     boolean efectivo() {
         return formaPago == FormaPago.EFECTIVO;
+    }
+
+    /** @return true si la venta se carga a la cuenta corriente del cliente (exige cliente). */
+    boolean cuentaCorriente() {
+        return formaPago == FormaPago.CUENTA_CORRIENTE;
     }
 
     /**
@@ -82,6 +91,10 @@ record OpcionPago(FormaPago formaPago, boolean conQr, String descripcion) {
 
         if (opcion.efectivo()) {
             return "Registrar venta en efectivo";
+        }
+
+        if (opcion.cuentaCorriente()) {
+            return "Cargar a cuenta corriente";
         }
 
         if (opcion.formaPago() == FormaPago.MERCADO_PAGO) {

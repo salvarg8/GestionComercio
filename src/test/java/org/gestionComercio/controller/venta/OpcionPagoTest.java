@@ -15,7 +15,8 @@ class OpcionPagoTest {
     void sinQr() {
         List<OpcionPago> opciones = OpcionPago.delPuntoDeVenta(false);
 
-        assertThat(opciones).extracting(OpcionPago::formaPago).containsExactly(FormaPago.delPuntoDeVenta());
+        assertThat(opciones.subList(0, opciones.size() - 1)).extracting(OpcionPago::formaPago)
+                .containsExactly(FormaPago.delPuntoDeVenta());
         assertThat(opciones).noneMatch(OpcionPago::conQr);
         assertThat(OpcionPago.porDefecto(opciones, FormaPago.MERCADO_PAGO).toString()).isEqualTo("Mercado Pago");
     }
@@ -32,7 +33,23 @@ class OpcionPagoTest {
         assertThat(mercadoPago).extracting(OpcionPago::conQr).containsExactly(true, false);
         assertThat(mercadoPago).extracting(OpcionPago::toString)
                 .containsExactly(OpcionPago.MERCADO_PAGO_QR, OpcionPago.MERCADO_PAGO_MANUAL);
-        assertThat(opciones).hasSize(FormaPago.delPuntoDeVenta().length + 1);
+        // Mercado Pago dos veces, más cuenta corriente.
+        assertThat(opciones).hasSize(FormaPago.delPuntoDeVenta().length + 2);
+    }
+
+    @Test
+    @DisplayName("COM59: cuenta corriente se ofrece al final, con y sin QR")
+    void cuentaCorriente() {
+        for (boolean qr : new boolean[]{false, true}) {
+            List<OpcionPago> opciones = OpcionPago.delPuntoDeVenta(qr);
+            OpcionPago ultima = opciones.get(opciones.size() - 1);
+
+            assertThat(ultima.formaPago()).isEqualTo(FormaPago.CUENTA_CORRIENTE);
+            assertThat(ultima.cuentaCorriente()).isTrue();
+            assertThat(ultima.conQr()).isFalse();
+            assertThat(ultima.toString()).isEqualTo("Cuenta corriente");
+            assertThat(opciones).filteredOn(OpcionPago::cuentaCorriente).hasSize(1);
+        }
     }
 
     @Test
@@ -52,6 +69,8 @@ class OpcionPagoTest {
                 .isEqualTo("Registrar venta con tarjeta de débito");
         assertThat(OpcionPago.accion(OpcionPago.de(FormaPago.TRANSFERENCIA)))
                 .isEqualTo("Registrar venta con transferencia");
+        assertThat(OpcionPago.accion(OpcionPago.de(FormaPago.CUENTA_CORRIENTE)))
+                .isEqualTo("Cargar a cuenta corriente");
     }
 
     @Test
@@ -62,7 +81,7 @@ class OpcionPagoTest {
         assertThat(OpcionPago.porDefecto(conQr, FormaPago.MERCADO_PAGO).conQr()).isTrue();
         assertThat(OpcionPago.porDefecto(conQr, FormaPago.TRANSFERENCIA).formaPago())
                 .isEqualTo(FormaPago.TRANSFERENCIA);
-        // Cuenta corriente no se ofrece en el punto de venta: queda efectivo.
+        // Cuenta corriente se ofrece, pero nunca preelegida (exige cliente): queda efectivo.
         assertThat(OpcionPago.porDefecto(conQr, FormaPago.CUENTA_CORRIENTE).formaPago())
                 .isEqualTo(FormaPago.EFECTIVO);
         assertThat(OpcionPago.porDefecto(conQr, null).efectivo()).isTrue();

@@ -34,8 +34,12 @@ public interface VentaService {
      * redondeado hacia abajo según la configuración (la diferencia se suma al
      * descuento). Sin cliente, la venta es a consumidor final.
      *
-     * <p>Las ventas en cuenta corriente quedan PENDIENTES; el resto, PAGADAS.
-     * Sólo las ventas en efectivo con caja generan un movimiento de caja (tipo VENTA).
+     * <p>Una venta en cuenta corriente exige cliente y no mueve caja: suma su
+     * total a la cuenta corriente del cliente y queda PENDIENTE, o PAGADA si el
+     * saldo a favor del cliente la cubre (o si su total es cero). El resto
+     * queda PAGADA. Sólo las ventas en efectivo con caja generan un movimiento
+     * de caja (tipo VENTA). La factura se emite igual con cualquier forma de
+     * pago: en cuenta corriente también se pide el CAE al vender.
      *
      * @return la venta guardada, con sus renglones
      * @throws org.gestionComercio.exception.BusinessException si el usuario no tiene caja abierta
@@ -83,6 +87,11 @@ public interface VentaService {
      * caja abierta del usuario de la sesión. Una venta registrada sin caja no
      * registra egreso (su efectivo no entró a ninguna). La venta queda ANULADA con la
      * fecha, el usuario y el motivo, y sigue apareciendo en el listado.
+     *
+     * <p>Si es en cuenta corriente, descuenta su total de la cuenta del cliente
+     * (movimiento de anulación de venta) y vuelve a imputar los pagos: lo que
+     * ya se había pagado de la venta cubre las deudas siguientes o queda como
+     * saldo a favor del cliente. No se devuelve dinero.
      *
      * <p>Si se cobró con QR, como último paso deja pedido el reembolso total del
      * cobro (reembolso en proceso, con su clave de idempotencia), sin llamar a

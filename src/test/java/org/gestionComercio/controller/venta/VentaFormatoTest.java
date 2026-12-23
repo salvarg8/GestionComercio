@@ -97,6 +97,37 @@ class VentaFormatoTest {
     }
 
     @Test
+    @DisplayName("COM59: anular en cuenta corriente avisa que se descuenta la deuda y lo pagado queda como saldo a favor")
+    void efectosAnulacionCuentaCorriente() {
+        assertThat(VentaFormato.efectosAnulacion(FormaPago.CUENTA_CORRIENTE, new BigDecimal("1500")))
+                .contains("vuelven al stock")
+                .contains("ningún movimiento de caja")
+                .contains("Se descuentan " + VentaFormato.importe(new BigDecimal("1500")) + " de la cuenta corriente")
+                .contains("saldo a favor")
+                .doesNotContain("por fuera del sistema");
+        assertThat(VentaFormato.efectosAnulacion(FormaPago.CUENTA_CORRIENTE, BigDecimal.ZERO))
+                .doesNotContain("cuenta corriente");
+    }
+
+    @Test
+    @DisplayName("COM59: al vender en cuenta corriente se informa a qué cuenta se cargó y si la cubrió el saldo a favor")
+    void cargaCuentaCorriente() {
+        VentaDto pendiente = VentaDto.builder().formaPago(FormaPago.CUENTA_CORRIENTE)
+                .clienteNombre("Gómez, Juan").estadoVenta(EstadoVenta.PENDIENTE).total(new BigDecimal("1500")).build();
+        VentaDto cubierta = VentaDto.builder().formaPago(FormaPago.CUENTA_CORRIENTE)
+                .clienteNombre("Gómez, Juan").estadoVenta(EstadoVenta.PAGADA).total(new BigDecimal("1500")).build();
+        VentaDto efectivo = VentaDto.builder().formaPago(FormaPago.EFECTIVO)
+                .estadoVenta(EstadoVenta.PAGADA).total(new BigDecimal("1500")).build();
+
+        assertThat(VentaFormato.cargaCuentaCorriente(pendiente))
+                .isEqualTo("Se cargó a la cuenta corriente de Gómez, Juan.");
+        assertThat(VentaFormato.cargaCuentaCorriente(cubierta))
+                .isEqualTo("Se cargó a la cuenta corriente de Gómez, Juan. "
+                        + "El saldo a favor del cliente la cubrió: quedó pagada.");
+        assertThat(VentaFormato.cargaCuentaCorriente(efectivo)).isNull();
+    }
+
+    @Test
     @DisplayName("efectosAnulacion() informa el reembolso por Mercado Pago de un cobro con QR y la devolución por fuera del manual")
     void efectosAnulacionMercadoPago() {
         BigDecimal total = new BigDecimal("2800");

@@ -9,7 +9,6 @@ import org.gestionComercio.entity.MovimientoCaja;
 import org.gestionComercio.entity.MovimientoCuentaCorriente;
 import org.gestionComercio.entity.Usuario;
 import org.gestionComercio.enums.EstadoCaja;
-import org.gestionComercio.enums.EstadoVenta;
 import org.gestionComercio.enums.FormaPago;
 import org.gestionComercio.enums.PermisoCodigo;
 import org.gestionComercio.enums.TipoMovimientoCaja;
@@ -20,7 +19,6 @@ import org.gestionComercio.repository.CajaRepository;
 import org.gestionComercio.repository.ClienteRepository;
 import org.gestionComercio.repository.MovimientoCajaRepository;
 import org.gestionComercio.repository.MovimientoCuentaCorrienteRepository;
-import org.gestionComercio.repository.VentaRepository;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.ConfiguracionService;
 import org.gestionComercio.service.CuentaCorrienteService;
@@ -29,12 +27,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
+
+import static org.gestionComercio.service.impl.LibroCuentaCorriente.crear;
 
 /**
  * Cualquier excepción revierte la transacción completa: movimiento de cuenta
@@ -51,7 +49,7 @@ public class CuentaCorrienteServiceImpl implements CuentaCorrienteService {
 
     private final MovimientoCuentaCorrienteRepository movimientoRepository;
     private final ClienteRepository clienteRepository;
-    private final VentaRepository ventaRepository;
+    private final LibroCuentaCorriente libro;
     private final CajaRepository cajaRepository;
     private final MovimientoCajaRepository movimientoCajaRepository;
     private final ConfiguracionService configuracionService;
@@ -198,27 +196,9 @@ public class CuentaCorrienteServiceImpl implements CuentaCorrienteService {
         return anulado;
     }
 
-    /**
-     * Imputa lo pagado a las deudas del cliente con el libro completo y deja
-     * cada venta en cuenta corriente PAGADA si quedó cubierta o PENDIENTE si
-     * no. Una venta anulada no se toca.
-     */
+    /** Imputa lo pagado a las deudas del cliente (ver {@link LibroCuentaCorriente#imputar}). */
     private void imputar(Long clienteId, Usuario usuario) {
-
-        ImputacionCuentaCorriente.Resultado resultado =
-                ImputacionCuentaCorriente.imputar(movimientoRepository.findImputables(clienteId));
-
-        LocalDateTime ahora = LocalDateTime.now();
-        Set<Long> pagadas = resultado.pagadas();
-        Set<Long> pendientes = resultado.pendientes();
-
-        if (!pagadas.isEmpty()) {
-            ventaRepository.cambiarEstado(pagadas, EstadoVenta.PENDIENTE, EstadoVenta.PAGADA, ahora, usuario);
-        }
-
-        if (!pendientes.isEmpty()) {
-            ventaRepository.cambiarEstado(pendientes, EstadoVenta.PAGADA, EstadoVenta.PENDIENTE, ahora, usuario);
-        }
+        libro.imputar(clienteId, usuario);
     }
 
     /**
@@ -348,15 +328,6 @@ public class CuentaCorrienteServiceImpl implements CuentaCorrienteService {
         String descripcion = "Pago (" + formaPago.getDescripcion() + ")";
 
         return observacion == null ? descripcion : descripcion + ": " + observacion;
-    }
-
-    /** Las fábricas del movimiento rechazan datos inválidos con IllegalArgumentException. */
-    private static MovimientoCuentaCorriente crear(Supplier<MovimientoCuentaCorriente> fabrica) {
-        try {
-            return fabrica.get();
-        } catch (IllegalArgumentException e) {
-            throw new BusinessException(e.getMessage());
-        }
     }
 
     /** "Apellido, Nombre", o sólo el nombre (razón social) si no tiene apellido. */

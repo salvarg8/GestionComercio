@@ -54,6 +54,21 @@ public interface VentaRepository extends JpaRepository<Venta, Long> {
     Optional<Venta> findParaModificar(@Param("id") Long id);
 
     /**
+     * El cliente de una venta en cuenta corriente, sin bloquear la venta: para
+     * bloquear primero al cliente y después la venta, en el mismo orden que los
+     * pagos (que bloquean al cliente y después actualizan sus ventas).
+     *
+     * @return vacío si la venta no existe, no es en cuenta corriente o no tiene cliente
+     */
+    @Query("""
+            select v.cliente.id from Venta v
+            where v.id = :id
+              and v.formaPago = org.gestionComercio.enums.FormaPago.CUENTA_CORRIENTE
+              and v.cliente is not null
+            """)
+    Optional<Long> findClienteCuentaCorriente(@Param("id") Long id);
+
+    /**
      * Pasa al estado {@code nuevo} las ventas indicadas que sigan en el estado
      * {@code anterior}. Es una sola actualización condicional: si mientras
      * tanto otra transacción anuló una venta, ésta no la toca.
