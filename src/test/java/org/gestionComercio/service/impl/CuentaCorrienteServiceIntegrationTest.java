@@ -5,6 +5,9 @@ import org.gestionComercio.config.AuditorProvider;
 import org.gestionComercio.config.JpaAuditingConfig;
 import org.gestionComercio.dto.cuentacorriente.MovimientoCuentaCorrienteDto;
 import org.gestionComercio.dto.cuentacorriente.PagoCuentaCorrienteDto;
+import org.gestionComercio.dto.cuentacorriente.ResumenCuentaCorrienteDto;
+import org.gestionComercio.report.ResumenCuentaPdf;
+import org.gestionComercio.util.DateUtils;
 import org.gestionComercio.entity.Caja;
 import org.gestionComercio.entity.Cliente;
 import org.gestionComercio.entity.Empresa;
@@ -54,6 +57,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -666,6 +670,76 @@ class CuentaCorrienteServiceIntegrationTest {
         assertThat(cuentaCorrienteService.saldos()).containsKey(clienteId);
         assertThat(cuentaCorrienteService.listarClientes()).isNotEmpty();
         assertThat(cuentaCorrienteService.generarComprobantePago(pago.getId())).isNotEmpty();
+    }
+
+    // ------------------------------------------------------------------
+    // Resumen de cuenta (COM63)
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("El resumen hasta hoy termina con el mismo saldo que la pantalla, con todos los movimientos")
+    void resumenCoincideConElSaldo() throws Exception {
+        configurar("venta_exige_caja = false");
+        ventaEnCuentaCorriente(clienteId, "1500.00");
+        ventaEnCuentaCorriente(clienteId, "800.00");
+        pagar("1000", FormaPago.TRANSFERENCIA);
+
+        LocalDate hoy = LocalDate.now();
+        ResumenCuentaCorrienteDto resumen = cuentaCorrienteService.resumen(clienteId, hoy, hoy);
+
+        assertThat(resumen.saldoFinal()).isEqualByComparingTo(cuentaCorrienteService.saldo(clienteId));
+        assertThat(resumen.saldoFinal()).isEqualByComparingTo("1300.00");
+        assertThat(resumen.saldoAnterior()).isEqualByComparingTo("0");
+        assertThat(resumen.movimientos()).hasSize(3);
+        assertThat(resumen.totalDebe()).isEqualByComparingTo("2300.00");
+        assertThat(resumen.totalHaber()).isEqualByComparingTo("1000.00");
+        assertThat(resumen.cliente().getId()).isEqualTo(clienteId);
+
+        // Sin fechas: desde el primer movimiento hasta hoy.
+        ResumenCuentaCorrienteDto completo = cuentaCorrienteService.resumen(clienteId, null, null);
+        assertThat(completo.hasta()).isEqualTo(hoy);
+        assertThat(completo.movimientos()).hasSize(3);
+        assertThat(completo.saldoFinal()).isEqualByComparingTo("1300.00");
+
+        String texto = texto(cuentaCorrienteService.generarResumenPdf(clienteId, hoy, hoy));
+        assertThat(texto).contains(ResumenCuentaPdf.TITULO)
+                .contains("Saldo a pagar al " + DateUtils.format(hoy) + ": "
+                        + CurrencyUtils.format(new BigDecimal("1300.00")));
+    }
+
+    @Test
+    @DisplayName("Un período posterior a los movimientos arranca y termina con el saldo de entonces; uno anterior, en cero")
+    void resumenFueraDelPeriodo() {
+        configurar("venta_exige_caja = false");
+        ventaEnCuentaCorriente(clienteId, "1500.00");
+
+        LocalDate manana = LocalDate.now().plusDays(1);
+        ResumenCuentaCorrienteDto despues = cuentaCorrienteService.resumen(clienteId, manana, manana.plusDays(5));
+        assertThat(despues.movimientos()).isEmpty();
+        assertThat(despues.saldoAnterior()).isEqualByComparingTo("1500.00");
+        assertThat(despues.saldoFinal()).isEqualByComparingTo("1500.00");
+
+        LocalDate ayer = LocalDate.now().minusDays(1);
+        ResumenCuentaCorrienteDto antes = cuentaCorrienteService.resumen(clienteId, null, ayer);
+        assertThat(antes.movimientos()).isEmpty();
+        assertThat(antes.saldoFinal()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    @DisplayName("El resumen rechaza un período al revés, un cliente inexistente y exige poder ver la cuenta")
+    void resumenValidaciones() {
+        LocalDate hoy = LocalDate.now();
+
+        assertThatThrownBy(() -> cuentaCorrienteService.resumen(clienteId, hoy, hoy.minusDays(1)))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("posterior");
+        assertThatThrownBy(() -> cuentaCorrienteService.resumen(-1L, null, null))
+                .isInstanceOf(EntityNotFoundException.class);
+
+        sesionUsuario.iniciarSesion(usuario, EnumSet.of(PermisoCodigo.CUENTA_CORRIENTE_REGISTRAR_PAGO));
+        assertThatThrownBy(() -> cuentaCorrienteService.resumen(clienteId, null, null))
+                .isInstanceOf(AuthorizationException.class);
+        assertThatThrownBy(() -> cuentaCorrienteService.generarResumenPdf(clienteId, null, null))
+                .isInstanceOf(AuthorizationException.class);
     }
 
     private static String texto(byte[] pdf) throws Exception {

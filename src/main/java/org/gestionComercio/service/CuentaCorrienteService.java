@@ -3,8 +3,10 @@ package org.gestionComercio.service;
 import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.cuentacorriente.MovimientoCuentaCorrienteDto;
 import org.gestionComercio.dto.cuentacorriente.PagoCuentaCorrienteDto;
+import org.gestionComercio.dto.cuentacorriente.ResumenCuentaCorrienteDto;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
@@ -68,6 +70,28 @@ public interface CuentaCorrienteService {
      *         o no hay datos de la empresa cargados
      */
     byte[] generarComprobantePago(Long pagoId);
+
+    /**
+     * Resumen de la cuenta del cliente en un período: saldo al empezar, los
+     * movimientos del período con el saldo que dejó cada uno, y saldo al
+     * terminar (si el período llega a hoy, es el saldo actual de la cuenta).
+     * Requiere CUENTA_CORRIENTE_VER.
+     *
+     * @param desde primer día; null = desde el primer movimiento
+     * @param hasta último día, incluido; null = hoy
+     * @throws org.gestionComercio.exception.BusinessException si desde es posterior a hasta
+     * @throws org.gestionComercio.exception.EntityNotFoundException si el cliente no existe
+     */
+    ResumenCuentaCorrienteDto resumen(Long clienteId, LocalDate desde, LocalDate hasta);
+
+    /**
+     * El {@link #resumen(Long, LocalDate, LocalDate) resumen de cuenta} en PDF
+     * (A4), para entregarle al cliente. No es un comprobante fiscal.
+     * Requiere CUENTA_CORRIENTE_VER.
+     *
+     * @throws org.gestionComercio.exception.EntityNotFoundException si no hay datos de la empresa cargados
+     */
+    byte[] generarResumenPdf(Long clienteId, LocalDate desde, LocalDate hasta);
 
     /**
      * Registra un pago del usuario de la sesión, que descuenta deuda o deja
