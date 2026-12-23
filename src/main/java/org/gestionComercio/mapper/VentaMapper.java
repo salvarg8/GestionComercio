@@ -35,6 +35,8 @@ public interface VentaMapper {
     @Mapping(target = "usuarioNombreCompleto", expression = "java(nombreCompleto(entity.getUsuario()))")
     @Mapping(target = "usuarioAnulacionNombreCompleto",
             expression = "java(nombreCompleto(entity.getUsuarioAnulacion()))")
+    @Mapping(target = "usuarioAutorizacionCreditoNombreCompleto",
+            expression = "java(nombreCompleto(entity.getUsuarioAutorizacionCredito()))")
     VentaDto toDto(Venta entity);
 
     @Named("resumen")
@@ -49,6 +51,7 @@ public interface VentaMapper {
     @Mapping(target = "usuarioNombreCompleto", expression = "java(nombreCompleto(entity.getUsuario()))")
     @Mapping(target = "usuarioAnulacionNombreCompleto",
             expression = "java(nombreCompleto(entity.getUsuarioAnulacion()))")
+    @Mapping(target = "usuarioAutorizacionCreditoNombreCompleto", ignore = true)
     VentaDto toResumen(Venta entity);
 
     @IterableMapping(qualifiedByName = "resumen")

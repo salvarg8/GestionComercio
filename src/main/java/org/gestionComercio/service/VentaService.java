@@ -3,6 +3,7 @@ package org.gestionComercio.service;
 import org.gestionComercio.dto.caja.EstadoEfectivoCaja;
 import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.producto.ProductoDto;
+import org.gestionComercio.dto.venta.AutorizacionCredito;
 import org.gestionComercio.dto.venta.DetalleVentaDto;
 import org.gestionComercio.dto.venta.ResumenVentas;
 import org.gestionComercio.dto.venta.VentaDto;
@@ -47,8 +48,31 @@ public interface VentaService {
      * @throws org.gestionComercio.exception.ValidationException si los datos no son válidos
      * @throws org.gestionComercio.exception.BusinessException si algún producto no tiene stock
      *         suficiente (se informan todos los faltantes juntos)
+     * @throws org.gestionComercio.exception.LimiteCreditoExcedidoException si es en cuenta corriente
+     *         y supera el límite de crédito del cliente (ver {@link #registrar(VentaDto, AutorizacionCredito)})
      */
     VentaDto registrar(VentaDto venta);
+
+    /**
+     * Como {@link #registrar(VentaDto)}, con la autorización para superar el
+     * límite de crédito del cliente si hace falta.
+     *
+     * <p>Una venta en cuenta corriente se controla con el cliente bloqueado (dos
+     * ventas simultáneas no pasan juntas el límite): si su saldo más el total de
+     * la venta supera su límite de crédito, hace falta la autorización de un
+     * usuario con CUENTA_CORRIENTE_AUTORIZAR_LIMITE, que queda guardado en la
+     * venta. Un cliente sin límite compra sin tope; con límite cero, cualquier
+     * venta en cuenta corriente necesita autorización. La autorización se
+     * ignora si no hace falta.
+     *
+     * @param autorizacion null si no se autoriza superar el límite
+     * @throws org.gestionComercio.exception.LimiteCreditoExcedidoException si supera el límite
+     *         y no hay autorización
+     * @throws org.gestionComercio.exception.AuthorizationException si quien autoriza no tiene el permiso
+     * @throws org.gestionComercio.exception.AuthenticationException si las credenciales del encargado
+     *         no son válidas
+     */
+    VentaDto registrar(VentaDto venta, AutorizacionCredito autorizacion);
 
     /**
      * Registra la venta de un cobro con QR de Mercado Pago ya acreditado.

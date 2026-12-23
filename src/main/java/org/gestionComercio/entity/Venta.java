@@ -100,6 +100,14 @@ public class Venta extends BaseEntity {
     @JoinColumn(name = "usuario_anulacion_id")
     private Usuario usuarioAnulacion;
 
+    /**
+     * Quién autorizó que la venta en cuenta corriente supere el límite de
+     * crédito del cliente; null si no hizo falta.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "usuario_autorizacion_credito_id")
+    private Usuario usuarioAutorizacionCredito;
+
     /** Factura electrónica y, si se anuló después de autorizada, su nota de crédito. */
     @Builder.Default
     @OneToMany(mappedBy = "venta")

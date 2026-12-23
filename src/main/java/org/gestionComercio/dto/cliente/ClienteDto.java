@@ -11,6 +11,8 @@ import org.gestionComercio.enums.EstadoRegistro;
 import org.gestionComercio.enums.TipoDocumento;
 import org.gestionComercio.util.CuitUtils;
 
+import java.math.BigDecimal;
+
 @Getter
 @Setter
 @NoArgsConstructor
@@ -36,6 +38,12 @@ public class ClienteDto extends BaseDto {
     private String telefono;
 
     private String email;
+
+    /**
+     * Cuánto puede deber en cuenta corriente: null es sin límite; cero, sin
+     * crédito. Cambiarlo requiere CUENTA_CORRIENTE_AUTORIZAR_LIMITE.
+     */
+    private BigDecimal limiteCredito;
 
     /** Sólo lectura: el estado se cambia con darDeBaja/habilitar, nunca al guardar. */
     private EstadoRegistro estadoRegistro;

@@ -228,7 +228,7 @@ final class DatosDeEjemplo {
                 .telefono("351 423-8899").direccion("Bv. Illia 456, Córdoba").build());
         servicio.save(ClienteDto.builder().nombre("Carla").apellido("Romero").tipoDocumento(TipoDocumento.CUIT)
                 .numeroDocumento(cuit("2731234567")).condicionIva(CondicionIVA.MONOTRIBUTISTA)
-                .email("carla.romero@mail.com").build());
+                .email("carla.romero@mail.com").limiteCredito(new BigDecimal("20000")).build());
     }
 
     private void usuarios() {

@@ -83,6 +83,14 @@
                     <Label fx:id="lblUltimoPago" styleClass="tarjeta-resumen-valor"/>
                 </VBox>
 
+                <VBox styleClass="tarjeta-resumen"
+                      HBox.hgrow="ALWAYS"
+                      maxWidth="Infinity">
+                    <Label text="Límite de crédito" styleClass="tarjeta-resumen-titulo"/>
+                    <Label fx:id="lblLimite" styleClass="tarjeta-resumen-valor"/>
+                    <Label fx:id="lblDisponible" styleClass="form-hint"/>
+                </VBox>
+
             </HBox>
 
         </VBox>

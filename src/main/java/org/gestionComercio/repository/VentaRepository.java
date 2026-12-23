@@ -38,6 +38,7 @@ public interface VentaRepository extends JpaRepository<Venta, Long> {
               join fetch v.usuario
               left join fetch v.caja
               left join fetch v.usuarioAnulacion
+              left join fetch v.usuarioAutorizacionCredito
               left join fetch v.detalles d
               left join fetch d.producto
             where v.id = :id

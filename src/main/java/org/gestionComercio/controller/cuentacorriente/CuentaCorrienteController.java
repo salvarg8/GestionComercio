@@ -80,6 +80,12 @@ public class CuentaCorrienteController extends AbstractController implements Dat
     private Label lblUltimoPago;
 
     @FXML
+    private Label lblLimite;
+
+    @FXML
+    private Label lblDisponible;
+
+    @FXML
     private TableView<MovimientoCuentaCorrienteDto> tblMovimientos;
 
     @FXML
@@ -250,7 +256,7 @@ public class CuentaCorrienteController extends AbstractController implements Dat
 
             saldo = historial.isEmpty() ? BigDecimal.ZERO : historial.get(historial.size() - 1).getSaldo();
 
-            mostrarResumen(historial);
+            mostrarResumen(historial, cliente.getLimiteCredito());
 
             // Lo más reciente arriba.
             List<MovimientoCuentaCorrienteDto> recientes = new ArrayList<>(historial);
@@ -263,7 +269,12 @@ public class CuentaCorrienteController extends AbstractController implements Dat
         });
     }
 
-    private void mostrarResumen(List<MovimientoCuentaCorrienteDto> historial) {
+    private void mostrarResumen(List<MovimientoCuentaCorrienteDto> historial, BigDecimal limite) {
+
+        lblLimite.setText(CuentaCorrienteFormato.limite(limite));
+        lblDisponible.setText(CuentaCorrienteFormato.disponible(limite, saldo));
+        lblDisponible.setVisible(limite != null);
+        lblDisponible.setManaged(limite != null);
 
         lblTituloSaldo.setText(CuentaCorrienteFormato.tituloSaldo(saldo));
         lblSaldo.setText(CuentaCorrienteFormato.valorSaldo(saldo));

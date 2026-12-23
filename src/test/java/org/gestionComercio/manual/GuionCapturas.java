@@ -271,6 +271,7 @@ final class GuionCapturas {
             escribir("txtNombre", "Sofía");
             escribir("txtApellido", "Herrera");
             escribir("txtTelefono", "351 655-4433");
+            escribir("txtLimiteCredito", "50000");
         });
         pantalla("cliente-form");
     }
@@ -293,6 +294,36 @@ final class GuionCapturas {
         esperar(300);
         guardarDialogo(anular, "anular-pago");
         cancelar(anular);
+
+        // Una venta fiada que supera el límite de crédito de Romero: hay que autorizarla.
+        navegar(AppView.PUNTO_VENTA);
+        for (String codigo : List.of("ALM-004", "PAN-001", "BEB-001")) {
+            fx(() -> escribir("txtBuscar", datos.producto(codigo).getCodigoBarras()));
+            pulsar("btnAgregar");
+        }
+        fx(() -> {
+            elegir("cmbCliente", "Romero");
+            elegir("cmbFormaPago", "Cuenta corriente");
+        });
+        esperar(500);
+
+        Window confirmar = abrirDialogo(() -> this.<Button>nodo("btnConfirmar").fire());
+        Window autorizar = abrirDialogo(() -> botonAceptar(confirmar).fire());
+        esperar(300);
+        guardarDialogo(autorizar, "limite-credito");
+        cancelar(autorizar);
+        Window vaciar = abrirDialogo(() -> this.<Button>nodo("btnVaciar").fire());
+        aceptar(vaciar);
+    }
+
+    /** El botón de aceptar de un diálogo, para apretarlo desde el hilo de JavaFX. */
+    private static Button botonAceptar(Window dialogo) {
+        DialogPane pane = (DialogPane) dialogo.getScene().getRoot();
+        return pane.getButtonTypes().stream()
+                .filter(tipo -> tipo.getButtonData() == ButtonData.OK_DONE)
+                .map(tipo -> (Button) pane.lookupButton(tipo))
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("El diálogo no tiene botón de aceptar."));
     }
 
     private void productos() {
