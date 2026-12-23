@@ -181,6 +181,9 @@ la factura electrónica.
 
 ![Detalle de una venta](img/venta-detalle.png)
 
+Si una venta en cuenta corriente superó el límite de crédito del cliente, el
+detalle muestra quién la autorizó (**Límite superado, autorizó**).
+
 ## Anular una venta
 
 Una venta mal cargada o devuelta se **anula**: no se borra, queda en el

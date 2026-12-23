@@ -81,6 +81,18 @@ suficiente) y vuelva a anularlo.
 corriente y regístrelo de nuevo (capítulo **Cuenta corriente de clientes**,
 *Anular un pago*).
 
+**Un cliente me pide el detalle de lo que debe.** Desde su cuenta corriente,
+presione **Resumen de cuenta**, elija el período y entréguele el PDF impreso o
+por correo (capítulo **Cuenta corriente de clientes**, *Resumen de cuenta*).
+
+**¿Quiénes me deben y desde cuándo?** Use el reporte **Deudores de cuenta
+corriente** (capítulo **Reportes**).
+
+**Apliqué un recargo con el porcentaje equivocado.** Un recargo no se puede
+anular desde el sistema. Si hay que corregirlo, comuníquese con soporte. Para
+evitarlo, revise la vista previa (**Recargo** y **Debe después**) antes de
+aplicarlo.
+
 **Al cerrar la caja hay diferencia.** Revise en la lista de movimientos que
 estén todos los gastos y retiros, y que ninguna venta con tarjeta o
 transferencia se haya registrado como efectivo. Si la diferencia se mantiene,
