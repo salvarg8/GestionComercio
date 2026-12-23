@@ -1,10 +1,12 @@
 package org.gestionComercio.service;
 
+import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.cuentacorriente.MovimientoCuentaCorrienteDto;
 import org.gestionComercio.dto.cuentacorriente.PagoCuentaCorrienteDto;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Cuenta corriente de los clientes: saldo, historial, pagos y anulación de
@@ -39,6 +41,33 @@ public interface CuentaCorrienteService {
      * @throws org.gestionComercio.exception.EntityNotFoundException si el cliente no existe
      */
     List<MovimientoCuentaCorrienteDto> historial(Long clienteId);
+
+    /**
+     * Saldo de cada cliente que tiene movimientos, por ID de cliente (los que
+     * no aparecen tienen saldo cero). Requiere CUENTA_CORRIENTE_VER.
+     */
+    Map<Long, BigDecimal> saldos();
+
+    /**
+     * Todos los clientes, activos y dados de baja (uno dado de baja puede
+     * seguir debiendo), ordenados por apellido y nombre, para elegir de quién
+     * ver la cuenta. Requiere CUENTA_CORRIENTE_VER.
+     */
+    List<ClienteDto> listarClientes();
+
+    /**
+     * Comprobante de un pago, para entregarle al cliente: importe, forma de
+     * pago, saldo antes y después del pago, y la marca de ANULADO si se anuló.
+     * Sale en el formato de los tickets de la configuración del sistema
+     * (rollo térmico o A4). No es un comprobante fiscal.
+     * Requiere CUENTA_CORRIENTE_VER o CUENTA_CORRIENTE_REGISTRAR_PAGO.
+     *
+     * @return el PDF
+     * @throws org.gestionComercio.exception.BusinessException si el movimiento no es un pago
+     * @throws org.gestionComercio.exception.EntityNotFoundException si el movimiento no existe
+     *         o no hay datos de la empresa cargados
+     */
+    byte[] generarComprobantePago(Long pagoId);
 
     /**
      * Registra un pago del usuario de la sesión, que descuenta deuda o deja

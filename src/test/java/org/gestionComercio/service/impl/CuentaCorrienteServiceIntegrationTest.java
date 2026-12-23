@@ -25,7 +25,15 @@ import org.gestionComercio.enums.TipoMovimientoCuentaCorriente;
 import org.gestionComercio.exception.AuthorizationException;
 import org.gestionComercio.exception.BusinessException;
 import org.gestionComercio.exception.EntityNotFoundException;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
+import org.gestionComercio.dto.cliente.ClienteDto;
+import org.gestionComercio.enums.EstadoRegistro;
+import org.gestionComercio.mapper.ClienteMapperImpl;
 import org.gestionComercio.mapper.ConfiguracionMapperImpl;
+import org.gestionComercio.mapper.EmpresaMapperImpl;
+import org.gestionComercio.util.CurrencyUtils;
 import org.gestionComercio.repository.MovimientoCajaRepository;
 import org.gestionComercio.repository.MovimientoCuentaCorrienteRepository;
 import org.gestionComercio.repository.NumeradorComprobanteRepository;
@@ -50,6 +58,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -81,6 +90,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         LibroCuentaCorriente.class,
         ConfiguracionServiceImpl.class,
         ConfiguracionMapperImpl.class,
+        ClienteMapperImpl.class,
+        EmpresaMapperImpl.class,
         NumeradorComprobanteRepository.class,
         SesionUsuario.class,
         JpaAuditingConfig.class,
@@ -556,6 +567,111 @@ class CuentaCorrienteServiceIntegrationTest {
         }
 
         assertThat(cuentaCorrienteService.saldo(clienteId)).isEqualByComparingTo("0");
+    }
+
+    // ------------------------------------------------------------------
+    // Saldos, clientes y comprobante del pago (pantalla de cuenta corriente)
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("Los saldos de todos los clientes salen juntos; los clientes sin movimientos no aparecen")
+    void saldosDeTodosLosClientes() {
+        configurar("venta_exige_caja = false");
+        ventaEnCuentaCorriente(clienteId, "1000");
+        pagar("400", FormaPago.TRANSFERENCIA);
+
+        Long aFavor = crearCliente();
+        cuentaCorrienteService.registrarPago(PagoCuentaCorrienteDto.builder()
+                .clienteId(aFavor).importe(new BigDecimal("250")).formaPago(FormaPago.EFECTIVO).build());
+
+        Long sinMovimientos = crearCliente();
+
+        Map<Long, BigDecimal> saldos = cuentaCorrienteService.saldos();
+
+        assertThat(saldos.get(clienteId)).isEqualByComparingTo("600");
+        assertThat(saldos.get(aFavor)).isEqualByComparingTo("-250");
+        assertThat(saldos).doesNotContainKey(sinMovimientos);
+    }
+
+    @Test
+    @DisplayName("Para elegir la cuenta se listan también los clientes dados de baja")
+    void clientesIncluyeDadosDeBaja() {
+        Long dadoDeBaja = crearCliente();
+        transaccion.executeWithoutResult(status ->
+                entityManager.find(Cliente.class, dadoDeBaja).setEstadoRegistro(EstadoRegistro.INACTIVO));
+
+        assertThat(cuentaCorrienteService.listarClientes()).extracting(ClienteDto::getId)
+                .contains(clienteId, dadoDeBaja);
+    }
+
+    @Test
+    @DisplayName("El comprobante del pago muestra el importe y el saldo antes y después; anulado, sale marcado")
+    void comprobanteDelPago() throws Exception {
+        configurar("venta_exige_caja = false");
+        ventaEnCuentaCorriente(clienteId, "1500");
+        MovimientoCuentaCorrienteDto pago = pagar("1200", FormaPago.TRANSFERENCIA);
+        ventaEnCuentaCorriente(clienteId, "100");
+
+        String texto = texto(cuentaCorrienteService.generarComprobantePago(pago.getId()));
+
+        assertThat(texto)
+                .contains("RECIBO DE PAGO")
+                .contains("Gómez")
+                .contains("Forma de pago: Transferencia")
+                .contains("Saldo anterior " + CurrencyUtils.format(new BigDecimal("1500")))
+                .contains(CurrencyUtils.format(new BigDecimal("1200")))
+                // El saldo que dejó el pago, no el de hoy (después hubo otra venta).
+                .contains("Saldo después del pago " + CurrencyUtils.format(new BigDecimal("300")))
+                .doesNotContain("ANULADO");
+
+        cuentaCorrienteService.anularPago(pago.getId(), "Se cargó dos veces");
+
+        assertThat(texto(cuentaCorrienteService.generarComprobantePago(pago.getId())))
+                .contains("ANULADO")
+                .contains("Se cargó dos veces");
+    }
+
+    @Test
+    @DisplayName("Sólo los pagos tienen comprobante")
+    void comprobanteSoloDePagos() {
+        configurar("venta_exige_caja = false");
+        ventaEnCuentaCorriente(clienteId, "1000");
+        Long venta = cuentaCorrienteService.historial(clienteId).get(0).getId();
+
+        assertThatThrownBy(() -> cuentaCorrienteService.generarComprobantePago(venta))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> cuentaCorrienteService.generarComprobantePago(-1L))
+                .isInstanceOf(EntityNotFoundException.class);
+        assertThatThrownBy(() -> cuentaCorrienteService.generarComprobantePago(null))
+                .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    @DisplayName("Saldos, clientes y comprobante requieren poder ver la cuenta (el comprobante, también quien cobra)")
+    void permisosDeLaPantalla() {
+        configurar("venta_exige_caja = false");
+        MovimientoCuentaCorrienteDto pago = pagar("300", FormaPago.TRANSFERENCIA);
+
+        sesionUsuario.iniciarSesion(usuario, EnumSet.of(PermisoCodigo.CLIENTE_VER));
+
+        assertThatThrownBy(() -> cuentaCorrienteService.saldos()).isInstanceOf(AuthorizationException.class);
+        assertThatThrownBy(() -> cuentaCorrienteService.listarClientes()).isInstanceOf(AuthorizationException.class);
+        assertThatThrownBy(() -> cuentaCorrienteService.generarComprobantePago(pago.getId()))
+                .isInstanceOf(AuthorizationException.class);
+
+        sesionUsuario.iniciarSesion(usuario, EnumSet.of(PermisoCodigo.CUENTA_CORRIENTE_REGISTRAR_PAGO));
+        assertThat(cuentaCorrienteService.generarComprobantePago(pago.getId())).isNotEmpty();
+
+        sesionUsuario.iniciarSesion(usuario, EnumSet.of(PermisoCodigo.CUENTA_CORRIENTE_VER));
+        assertThat(cuentaCorrienteService.saldos()).containsKey(clienteId);
+        assertThat(cuentaCorrienteService.listarClientes()).isNotEmpty();
+        assertThat(cuentaCorrienteService.generarComprobantePago(pago.getId())).isNotEmpty();
+    }
+
+    private static String texto(byte[] pdf) throws Exception {
+        try (PDDocument documento = Loader.loadPDF(pdf)) {
+            return new PDFTextStripper().getText(documento);
+        }
     }
 
     // ------------------------------------------------------------------

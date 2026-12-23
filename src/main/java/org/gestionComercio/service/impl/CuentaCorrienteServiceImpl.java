@@ -1,8 +1,10 @@
 package org.gestionComercio.service.impl;
 
 import lombok.RequiredArgsConstructor;
+import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.cuentacorriente.MovimientoCuentaCorrienteDto;
 import org.gestionComercio.dto.cuentacorriente.PagoCuentaCorrienteDto;
+import org.gestionComercio.dto.empresa.EmpresaDto;
 import org.gestionComercio.entity.Caja;
 import org.gestionComercio.entity.Cliente;
 import org.gestionComercio.entity.MovimientoCaja;
@@ -15,8 +17,12 @@ import org.gestionComercio.enums.TipoMovimientoCaja;
 import org.gestionComercio.enums.TipoMovimientoCuentaCorriente;
 import org.gestionComercio.exception.BusinessException;
 import org.gestionComercio.exception.EntityNotFoundException;
+import org.gestionComercio.mapper.ClienteMapper;
+import org.gestionComercio.mapper.EmpresaMapper;
+import org.gestionComercio.report.ReciboPagoPdf;
 import org.gestionComercio.repository.CajaRepository;
 import org.gestionComercio.repository.ClienteRepository;
+import org.gestionComercio.repository.EmpresaRepository;
 import org.gestionComercio.repository.MovimientoCajaRepository;
 import org.gestionComercio.repository.MovimientoCuentaCorrienteRepository;
 import org.gestionComercio.security.SesionUsuario;
@@ -28,7 +34,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -54,6 +62,9 @@ public class CuentaCorrienteServiceImpl implements CuentaCorrienteService {
     private final MovimientoCajaRepository movimientoCajaRepository;
     private final ConfiguracionService configuracionService;
     private final SesionUsuario sesionUsuario;
+    private final ClienteMapper clienteMapper;
+    private final EmpresaRepository empresaRepository;
+    private final EmpresaMapper empresaMapper;
 
     @Transactional(readOnly = true)
     @Override
@@ -73,6 +84,80 @@ public class CuentaCorrienteServiceImpl implements CuentaCorrienteService {
         sesionUsuario.requerirPermiso(PermisoCodigo.CUENTA_CORRIENTE_VER);
 
         verificarCliente(clienteId);
+
+        return armarHistorial(clienteId);
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public Map<Long, BigDecimal> saldos() {
+
+        sesionUsuario.requerirPermiso(PermisoCodigo.CUENTA_CORRIENTE_VER);
+
+        Map<Long, BigDecimal> saldos = new HashMap<>();
+
+        for (Object[] fila : movimientoRepository.saldosPorCliente()) {
+            saldos.put((Long) fila[0], (BigDecimal) fila[1]);
+        }
+
+        return saldos;
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public List<ClienteDto> listarClientes() {
+
+        sesionUsuario.requerirPermiso(PermisoCodigo.CUENTA_CORRIENTE_VER);
+
+        return clienteMapper.toDtoList(clienteRepository.buscar("", "", null));
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public byte[] generarComprobantePago(Long pagoId) {
+
+        sesionUsuario.requerirAlgunPermiso(PermisoCodigo.CUENTA_CORRIENTE_VER,
+                PermisoCodigo.CUENTA_CORRIENTE_REGISTRAR_PAGO);
+
+        if (pagoId == null) {
+            throw new BusinessException("Debe indicar el pago.");
+        }
+
+        MovimientoCuentaCorriente pago = movimientoRepository.findParaAnular(pagoId)
+                .orElseThrow(() -> new EntityNotFoundException(
+                        "No existe un movimiento de cuenta corriente con ID: " + pagoId));
+
+        if (pago.getTipo() != TipoMovimientoCuentaCorriente.PAGO) {
+            throw new BusinessException("Sólo los pagos tienen comprobante; el movimiento \""
+                    + pago.getDescripcion() + "\" es " + pago.getTipo().getDescripcion().toLowerCase() + ".");
+        }
+
+        Cliente cliente = pago.getCliente();
+
+        // El saldo que dejó el pago y su anulación, si la tiene, salen del historial completo.
+        List<MovimientoCuentaCorrienteDto> historial = armarHistorial(cliente.getId());
+
+        MovimientoCuentaCorrienteDto registrado = historial.stream()
+                .filter(m -> pagoId.equals(m.getId()))
+                .findFirst()
+                .orElseThrow();
+
+        MovimientoCuentaCorrienteDto anulacion = historial.stream()
+                .filter(m -> pagoId.equals(m.getMovimientoAnuladoId()))
+                .findFirst()
+                .orElse(null);
+
+        EmpresaDto empresa = empresaRepository.findFirstByOrderByIdAsc()
+                .map(empresaMapper::toDto)
+                .orElseThrow(() -> new EntityNotFoundException(
+                        "No hay datos de la empresa cargados. Complételos en Configuración."));
+
+        return ReciboPagoPdf.generar(registrado, anulacion, clienteMapper.toDto(cliente), empresa,
+                ComprobanteVentaServiceImpl.opciones(configuracionService.vigente()));
+    }
+
+    /** Los movimientos del cliente, cada uno con el saldo que dejó y si fue anulado. */
+    private List<MovimientoCuentaCorrienteDto> armarHistorial(Long clienteId) {
 
         List<MovimientoCuentaCorriente> movimientos = movimientoRepository.findHistorial(clienteId);
 
