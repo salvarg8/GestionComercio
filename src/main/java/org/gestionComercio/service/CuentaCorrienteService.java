@@ -3,6 +3,7 @@ package org.gestionComercio.service;
 import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.cuentacorriente.MovimientoCuentaCorrienteDto;
 import org.gestionComercio.dto.cuentacorriente.PagoCuentaCorrienteDto;
+import org.gestionComercio.dto.cuentacorriente.RecargoCuentaCorrienteDto;
 import org.gestionComercio.dto.cuentacorriente.ResumenCuentaCorrienteDto;
 
 import java.math.BigDecimal;
@@ -92,6 +93,29 @@ public interface CuentaCorrienteService {
      * @throws org.gestionComercio.exception.EntityNotFoundException si no hay datos de la empresa cargados
      */
     byte[] generarResumenPdf(Long clienteId, LocalDate desde, LocalDate hasta);
+
+    /**
+     * Cuánto sería un recargo de {@code porcentaje} sobre lo que el cliente
+     * debe hoy, sin registrar nada. Requiere CUENTA_CORRIENTE_RECARGO.
+     *
+     * @throws org.gestionComercio.exception.BusinessException si el porcentaje no es válido
+     *         (mayor que cero, hasta 100, con hasta 2 decimales) o el cliente no debe nada
+     */
+    RecargoCuentaCorrienteDto previsualizarRecargo(Long clienteId, BigDecimal porcentaje);
+
+    /**
+     * Actualiza la deuda del cliente con un recargo de {@code porcentaje} sobre
+     * lo que debe hoy (calculado con el cliente bloqueado, así coincide con el
+     * libro). Queda como un movimiento RECARGO que suma deuda, a nombre del
+     * usuario de la sesión; no mueve la caja ni emite comprobante fiscal. No
+     * se puede anular. Requiere CUENTA_CORRIENTE_RECARGO.
+     *
+     * @param observacion opcional (ej.: "Actualización de diciembre")
+     * @return el movimiento del recargo
+     * @throws org.gestionComercio.exception.BusinessException si el porcentaje no es válido o el
+     *         cliente no debe nada
+     */
+    MovimientoCuentaCorrienteDto aplicarRecargo(Long clienteId, BigDecimal porcentaje, String observacion);
 
     /**
      * Registra un pago del usuario de la sesión, que descuenta deuda o deja

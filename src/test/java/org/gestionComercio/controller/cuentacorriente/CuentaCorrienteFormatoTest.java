@@ -187,6 +187,33 @@ class CuentaCorrienteFormatoTest {
     }
 
     @Test
+    @DisplayName("El porcentaje de recargo: mayor que cero, hasta 100 y con hasta dos decimales")
+    void errorPorcentaje() {
+        assertThat(CuentaCorrienteFormato.errorPorcentaje(new BigDecimal("5"))).isNull();
+        assertThat(CuentaCorrienteFormato.errorPorcentaje(new BigDecimal("100"))).isNull();
+        assertThat(CuentaCorrienteFormato.errorPorcentaje(new BigDecimal("2.55"))).isNull();
+        assertThat(CuentaCorrienteFormato.errorPorcentaje(null)).isNotNull();
+        assertThat(CuentaCorrienteFormato.errorPorcentaje(BigDecimal.ZERO)).contains("mayor que cero");
+        assertThat(CuentaCorrienteFormato.errorPorcentaje(new BigDecimal("100.5"))).contains("100");
+        assertThat(CuentaCorrienteFormato.errorPorcentaje(new BigDecimal("1.234"))).contains("decimales");
+    }
+
+    @Test
+    @DisplayName("La vista previa del recargo redondea a centavos y suma al saldo")
+    void calculoDelRecargo() {
+        org.gestionComercio.dto.cuentacorriente.RecargoCuentaCorrienteDto recargo =
+                org.gestionComercio.dto.cuentacorriente.RecargoCuentaCorrienteDto.calcular(
+                        new BigDecimal("13680.00"), new BigDecimal("5"));
+        assertThat(recargo.importe()).isEqualByComparingTo("684.00");
+        assertThat(recargo.saldoDespues()).isEqualByComparingTo("14364.00");
+
+        MovimientoCuentaCorrienteDto aplicado = MovimientoCuentaCorrienteDto.builder()
+                .importe(recargo.importe()).saldo(recargo.saldoDespues()).build();
+        assertThat(CuentaCorrienteFormato.recargoAplicado(aplicado))
+                .isEqualTo("Se aplicó un recargo de " + pesos("684") + ". Ahora debe " + pesos("14364") + ".");
+    }
+
+    @Test
     @DisplayName("El archivo del recibo lleva su número")
     void nombreArchivo() {
         assertThat(CuentaCorrienteFormato.nombreArchivo(12L)).isEqualTo("Recibo-00000012");

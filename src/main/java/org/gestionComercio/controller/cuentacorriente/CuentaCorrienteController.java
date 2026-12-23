@@ -73,6 +73,9 @@ public class CuentaCorrienteController extends AbstractController implements Dat
     private Button btnResumen;
 
     @FXML
+    private Button btnRecargo;
+
+    @FXML
     private HBox panelResumen;
 
     @FXML
@@ -157,6 +160,10 @@ public class CuentaCorrienteController extends AbstractController implements Dat
         btnRegistrarPago.setVisible(puedeCobrar);
         btnRegistrarPago.setManaged(puedeCobrar);
 
+        boolean puedeRecargar = sesionUsuario.tienePermiso(PermisoCodigo.CUENTA_CORRIENTE_RECARGO);
+        btnRecargo.setVisible(puedeRecargar);
+        btnRecargo.setManaged(puedeRecargar);
+
         mostrar(null);
     }
 
@@ -166,6 +173,7 @@ public class CuentaCorrienteController extends AbstractController implements Dat
         cmbCliente.valueProperty().addListener((obs, anterior, cliente) -> mostrar(cliente));
         btnRegistrarPago.setOnAction(e -> registrarPago());
         btnResumen.setOnAction(e -> generarResumen());
+        btnRecargo.setOnAction(e -> aplicarRecargo());
     }
 
     /** Abre la cuenta del cliente indicado: un {@link ClienteDto} o su ID. */
@@ -253,6 +261,7 @@ public class CuentaCorrienteController extends AbstractController implements Dat
 
         btnRegistrarPago.setDisable(!conCliente);
         btnResumen.setDisable(!conCliente);
+        btnRecargo.setDisable(true);
         panelResumen.setVisible(conCliente);
         panelResumen.setManaged(conCliente);
 
@@ -292,6 +301,9 @@ public class CuentaCorrienteController extends AbstractController implements Dat
         lblDisponible.setText(CuentaCorrienteFormato.disponible(limite, saldo));
         lblDisponible.setVisible(limite != null);
         lblDisponible.setManaged(limite != null);
+
+        // Sólo hay deuda que actualizar si el cliente debe.
+        btnRecargo.setDisable(saldo.signum() <= 0);
 
         lblTituloSaldo.setText(CuentaCorrienteFormato.tituloSaldo(saldo));
         lblSaldo.setText(CuentaCorrienteFormato.valorSaldo(saldo));
@@ -380,6 +392,22 @@ public class CuentaCorrienteController extends AbstractController implements Dat
 
             hostServices.showDocument(archivo.toUri().toString());
         }));
+    }
+
+    /** Actualiza la deuda del cliente con un recargo por porcentaje (con vista previa). */
+    private void aplicarRecargo() {
+
+        ClienteDto cliente = cmbCliente.getValue();
+
+        if (cliente == null || cliente.getId() == null) {
+            warning("Elija el cliente.");
+            return;
+        }
+
+        new AplicarRecargoDialog(cuentaCorrienteService, cliente, saldo).mostrar().ifPresent(recargo -> {
+            recargar();
+            success(CuentaCorrienteFormato.recargoAplicado(recargo));
+        });
     }
 
     private void anular(MovimientoCuentaCorrienteDto pago) {

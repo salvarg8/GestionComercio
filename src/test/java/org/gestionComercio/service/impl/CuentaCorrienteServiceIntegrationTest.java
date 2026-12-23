@@ -5,6 +5,7 @@ import org.gestionComercio.config.AuditorProvider;
 import org.gestionComercio.config.JpaAuditingConfig;
 import org.gestionComercio.dto.cuentacorriente.MovimientoCuentaCorrienteDto;
 import org.gestionComercio.dto.cuentacorriente.PagoCuentaCorrienteDto;
+import org.gestionComercio.dto.cuentacorriente.RecargoCuentaCorrienteDto;
 import org.gestionComercio.dto.cuentacorriente.ResumenCuentaCorrienteDto;
 import org.gestionComercio.report.ResumenCuentaPdf;
 import org.gestionComercio.util.DateUtils;
@@ -740,6 +741,115 @@ class CuentaCorrienteServiceIntegrationTest {
                 .isInstanceOf(AuthorizationException.class);
         assertThatThrownBy(() -> cuentaCorrienteService.generarResumenPdf(clienteId, null, null))
                 .isInstanceOf(AuthorizationException.class);
+    }
+
+    // ------------------------------------------------------------------
+    // Actualización de deudas: recargo (COM64)
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("La vista previa calcula el recargo sobre lo que debe sin registrar nada")
+    void vistaPreviaDelRecargo() {
+        ventaEnCuentaCorriente(clienteId, "1500.00");
+
+        RecargoCuentaCorrienteDto recargo = cuentaCorrienteService.previsualizarRecargo(clienteId, new BigDecimal("5"));
+
+        assertThat(recargo.saldo()).isEqualByComparingTo("1500.00");
+        assertThat(recargo.importe()).isEqualByComparingTo("75.00");
+        assertThat(recargo.saldoDespues()).isEqualByComparingTo("1575.00");
+        assertThat(cuentaCorrienteService.historial(clienteId)).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("El recargo queda como un movimiento propio que suma deuda, sin mover caja")
+    void recargoSumaDeudaSinMoverCaja() {
+        Long cajaId = abrirCaja("1000.00");
+        ventaEnCuentaCorriente(clienteId, "1500.00");
+
+        MovimientoCuentaCorrienteDto recargo = cuentaCorrienteService.aplicarRecargo(
+                clienteId, new BigDecimal("5"), "  Actualización de diciembre  ");
+
+        assertThat(recargo.getTipo()).isEqualTo(TipoMovimientoCuentaCorriente.RECARGO);
+        assertThat(recargo.getImporte()).isEqualByComparingTo("75.00");
+        assertThat(recargo.getSaldo()).isEqualByComparingTo("1575.00");
+        assertThat(recargo.getFormaPago()).isNull();
+        assertThat(recargo.getCajaId()).isNull();
+        assertThat(recargo.getUsuarioId()).isEqualTo(usuario.getId());
+        assertThat(recargo.getDescripcion()).isEqualTo("Recargo del 5 % sobre "
+                + CurrencyUtils.format(new BigDecimal("1500.00")) + ": Actualización de diciembre");
+
+        assertThat(cuentaCorrienteService.saldo(clienteId)).isEqualByComparingTo("1575.00");
+        assertThat(cuentaCorrienteService.historial(clienteId)).last()
+                .satisfies(m -> assertThat(m.getTipo()).isEqualTo(TipoMovimientoCuentaCorriente.RECARGO));
+        assertThat(movimientosDeCaja(cajaId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("El recargo se redondea a centavos y admite porcentajes con decimales")
+    void recargoRedondeado() {
+        ventaEnCuentaCorriente(clienteId, "333.33");
+
+        assertThat(cuentaCorrienteService.previsualizarRecargo(clienteId, new BigDecimal("3.33")).importe())
+                .isEqualByComparingTo("11.10");
+        assertThat(cuentaCorrienteService.aplicarRecargo(clienteId, new BigDecimal("2.5"), null).getDescripcion())
+                .isEqualTo("Recargo del 2,5 % sobre " + CurrencyUtils.format(new BigDecimal("333.33")));
+        assertThat(cuentaCorrienteService.saldo(clienteId)).isEqualByComparingTo("341.66");
+    }
+
+    @Test
+    @DisplayName("Los pagos cubren primero la venta y después el recargo, que es más nuevo")
+    void pagoCubreVentaYRecargo() {
+        configurar("venta_exige_caja = false");
+        Long venta = ventaEnCuentaCorriente(clienteId, "1000.00");
+        cuentaCorrienteService.aplicarRecargo(clienteId, new BigDecimal("10"), null);
+
+        pagar("1000", FormaPago.TRANSFERENCIA);
+
+        assertThat(estadoDe(venta)).isEqualTo(EstadoVenta.PAGADA);
+        assertThat(cuentaCorrienteService.saldo(clienteId)).isEqualByComparingTo("100.00");
+    }
+
+    @Test
+    @DisplayName("Sin deuda, con saldo a favor o con un porcentaje inválido no se aplica recargo; tampoco se anula")
+    void recargoValidaciones() {
+        configurar("venta_exige_caja = false");
+
+        assertThatThrownBy(() -> cuentaCorrienteService.aplicarRecargo(clienteId, BigDecimal.TEN, null))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("no debe nada");
+
+        pagar("100", FormaPago.TRANSFERENCIA);
+        assertThatThrownBy(() -> cuentaCorrienteService.previsualizarRecargo(clienteId, BigDecimal.TEN))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("no debe nada");
+
+        ventaEnCuentaCorriente(clienteId, "1000.00");
+        for (String invalido : List.of("0", "-5", "100.01", "1.234")) {
+            assertThatThrownBy(() -> cuentaCorrienteService.aplicarRecargo(
+                    clienteId, new BigDecimal(invalido), null)).isInstanceOf(BusinessException.class);
+        }
+        assertThatThrownBy(() -> cuentaCorrienteService.aplicarRecargo(clienteId, null, null))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> cuentaCorrienteService.aplicarRecargo(-1L, BigDecimal.TEN, null))
+                .isInstanceOf(EntityNotFoundException.class);
+
+        MovimientoCuentaCorrienteDto recargo = cuentaCorrienteService.aplicarRecargo(clienteId, BigDecimal.TEN, null);
+        assertThatThrownBy(() -> cuentaCorrienteService.anularPago(recargo.getId(), "Error"))
+                .isInstanceOf(BusinessException.class);
+        assertThat(cuentaCorrienteService.saldo(clienteId)).isEqualByComparingTo("990.00");
+    }
+
+    @Test
+    @DisplayName("Aplicar o previsualizar un recargo requiere su permiso")
+    void recargoRequierePermiso() {
+        ventaEnCuentaCorriente(clienteId, "1000.00");
+        EnumSet<PermisoCodigo> sinRecargo = EnumSet.allOf(PermisoCodigo.class);
+        sinRecargo.remove(PermisoCodigo.CUENTA_CORRIENTE_RECARGO);
+        sesionUsuario.iniciarSesion(usuario, sinRecargo);
+
+        assertThatThrownBy(() -> cuentaCorrienteService.previsualizarRecargo(clienteId, BigDecimal.TEN))
+                .isInstanceOf(AuthorizationException.class);
+        assertThatThrownBy(() -> cuentaCorrienteService.aplicarRecargo(clienteId, BigDecimal.TEN, null))
+                .isInstanceOf(AuthorizationException.class);
+        assertThat(cuentaCorrienteService.saldo(clienteId)).isEqualByComparingTo("1000.00");
     }
 
     private static String texto(byte[] pdf) throws Exception {

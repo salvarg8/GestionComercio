@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.cuentacorriente.MovimientoCuentaCorrienteDto;
 import org.gestionComercio.dto.cuentacorriente.PagoCuentaCorrienteDto;
+import org.gestionComercio.dto.cuentacorriente.RecargoCuentaCorrienteDto;
 import org.gestionComercio.dto.cuentacorriente.ResumenCuentaCorrienteDto;
 import org.gestionComercio.dto.empresa.EmpresaDto;
 import org.gestionComercio.entity.Caja;
@@ -336,6 +337,102 @@ public class CuentaCorrienteServiceImpl implements CuentaCorrienteService {
         imputar(pago.getCliente().getId(), usuario);
 
         return anulado;
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public RecargoCuentaCorrienteDto previsualizarRecargo(Long clienteId, BigDecimal porcentaje) {
+
+        sesionUsuario.requerirPermiso(PermisoCodigo.CUENTA_CORRIENTE_RECARGO);
+
+        BigDecimal valido = validarPorcentaje(porcentaje);
+
+        verificarCliente(clienteId);
+
+        return calcularRecargo(movimientoRepository.saldo(clienteId), valido);
+    }
+
+    @Override
+    public MovimientoCuentaCorrienteDto aplicarRecargo(Long clienteId, BigDecimal porcentaje, String observacion) {
+
+        sesionUsuario.requerirPermiso(PermisoCodigo.CUENTA_CORRIENTE_RECARGO);
+
+        BigDecimal valido = validarPorcentaje(porcentaje);
+        String nota = validarObservacion(observacion);
+
+        if (clienteId == null) {
+            throw new BusinessException("Debe indicar el cliente.");
+        }
+
+        // Bloquea al cliente: el recargo se calcula sobre el saldo que queda en el libro.
+        Cliente cliente = clienteRepository.findParaModificar(clienteId)
+                .orElseThrow(() -> new EntityNotFoundException("No existe un cliente con ID: " + clienteId));
+
+        RecargoCuentaCorrienteDto recargo = calcularRecargo(movimientoRepository.saldo(clienteId), valido);
+
+        Usuario usuario = sesionUsuario.getUsuario();
+
+        MovimientoCuentaCorriente movimiento = movimientoRepository.save(crear(() -> MovimientoCuentaCorriente.recargo(
+                cliente, recargo.importe(), descripcionRecargo(recargo, nota), usuario)));
+
+        MovimientoCuentaCorrienteDto registrado = toDto(movimiento);
+        registrado.setSaldo(recargo.saldoDespues());
+
+        // Un saldo a favor posterior cubre también los recargos: se vuelve a imputar.
+        imputar(cliente.getId(), usuario);
+
+        return registrado;
+    }
+
+    /** El recargo sobre lo que debe; rechaza si no debe nada o si da menos de un centavo. */
+    private static RecargoCuentaCorrienteDto calcularRecargo(BigDecimal saldo, BigDecimal porcentaje) {
+
+        if (saldo == null || saldo.signum() <= 0) {
+            throw new BusinessException("El cliente no debe nada: no hay deuda que actualizar.");
+        }
+
+        RecargoCuentaCorrienteDto recargo = RecargoCuentaCorrienteDto.calcular(saldo, porcentaje);
+
+        if (recargo.importe().signum() <= 0) {
+            throw new BusinessException("El recargo da menos de un centavo: no se aplica.");
+        }
+
+        return recargo;
+    }
+
+    private static BigDecimal validarPorcentaje(BigDecimal porcentaje) {
+
+        if (porcentaje == null) {
+            throw new BusinessException("Debe indicar el porcentaje del recargo.");
+        }
+
+        if (porcentaje.signum() <= 0) {
+            throw new BusinessException("El porcentaje del recargo debe ser mayor que cero.");
+        }
+
+        if (porcentaje.compareTo(RecargoCuentaCorrienteDto.PORCENTAJE_MAXIMO) > 0) {
+            throw new BusinessException("El porcentaje del recargo no puede superar el 100 %.");
+        }
+
+        if (porcentaje.stripTrailingZeros().scale() > 2) {
+            throw new BusinessException("El porcentaje del recargo admite como máximo 2 decimales.");
+        }
+
+        return porcentaje;
+    }
+
+    /** "Recargo del 5 % sobre $ 13.680,00" o "…: Actualización de diciembre". */
+    static String descripcionRecargo(RecargoCuentaCorrienteDto recargo, String observacion) {
+
+        String descripcion = "Recargo del " + porcentaje(recargo.porcentaje()) + " % sobre "
+                + CurrencyUtils.format(recargo.saldo());
+
+        return recortar(observacion == null ? descripcion : descripcion + ": " + observacion);
+    }
+
+    /** "5", "2,5": sin ceros de más, con coma decimal. */
+    static String porcentaje(BigDecimal porcentaje) {
+        return porcentaje.stripTrailingZeros().toPlainString().replace('.', ',');
     }
 
     /** Imputa lo pagado a las deudas del cliente (ver {@link LibroCuentaCorriente#imputar}). */
