@@ -441,6 +441,12 @@ final class GuionCapturas {
         pulsar("btnActualizar");
         cerrarDialogos();
         pantalla("reportes");
+
+        fx(() -> elegir("cmbReporte", "Deudores"));
+        esperar(500);
+        pulsar("btnActualizar");
+        cerrarDialogos();
+        pantalla("reporte-deudores");
     }
 
     // ------------------------------------------------------------------

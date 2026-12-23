@@ -6,11 +6,13 @@ import org.gestionComercio.config.JpaAuditingConfig;
 import org.gestionComercio.dto.reporte.Reporte;
 import org.gestionComercio.entity.Caja;
 import org.gestionComercio.entity.Categoria;
+import org.gestionComercio.entity.Cliente;
 import org.gestionComercio.entity.Compra;
 import org.gestionComercio.entity.DetalleVenta;
 import org.gestionComercio.entity.Empresa;
 import org.gestionComercio.entity.Marca;
 import org.gestionComercio.entity.MovimientoCaja;
+import org.gestionComercio.entity.MovimientoCuentaCorriente;
 import org.gestionComercio.entity.Producto;
 import org.gestionComercio.entity.Proveedor;
 import org.gestionComercio.entity.Rol;
@@ -29,6 +31,7 @@ import org.gestionComercio.enums.TipoReporte;
 import org.gestionComercio.enums.UnidadMedida;
 import org.gestionComercio.exception.AuthorizationException;
 import org.gestionComercio.exception.BusinessException;
+import org.gestionComercio.mapper.ClienteMapperImpl;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.ReporteService;
 import org.gestionComercio.support.PostgresTestcontainersConfig;
@@ -68,6 +71,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Import({
         PostgresTestcontainersConfig.class,
         ReporteServiceImpl.class,
+        ClienteMapperImpl.class,
         SesionUsuario.class,
         JpaAuditingConfig.class,
         AuditorProvider.class
@@ -502,6 +506,108 @@ class ReporteServiceIntegrationTest {
     private void flush() {
         entityManager.flush();
         entityManager.clear();
+    }
+
+    // ------------------------------------------------------------------
+    // Cuenta corriente
+    // ------------------------------------------------------------------
+
+    private Cliente cliente(String apellido) {
+        Cliente cliente = Cliente.builder()
+                .nombre("Juan").apellido(apellido + sufijo).telefono("351 555-" + apellido.length())
+                .tipoDocumento(TipoDocumento.DNI).numeroDocumento(SECUENCIA.incrementAndGet() + "9")
+                .build();
+        entityManager.persist(cliente);
+        return cliente;
+    }
+
+    /** Una venta en cuenta corriente de hace unos días, con su movimiento de deuda. */
+    private void ventaFiada(Cliente cliente, int haceDias, String total, EstadoVenta estado) {
+        Venta venta = Venta.builder()
+                .fecha(LocalDate.now().minusDays(haceDias).atTime(10, 0))
+                .tipoComprobante(TipoComprobante.TICKET)
+                .numeroComprobante(SECUENCIA.incrementAndGet() * 100)
+                .formaPago(FormaPago.CUENTA_CORRIENTE)
+                .usuario(ana)
+                .cliente(cliente)
+                .estadoVenta(estado)
+                .subtotal(new BigDecimal(total))
+                .descuento(BigDecimal.ZERO)
+                .total(new BigDecimal(total))
+                .build();
+        entityManager.persist(venta);
+        entityManager.persist(MovimientoCuentaCorriente.venta(venta, "Venta " + venta.getId(), ana));
+    }
+
+    private void pagoFiado(Cliente cliente, String importe) {
+        entityManager.persist(MovimientoCuentaCorriente.pago(
+                cliente, new BigDecimal(importe), FormaPago.EFECTIVO, "Pago", ana));
+    }
+
+    @Test
+    @DisplayName("Deudores: sólo los que deben, de la deuda más vieja a la más nueva, con antigüedad desde la venta "
+            + "más vieja sin pagar")
+    void deudoresCuentaCorriente() {
+        Cliente viejo = cliente("Viejo");
+        ventaFiada(viejo, 100, "1000", EstadoVenta.PENDIENTE);
+        ventaFiada(viejo, 10, "500", EstadoVenta.PENDIENTE);
+
+        Cliente alDia = cliente("AlDia");
+        ventaFiada(alDia, 45, "800", EstadoVenta.PAGADA);
+        pagoFiado(alDia, "800");
+
+        Cliente parcial = cliente("Parcial");
+        ventaFiada(parcial, 90, "300", EstadoVenta.PAGADA);
+        ventaFiada(parcial, 40, "1000", EstadoVenta.PENDIENTE);
+        pagoFiado(parcial, "600");
+
+        Cliente aFavor = cliente("AFavor");
+        pagoFiado(aFavor, "200");
+
+        Cliente nuevo = cliente("Nuevo");
+        ventaFiada(nuevo, 5, "300", EstadoVenta.PENDIENTE);
+        flush();
+
+        Reporte reporte = reporteService.generar(TipoReporte.DEUDORES_CUENTA_CORRIENTE, null, null);
+
+        // La base la comparten otros tests: se miran sólo los clientes de éste.
+        List<List<Object>> propias = reporte.filas().stream()
+                .filter(f -> f.get(0).toString().contains(sufijo))
+                .toList();
+
+        assertThat(propias).extracting(f -> f.get(0)).containsExactly(
+                "Viejo" + sufijo + ", Juan", "Parcial" + sufijo + ", Juan", "Nuevo" + sufijo + ", Juan");
+
+        assertThat(propias.get(0).get(3)).isEqualTo(LocalDate.now().minusDays(100));
+        assertThat(propias.get(0).get(4)).isEqualTo(100L);
+        assertThat(propias.get(0).get(5)).isEqualTo("Más de 90 días");
+        assertImporte(propias.get(0).get(6), "1500");
+        assertThat(propias.get(0).get(2)).isEqualTo("351 555-5");
+
+        // La venta de hace 90 días ya está pagada: la antigüedad cuenta desde la pendiente.
+        assertThat(propias.get(1).get(4)).isEqualTo(40L);
+        assertThat(propias.get(1).get(5)).isEqualTo("31 a 60 días");
+        assertImporte(propias.get(1).get(6), "700");
+
+        assertThat(propias.get(2).get(5)).isEqualTo("Hasta 30 días");
+        assertImporte(propias.get(2).get(6), "300");
+
+        BigDecimal suma = reporte.filas().stream()
+                .map(f -> (BigDecimal) f.get(6)).reduce(BigDecimal.ZERO, BigDecimal::add);
+        assertImporte(reporte.totales().get(6), suma.toPlainString());
+        assertThat(reporte.totales().get(1)).isEqualTo(reporte.filas().size()
+                + (reporte.filas().size() == 1 ? " cliente" : " clientes"));
+        assertThat(reporte.filtros()).startsWith("Situación al ");
+    }
+
+    @Test
+    @DisplayName("El reporte de deudores exige su permiso")
+    void deudoresRequierePermiso() {
+        sesionUsuario.iniciarSesion(ana, EnumSet.of(PermisoCodigo.REPORTE_VENTAS, PermisoCodigo.CUENTA_CORRIENTE_VER));
+
+        assertThat(reporteService.disponibles()).doesNotContain(TipoReporte.DEUDORES_CUENTA_CORRIENTE);
+        assertThatThrownBy(() -> reporteService.generar(TipoReporte.DEUDORES_CUENTA_CORRIENTE, null, null))
+                .isInstanceOf(AuthorizationException.class);
     }
 
     private static List<Object> filaDe(Reporte reporte, int columna, String valor) {

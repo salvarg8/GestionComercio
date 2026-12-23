@@ -1,9 +1,11 @@
 package org.gestionComercio.service.impl;
 
 import lombok.RequiredArgsConstructor;
+import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.inventario.StockProductoDto;
 import org.gestionComercio.dto.reporte.ColumnaReporte;
 import org.gestionComercio.dto.reporte.ComprasPorProveedor;
+import org.gestionComercio.dto.reporte.DeudorCuentaCorriente;
 import org.gestionComercio.dto.reporte.FormatoDato;
 import org.gestionComercio.dto.reporte.ProductoValorizado;
 import org.gestionComercio.dto.reporte.ProductoVendido;
@@ -11,6 +13,7 @@ import org.gestionComercio.dto.reporte.Reporte;
 import org.gestionComercio.dto.reporte.VentasPorDia;
 import org.gestionComercio.dto.reporte.VentasPorFormaPago;
 import org.gestionComercio.dto.reporte.VentasPorUsuario;
+import org.gestionComercio.entity.Cliente;
 import org.gestionComercio.entity.Empresa;
 import org.gestionComercio.entity.MovimientoCaja;
 import org.gestionComercio.entity.Usuario;
@@ -18,10 +21,13 @@ import org.gestionComercio.enums.FiltroStock;
 import org.gestionComercio.enums.SituacionStock;
 import org.gestionComercio.enums.TipoReporte;
 import org.gestionComercio.exception.BusinessException;
+import org.gestionComercio.mapper.ClienteMapper;
+import org.gestionComercio.repository.ClienteRepository;
 import org.gestionComercio.repository.CompraRepository;
 import org.gestionComercio.repository.DetalleVentaRepository;
 import org.gestionComercio.repository.EmpresaRepository;
 import org.gestionComercio.repository.MovimientoCajaRepository;
+import org.gestionComercio.repository.MovimientoCuentaCorrienteRepository;
 import org.gestionComercio.repository.ProductoRepository;
 import org.gestionComercio.repository.VentaRepository;
 import org.gestionComercio.security.SesionUsuario;
@@ -36,7 +42,9 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.gestionComercio.dto.reporte.ColumnaReporte.de;
 import static org.gestionComercio.dto.reporte.ColumnaReporte.texto;
@@ -55,6 +63,9 @@ public class ReporteServiceImpl implements ReporteService {
     private final MovimientoCajaRepository movimientoCajaRepository;
     private final ProductoRepository productoRepository;
     private final EmpresaRepository empresaRepository;
+    private final MovimientoCuentaCorrienteRepository movimientoCuentaCorrienteRepository;
+    private final ClienteRepository clienteRepository;
+    private final ClienteMapper clienteMapper;
     private final SesionUsuario sesionUsuario;
 
     @Override
@@ -93,6 +104,7 @@ public class ReporteServiceImpl implements ReporteService {
             case STOCK_BAJO -> stockBajo();
             case COMPRAS_POR_PROVEEDOR -> comprasPorProveedor(inicio, fin);
             case MOVIMIENTOS_CAJA -> movimientosCaja(inicio, fin);
+            case DEUDORES_CUENTA_CORRIENTE -> deudores(ahora.toLocalDate());
         };
 
         String filtros = tipo.isUsaFechas() ? periodo(desde, hasta) : "Situación al " + DateUtils.format(ahora);
@@ -263,6 +275,63 @@ public class ReporteServiceImpl implements ReporteService {
                 filas,
                 fila(TOTAL, cantidadDe(productos.size(), "producto", "productos"), null, null, null,
                         sinStock + " sin stock"));
+    }
+
+    // ------------------------------------------------------------------
+    // Cuenta corriente
+    // ------------------------------------------------------------------
+
+    /**
+     * Clientes con saldo deudor, de la deuda más vieja a la más nueva. La
+     * antigüedad se cuenta desde la venta pendiente más vieja: como los pagos
+     * se imputan a las ventas más viejas, es la primera que falta pagar.
+     */
+    private Contenido deudores(LocalDate hoy) {
+
+        Map<Long, BigDecimal> saldos = new HashMap<>();
+
+        for (Object[] fila : movimientoCuentaCorrienteRepository.saldosPorCliente()) {
+            BigDecimal saldo = (BigDecimal) fila[1];
+            if (saldo != null && saldo.signum() > 0) {
+                saldos.put((Long) fila[0], saldo);
+            }
+        }
+
+        Map<Long, LocalDate> masViejas = new HashMap<>();
+
+        for (Object[] fila : ventaRepository.ventaPendienteMasViejaPorCliente()) {
+            masViejas.put((Long) fila[0], ((LocalDateTime) fila[1]).toLocalDate());
+        }
+
+        List<DeudorCuentaCorriente> deudores = new ArrayList<>();
+
+        for (Cliente cliente : clienteRepository.findAllById(saldos.keySet())) {
+            ClienteDto dto = clienteMapper.toDto(cliente);
+            deudores.add(new DeudorCuentaCorriente(dto.getNombreCompleto(), dto.getDocumentoFormateado(),
+                    dto.getTelefono(), saldos.get(cliente.getId()), masViejas.get(cliente.getId())));
+        }
+
+        deudores.sort(DeudorCuentaCorriente.POR_ANTIGUEDAD);
+
+        List<List<Object>> filas = new ArrayList<>();
+        BigDecimal total = BigDecimal.ZERO;
+
+        for (DeudorCuentaCorriente deudor : deudores) {
+            filas.add(fila(deudor.cliente(), deudor.documento(), deudor.telefono(), deudor.ventaMasVieja(),
+                    deudor.dias(hoy), deudor.tramo(hoy), deudor.saldo()));
+            total = total.add(deudor.saldo());
+        }
+
+        return new Contenido(
+                List.of(texto("Cliente"),
+                        texto("Documento"),
+                        texto("Teléfono"),
+                        de("Venta más vieja sin pagar", FormatoDato.FECHA),
+                        de("Días", FormatoDato.ENTERO),
+                        texto("Antigüedad"),
+                        de("Debe", FormatoDato.IMPORTE)),
+                filas,
+                fila(TOTAL, cantidadDe(deudores.size(), "cliente", "clientes"), null, null, null, null, total));
     }
 
     // ------------------------------------------------------------------

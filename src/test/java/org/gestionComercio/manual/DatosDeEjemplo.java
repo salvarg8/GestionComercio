@@ -107,6 +107,7 @@ final class DatosDeEjemplo {
                 .importe(new BigDecimal("5000"))
                 .formaPago(FormaPago.EFECTIVO)
                 .build());
+        vender(FormaPago.CUENTA_CORRIENTE, "Fernández", renglon("ALM-004", 1), renglon("LAC-001", 2));
 
         InventarioService inventario = ctx.getBean(InventarioService.class);
         inventario.ajustarStock(productos.get("LAC-002").getId(), new BigDecimal("3"),
