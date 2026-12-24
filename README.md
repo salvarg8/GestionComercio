@@ -44,6 +44,7 @@ violación corta la compilación.
 | `scripts/migracion`                  | Script para pasar datos de SQLite a PostgreSQL         |
 | `scripts/instalador`                 | Instalador de Windows (jpackage + Inno Setup)          |
 | `scripts/manual`                     | Capturas de pantalla del manual de usuario             |
+| `scripts/datos-prueba`               | Datos de prueba para la base de desarrollo (COM67)     |
 | `docs/manual`                        | Manual de usuario: capítulos en Markdown y capturas    |
 | `data/` (no versionada)              | Datos locales: logos subidos, base SQLite anterior     |
 
@@ -60,6 +61,10 @@ docker compose down -v    # detener y borrar los datos
 
 Al arrancar contra una base vacía, Flyway crea las tablas y `DataInitializer`
 carga los permisos, la empresa de ejemplo y el usuario `admin` / `admin123`.
+
+Para probar a mano con datos (ventas, cajas, cuentas corrientes, un usuario por
+rol), `scripts\datos-prueba\cargar-datos-prueba.ps1` los suma a la base sin
+tocar lo que ya hay: ver [docs/pruebas/datos-de-prueba.md](docs/pruebas/datos-de-prueba.md).
 
 ## Perfiles de desarrollo y producción (COM33)
 
