@@ -31,10 +31,13 @@ Al ingresar se abre la ventana principal:
 
 ![Ventana principal del sistema, en Inicio](img/ventana-principal.png)
 
-- **Menú de la izquierda:** cada botón abre una pantalla. Cada usuario ve
-  sólo las opciones que su rol le permite usar.
-- **Encabezado:** el nombre del usuario y, cuando hay algo que avisar, el
-  estado de la licencia o los cobros con QR sin resolver.
+- **Menú de la izquierda:** cada botón abre una pantalla, y el de la pantalla
+  abierta queda resaltado en azul. Cada usuario ve sólo las opciones que su
+  rol le permite usar.
+- **Encabezado:** cuando hay algo que avisar, el estado de la licencia o los
+  cobros con QR sin resolver. A la derecha, el **botón de perfil**, con sus
+  iniciales y su nombre: abre **Mi perfil**, **Cambiar contraseña** y
+  **Cerrar sesión** (capítulo **Primeros pasos**).
 - **Inicio:** el resumen del día (ventas, su caja, productos con stock bajo o
   sin stock, ventas de hoy por caja) y accesos rápidos.
 - **Ayuda (F1):** abre este manual. La tecla F1 funciona en cualquier pantalla.

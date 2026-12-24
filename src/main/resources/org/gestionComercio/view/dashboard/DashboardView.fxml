@@ -3,7 +3,10 @@
 <?import javafx.geometry.Insets?>
 <?import javafx.scene.control.Button?>
 <?import javafx.scene.control.Label?>
+<?import javafx.scene.control.MenuButton?>
+<?import javafx.scene.control.MenuItem?>
 <?import javafx.scene.control.Separator?>
+<?import javafx.scene.control.SeparatorMenuItem?>
 <?import javafx.scene.image.Image?>
 <?import javafx.scene.image.ImageView?>
 <?import javafx.scene.layout.BorderPane?>
@@ -20,13 +23,15 @@
 
     <top>
 
+        <!-- El título va encima, centrado en todo el ancho (no en el espacio que queda libre) -->
+        <StackPane prefHeight="60"
+                   minHeight="60"
+                   maxHeight="60"
+                   styleClass="header">
+
         <HBox fx:id="header"
               alignment="CENTER_LEFT"
-              prefHeight="60"
-              minHeight="60"
-              maxHeight="60"
-              spacing="15"
-              styleClass="header">
+              spacing="15">
 
             <!-- Logo -->
             <ImageView fitHeight="42"
@@ -43,10 +48,6 @@
 
             </ImageView>
 
-            <!-- Título -->
-            <Label text="Gestión Comercial"
-                   styleClass="title-label"/>
-
             <!-- Espaciador -->
             <Region HBox.hgrow="ALWAYS"/>
 
@@ -60,18 +61,33 @@
                    visible="false"
                    managed="false"/>
 
-            <!-- Usuario -->
-            <Label fx:id="lblUsuario"
-                   text="Administrador"
-                   styleClass="user-label">
+            <!-- Perfil del usuario: Mi perfil, Cambiar contraseña y Cerrar sesión -->
+            <MenuButton fx:id="btnPerfil"
+                        text="Usuario"
+                        styleClass="perfil-button">
+
+                <items>
+                    <MenuItem fx:id="miMiPerfil" text="Mi perfil"/>
+                    <MenuItem fx:id="miCambiarPassword" text="Cambiar contraseña"/>
+                    <SeparatorMenuItem/>
+                    <MenuItem fx:id="miCerrarSesion" text="Cerrar sesión" styleClass="perfil-cerrar-sesion"/>
+                </items>
 
                 <HBox.margin>
-                    <Insets right="20"/>
+                    <Insets right="12"/>
                 </HBox.margin>
 
-            </Label>
+            </MenuButton>
 
         </HBox>
+
+        <!-- Título de la aplicación: no recibe clics, para no tapar lo que quede debajo -->
+        <Label text="Gestión Comercial"
+               styleClass="app-title"
+               mouseTransparent="true"
+               StackPane.alignment="CENTER"/>
+
+        </StackPane>
 
     </top>
 
@@ -124,10 +140,6 @@
             <Separator />
 
             <Button fx:id="btnAyuda" maxWidth="Infinity" styleClass="menu-button" text="Ayuda  (F1)" />
-
-            <Button fx:id="btnCambiarPassword" maxWidth="Infinity" styleClass="menu-button" text="Cambiar contraseña" />
-
-            <Button fx:id="btnCerrarSesion" maxWidth="Infinity" styleClass="logout-button" text="Cerrar sesión"/>
         </VBox>
 
     </left>

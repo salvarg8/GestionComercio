@@ -231,7 +231,7 @@ class NavigatorTest {
     void vistasDeContenidoDeclaranPermiso() {
         // Vistas que cualquier usuario autenticado puede abrir a propósito.
         // INICIO filtra sus indicadores por permiso.
-        Set<AppView> soloRequierenSesion = Set.of(AppView.CAMBIAR_PASSWORD, AppView.INICIO);
+        Set<AppView> soloRequierenSesion = Set.of(AppView.CAMBIAR_PASSWORD, AppView.MI_PERFIL, AppView.INICIO);
 
         for (AppView view : AppView.values()) {
             if (view.getNavigationType() == NavigationType.CONTENT

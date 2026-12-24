@@ -299,4 +299,89 @@ class UsuarioServiceImplTest {
 
         verify(usuarioRepository, never()).save(any());
     }
+
+    // ------------------------------------------------------------------
+    // Mi perfil
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("miPerfil() y actualizarMiPerfil() requieren sesión")
+    void perfilSinSesion() {
+        sesionUsuario.cerrarSesion();
+
+        assertThrows(AuthorizationException.class, () -> usuarioService.miPerfil());
+        assertThrows(AuthorizationException.class,
+                () -> usuarioService.actualizarMiPerfil("1155551234", null));
+        verify(usuarioRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("actualizarMiPerfil() no requiere permisos y cambia solo teléfono y email del usuario de la sesión")
+    void actualizarMiPerfilSinPermisos() {
+        sesionUsuario.iniciarSesion(usuarioActual, EnumSet.noneOf(PermisoCodigo.class));
+        usuarioActual.setNombre("Admin");
+
+        when(usuarioRepository.findById(ID_ACTUAL)).thenReturn(Optional.of(usuarioActual));
+        when(usuarioRepository.save(usuarioActual)).thenReturn(usuarioActual);
+
+        usuarioService.actualizarMiPerfil("  11 5555-1234 ", " admin@ejemplo.com ");
+
+        assertEquals("11 5555-1234", usuarioActual.getTelefono());
+        assertEquals("admin@ejemplo.com", usuarioActual.getEmail());
+        assertEquals("Admin", usuarioActual.getNombre());
+        assertEquals("admin", usuarioActual.getUsuario());
+        assertEquals(rolAdmin, usuarioActual.getRol());
+        verify(usuarioRepository, never()).findById(ID_OTRO);
+    }
+
+    @Test
+    @DisplayName("actualizarMiPerfil() con los campos vacíos los borra")
+    void actualizarMiPerfilVacioBorra() {
+        usuarioActual.setTelefono("1155551234");
+        usuarioActual.setEmail("admin@ejemplo.com");
+
+        when(usuarioRepository.findById(ID_ACTUAL)).thenReturn(Optional.of(usuarioActual));
+        when(usuarioRepository.save(usuarioActual)).thenReturn(usuarioActual);
+
+        usuarioService.actualizarMiPerfil("   ", "");
+
+        assertEquals(null, usuarioActual.getTelefono());
+        assertEquals(null, usuarioActual.getEmail());
+    }
+
+    @Test
+    @DisplayName("actualizarMiPerfil() rechaza un email sin formato válido o un teléfono demasiado largo")
+    void actualizarMiPerfilInvalido() {
+
+        ValidationException email = assertThrows(ValidationException.class,
+                () -> usuarioService.actualizarMiPerfil(null, "admin.ejemplo.com"));
+        assertEquals("El email no tiene un formato válido.",
+                email.getValidationResult().getErrors().get(0).getMessage());
+
+        assertThrows(ValidationException.class,
+                () -> usuarioService.actualizarMiPerfil("1".repeat(UsuarioValidator.TELEFONO_MAX + 1), null));
+
+        verify(usuarioRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("update() con teléfono y email vacíos los borra (el mapeo ignora los null)")
+    void updateBorraContacto() {
+        Usuario otro = Usuario.builder().password("HASH_OTRO").rol(rolAdmin)
+                .telefono("1155551234").email("otro@ejemplo.com").build();
+        otro.setId(ID_OTRO);
+
+        when(usuarioRepository.findById(ID_OTRO)).thenReturn(Optional.of(otro));
+        when(rolRepository.findById(rolAdmin.getId())).thenReturn(Optional.of(rolAdmin));
+        when(usuarioRepository.save(otro)).thenReturn(otro);
+
+        UsuarioDto dto = dto(ID_OTRO);
+        dto.setTelefono(" ");
+        dto.setEmail("");
+
+        usuarioService.update(dto);
+
+        assertEquals(null, otro.getTelefono());
+        assertEquals(null, otro.getEmail());
+    }
 }

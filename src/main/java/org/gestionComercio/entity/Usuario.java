@@ -58,5 +58,12 @@ public class Usuario extends BaseEntity {
     @Column(nullable = false, unique = true, length = 20)
     private String documento;
 
+    /** Opcional: lo carga el propio usuario desde Mi perfil. */
+    @Column(length = 50)
+    private String telefono;
+
+    /** Opcional: lo carga el propio usuario desde Mi perfil. */
+    @Column(length = 100)
+    private String email;
 
 }

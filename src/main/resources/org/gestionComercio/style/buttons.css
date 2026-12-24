@@ -199,3 +199,14 @@
     -fx-background-color: #1E293B;
 
 }
+
+/* Sección abierta: la marca DashboardController según la vista que se muestra */
+
+.menu-button.menu-button-active,
+.menu-button.menu-button-active:hover {
+
+    -fx-background-color: -fx-primary;
+
+    -fx-text-fill: white;
+
+}

@@ -47,3 +47,86 @@
     -fx-border-color: #DDDDDD transparent transparent transparent;
     -fx-padding: 8 20;
 }
+/* Botón de perfil del encabezado (Mi perfil, Cambiar contraseña, Cerrar sesión) */
+
+/*
+ * JavaFX le pone a todo MenuButton la clase .menu-button, la misma de los
+ * botones del menú lateral (buttons.css): acá se pisan sus valores.
+ */
+.menu-button.perfil-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 20;
+    -fx-padding: 4 10 4 4;
+    -fx-pref-height: -1;
+    -fx-max-width: -1;
+    -fx-text-fill: -fx-text;
+    -fx-font-size: 13px;
+    -fx-font-weight: normal;
+    -fx-graphic-text-gap: 8;
+    -fx-cursor: hand;
+}
+
+.menu-button.perfil-button:hover,
+.menu-button.perfil-button:pressed,
+.menu-button.perfil-button:showing {
+    -fx-background-color: #EEF2F7;
+}
+
+.menu-button.perfil-button > .label {
+    -fx-text-fill: -fx-text;
+}
+
+.menu-button.perfil-button > .arrow-button > .arrow {
+    -fx-background-color: -fx-text-light;
+}
+
+.perfil-avatar {
+    -fx-fill: -fx-primary;
+}
+
+.perfil-iniciales {
+    -fx-text-fill: white;
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+}
+
+.perfil-button .context-menu {
+    -fx-background-color: white;
+    -fx-background-radius: 6;
+    -fx-border-color: #E5E7EB;
+    -fx-border-radius: 6;
+    -fx-padding: 4;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.12), 10, 0, 0, 3);
+}
+
+.perfil-button .menu-item {
+    -fx-padding: 7 16 7 12;
+    -fx-background-radius: 4;
+}
+
+.perfil-button .menu-item .label {
+    -fx-text-fill: -fx-text;
+    -fx-font-size: 13px;
+}
+
+.perfil-button .menu-item:focused {
+    -fx-background-color: #EEF2F7;
+}
+
+.perfil-button .menu-item.perfil-cerrar-sesion .label {
+    -fx-text-fill: -fx-danger;
+}
+
+/* Título de la aplicación, centrado en el encabezado: píldora como los botones secundarios */
+
+.app-title {
+    -fx-background-color: #EAF3FD;
+    -fx-background-radius: 18;
+    -fx-border-color: -fx-primary;
+    -fx-border-radius: 18;
+    -fx-border-width: 1.5;
+    -fx-padding: 6 22 6 22;
+    -fx-text-fill: -fx-primary;
+    -fx-font-size: 15px;
+    -fx-font-weight: bold;
+}

@@ -7,10 +7,14 @@ import javafx.fxml.FXML;
 import javafx.scene.Cursor;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.control.MenuButton;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.StackPane;
+import javafx.scene.shape.Circle;
+import org.gestionComercio.entity.Usuario;
 import lombok.RequiredArgsConstructor;
 import org.gestionComercio.config.VersionAplicacion;
 import org.gestionComercio.controller.base.AbstractController;
@@ -25,6 +29,9 @@ import org.gestionComercio.service.LogoutService;
 import org.gestionComercio.service.impl.mercadopago.RecuperacionCobrosQr;
 import org.springframework.context.annotation.Scope;
 import org.springframework.stereotype.Component;
+
+import java.util.EnumMap;
+import java.util.Map;
 
 @Component
 @RequiredArgsConstructor
@@ -46,11 +53,28 @@ public class DashboardController extends AbstractController {
         }
     };
 
+    private static final String CLASE_ACTIVO = "menu-button-active";
+
+    /** Botón del menú lateral de cada sección (ver {@link #seccionDe}). */
+    private final Map<AppView, Button> botonesPorSeccion = new EnumMap<>(AppView.class);
+
+    /** Referencia fuerte: se registra como WeakChangeListener (el Navigator vive más que el dashboard). */
+    private final ChangeListener<AppView> alCambiarVista = (obs, anterior, vista) -> resaltarSeccion(vista);
+
     @FXML
     private StackPane contentPane;
 
     @FXML
-    private Label lblUsuario;
+    private MenuButton btnPerfil;
+
+    @FXML
+    private MenuItem miMiPerfil;
+
+    @FXML
+    private MenuItem miCambiarPassword;
+
+    @FXML
+    private MenuItem miCerrarSesion;
 
     @FXML
     private Button btnInicio;
@@ -112,20 +136,12 @@ public class DashboardController extends AbstractController {
     @FXML
     private Button btnAyuda;
 
-    @FXML
-    private Button btnCambiarPassword;
-
-    @FXML
-    private Button btnCerrarSesion;
-
     @Override
     protected void initializeComponents() {
 
         navigator.setContentPane(contentPane);
 
-        lblUsuario.setText(
-                sesionUsuario.getUsuario().getNombre()
-        );
+        mostrarPerfil();
 
         lblVersion.setText(VersionAplicacion.texto());
 
@@ -164,6 +180,24 @@ public class DashboardController extends AbstractController {
             lblCobrosQr.setTooltip(new Tooltip("Avise a un encargado: puede registrar la venta o reembolsar "
                     + "el cobro desde Ventas > Cobros con QR."));
         }
+
+        botonesPorSeccion.put(AppView.INICIO, btnInicio);
+        botonesPorSeccion.put(AppView.PRODUCTO_LIST, btnProductos);
+        botonesPorSeccion.put(AppView.ACTUALIZACION_PRECIOS, btnPrecios);
+        botonesPorSeccion.put(AppView.ETIQUETAS, btnEtiquetas);
+        botonesPorSeccion.put(AppView.STOCK_CONSULTA, btnStock);
+        botonesPorSeccion.put(AppView.MOVIMIENTO_HISTORIAL, btnMovimientos);
+        botonesPorSeccion.put(AppView.CATEGORIA_LIST, btnCategorias);
+        botonesPorSeccion.put(AppView.MARCA_LIST, btnMarcas);
+        botonesPorSeccion.put(AppView.PROVEEDOR_LIST, btnProveedores);
+        botonesPorSeccion.put(AppView.CLIENTE_LIST, btnClientes);
+        botonesPorSeccion.put(AppView.CUENTA_CORRIENTE, btnCuentaCorriente);
+        botonesPorSeccion.put(AppView.CAJA, btnCaja);
+        botonesPorSeccion.put(AppView.PUNTO_VENTA, btnVentas);
+        botonesPorSeccion.put(AppView.COMPRA_LIST, btnCompras);
+        botonesPorSeccion.put(AppView.REPORTES, btnReportes);
+        botonesPorSeccion.put(AppView.CONFIGURACION, btnConfiguracion);
+        navigator.vistaActualProperty().addListener(new WeakChangeListener<>(alCambiarVista));
 
         // Al iniciar sesión y mientras la aplicación está abierta, vuelve a consultar los cobros con QR sin resolver.
         recuperacionCobrosQr.iniciar(resumen -> Platform.runLater(() -> mostrarCobrosQr(resumen)));
@@ -220,9 +254,11 @@ public class DashboardController extends AbstractController {
             }
         });
 
-        btnCambiarPassword.setOnAction(e -> navigator.navigate(AppView.CAMBIAR_PASSWORD));
+        miMiPerfil.setOnAction(e -> navigator.navigate(AppView.MI_PERFIL));
 
-        btnCerrarSesion.setOnAction(e -> cerrarSesion());
+        miCambiarPassword.setOnAction(e -> navigator.navigate(AppView.CAMBIAR_PASSWORD));
+
+        miCerrarSesion.setOnAction(e -> cerrarSesion());
 
         // El aviso de licencia lleva a Configuración > Licencia (si puede administrarla).
         lblLicencia.setOnMouseClicked(e -> {
@@ -310,6 +346,79 @@ public class DashboardController extends AbstractController {
 
         lblLicencia.setText(texto);
         lblLicencia.getStyleClass().setAll(estado.permiteOperar() ? "form-warning" : "form-error");
+    }
+
+    /**
+     * Botón de perfil del encabezado: las iniciales en un círculo y el nombre
+     * y apellido del usuario.
+     */
+    private void mostrarPerfil() {
+
+        Usuario usuario = sesionUsuario.getUsuario();
+
+        btnPerfil.setText(usuario.getNombre() + " " + usuario.getApellido());
+
+        Label iniciales = new Label(iniciales(usuario.getNombre(), usuario.getApellido()));
+        iniciales.getStyleClass().add("perfil-iniciales");
+
+        Circle circulo = new Circle(15);
+        circulo.getStyleClass().add("perfil-avatar");
+
+        btnPerfil.setGraphic(new StackPane(circulo, iniciales));
+        btnPerfil.setTooltip(new Tooltip("Mi perfil, cambiar contraseña y cerrar sesión"));
+    }
+
+    /** Primera letra del nombre y del apellido, en mayúsculas ("Administrador Sistema" → "AS"). */
+    static String iniciales(String nombre, String apellido) {
+        return (primeraLetra(nombre) + primeraLetra(apellido)).toUpperCase();
+    }
+
+    private static String primeraLetra(String texto) {
+        return texto == null || texto.isBlank() ? "" : texto.strip().substring(0, 1);
+    }
+
+    /**
+     * Sección del menú lateral a la que pertenece una vista: la que se
+     * resalta mientras está abierta. Los formularios van con su listado y las
+     * pestañas de administración, con Configuración. null: ninguna (por
+     * ejemplo, Mi perfil o Cambiar contraseña).
+     */
+    static AppView seccionDe(AppView vista) {
+
+        if (vista == null) {
+            return null;
+        }
+
+        return switch (vista) {
+            case INICIO, ACTUALIZACION_PRECIOS, ETIQUETAS, STOCK_CONSULTA, MOVIMIENTO_HISTORIAL,
+                 CUENTA_CORRIENTE, REPORTES, CONFIGURACION -> vista;
+            case PRODUCTO_LIST, PRODUCTO_FORM -> AppView.PRODUCTO_LIST;
+            case CATEGORIA_LIST, CATEGORIA_FORM -> AppView.CATEGORIA_LIST;
+            case MARCA_LIST, MARCA_FORM -> AppView.MARCA_LIST;
+            case PROVEEDOR_LIST, PROVEEDOR_FORM -> AppView.PROVEEDOR_LIST;
+            case CLIENTE_LIST, CLIENTE_FORM -> AppView.CLIENTE_LIST;
+            case CAJA, CAJA_HISTORIAL -> AppView.CAJA;
+            case PUNTO_VENTA, VENTA_LIST, COBROS_QR, FACTURACION_PENDIENTES -> AppView.PUNTO_VENTA;
+            case COMPRA_LIST, COMPRA_FORM -> AppView.COMPRA_LIST;
+            case ROL_LIST, ROL_FORM, USUARIO_LIST, USUARIO_FORM, EMPRESA_CONFIG, CONFIGURACION_SISTEMA,
+                 ETIQUETAS_CONFIG, FACTURACION_CONFIG, MERCADO_PAGO_CONFIG, LICENCIA, BACKUP -> AppView.CONFIGURACION;
+            default -> null;
+        };
+    }
+
+    /** Resalta el botón del menú lateral de la sección abierta y apaga los demás. */
+    private void resaltarSeccion(AppView vista) {
+
+        Button activo = botonesPorSeccion.get(seccionDe(vista));
+
+        botonesPorSeccion.values().forEach(boton -> {
+            boolean esActivo = boton == activo;
+            if (esActivo && !boton.getStyleClass().contains(CLASE_ACTIVO)) {
+                boton.getStyleClass().add(CLASE_ACTIVO);
+            } else if (!esActivo) {
+                boton.getStyleClass().remove(CLASE_ACTIVO);
+            }
+        });
     }
 
     private static String dias(long dias) {

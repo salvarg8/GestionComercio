@@ -26,6 +26,12 @@ public class UsuarioDto extends BaseDto {
 
     private String documento;
 
+    /** Opcional. */
+    private String telefono;
+
+    /** Opcional. */
+    private String email;
+
     private EstadoUsuario estadoUsuario;
 
     private Long rolId;

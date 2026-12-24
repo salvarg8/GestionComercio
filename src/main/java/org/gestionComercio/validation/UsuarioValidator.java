@@ -9,6 +9,9 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class UsuarioValidator implements Validator<UsuarioDto> {
 
+    public static final int TELEFONO_MAX = 50;
+    public static final int EMAIL_MAX = 100;
+
     private final UsuarioRepository usuarioRepository;
 
     @Override
@@ -20,6 +23,7 @@ public class UsuarioValidator implements Validator<UsuarioDto> {
         validarTexto(dto.getNombre(), "nombre", "El nombre", 100, result);
         validarTexto(dto.getApellido(), "apellido", "El apellido", 100, result);
         validarDocumento(dto, result);
+        validarContacto(dto.getTelefono(), dto.getEmail(), result);
         validarPassword(dto, result);
 
         ValidationUtils.notNull(dto.getTipoDocumento(), "tipoDocumento",
@@ -32,6 +36,29 @@ public class UsuarioValidator implements Validator<UsuarioDto> {
                 "El rol es obligatorio.", result);
 
         return result;
+    }
+
+    /**
+     * Teléfono y email son opcionales; el email, si está, con el mismo
+     * formato que el de los clientes. Lo usa también Mi perfil.
+     */
+    public static void validarContacto(String telefono, String email, ValidationResult result) {
+
+        if (telefono != null && telefono.length() > TELEFONO_MAX) {
+            result.addError("telefono",
+                    "El teléfono no puede superar los " + TELEFONO_MAX + " caracteres.");
+        }
+
+        if (email == null || email.isBlank()) {
+            return;
+        }
+
+        if (!org.gestionComercio.util.ValidationUtils.isEmail(email)) {
+            result.addError("email", "El email no tiene un formato válido.");
+        } else if (email.length() > EMAIL_MAX) {
+            result.addError("email",
+                    "El email no puede superar los " + EMAIL_MAX + " caracteres.");
+        }
     }
 
     private void validarUsuario(UsuarioDto dto, ValidationResult result) {

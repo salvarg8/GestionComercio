@@ -10,12 +10,14 @@ import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.DialogPane;
 import javafx.scene.control.ListView;
+import javafx.scene.control.MenuButton;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TextInputControl;
 import javafx.scene.image.PixelReader;
 import javafx.scene.image.WritableImage;
+import javafx.stage.PopupWindow;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 import org.gestionComercio.navigation.AppView;
@@ -23,6 +25,7 @@ import org.gestionComercio.navigation.Navigator;
 import org.springframework.context.ApplicationContext;
 
 import javax.imageio.ImageIO;
+import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -167,6 +170,7 @@ final class GuionCapturas {
             escribir("txtNombre", "Ana");
             escribir("txtApellido", "Torres");
             escribir("txtDocumento", "36111222");
+            escribir("txtTelefono", "11 4444-5678");
             escribir("txtUsuario", "atorres");
         });
         pantalla("usuario-form");
@@ -177,6 +181,8 @@ final class GuionCapturas {
             escribir("txtDescripcion", "Caja, ventas, anulaciones y compras");
         });
         pantalla("rol-form");
+
+        perfil();
 
         navegar(AppView.CAMBIAR_PASSWORD);
         pantalla("cambiar-password");
@@ -189,6 +195,25 @@ final class GuionCapturas {
 
         navegar(AppView.BACKUP);
         pantalla("backup");
+    }
+
+    /** El menú de perfil abierto (recortado sobre la esquina del encabezado) y Mi perfil. */
+    private void perfil() {
+
+        navegar(AppView.INICIO);
+        cerrarDialogos();
+        fx(() -> this.<MenuButton>nodo("btnPerfil").show());
+        esperar(ESPERA_DIALOGO);
+        capturar("menu-perfil", () -> fx(() -> guardarConMenu("menu-perfil", 520, 230)));
+        fx(() -> this.<MenuButton>nodo("btnPerfil").hide());
+        esperar(400);
+
+        navegar(AppView.MI_PERFIL);
+        fx(() -> {
+            escribir("txtTelefono", "11 5555-1234");
+            escribir("txtEmail", "admin@mialmacen.com.ar");
+        });
+        pantalla("mi-perfil");
     }
 
     private void caja() {
@@ -513,21 +538,55 @@ final class GuionCapturas {
 
     /** En el hilo de JavaFX. */
     private void guardar(Parent raiz, String nombre) {
+        escribirPng(aImagen(raiz.getScene().snapshot(null), BufferedImage.TYPE_INT_RGB), nombre);
+    }
 
-        WritableImage imagen = raiz.getScene().snapshot(null);
+    /**
+     * La ventana principal con el menú desplegable abierto encima (el menú es
+     * una ventana aparte: no sale en la captura de la escena), recortada a la
+     * esquina superior derecha. En el hilo de JavaFX.
+     */
+    private void guardarConMenu(String nombre, int anchoRecorte, int altoRecorte) {
+
+        BufferedImage fondo = aImagen(ventana.getScene().snapshot(null), BufferedImage.TYPE_INT_RGB);
+
+        PopupWindow menu = Window.getWindows().stream()
+                .filter(w -> w instanceof PopupWindow && w.isShowing() && w.getScene() != null)
+                .map(PopupWindow.class::cast)
+                .reduce((primera, segunda) -> segunda)
+                .orElseThrow(() -> new IllegalStateException("No se abrió el menú de " + nombre));
+
+        BufferedImage popup = aImagen(menu.getScene().snapshot(null), BufferedImage.TYPE_INT_ARGB);
+        int x = (int) Math.round(menu.getX() - ventana.getX() - ventana.getScene().getX());
+        int y = (int) Math.round(menu.getY() - ventana.getY() - ventana.getScene().getY());
+
+        Graphics2D g = fondo.createGraphics();
+        g.drawImage(popup, x, y, null);
+        g.dispose();
+
+        int ancho = Math.min(anchoRecorte, fondo.getWidth());
+        int alto = Math.min(altoRecorte, fondo.getHeight());
+        escribirPng(fondo.getSubimage(fondo.getWidth() - ancho, 0, ancho, alto), nombre);
+    }
+
+    private static BufferedImage aImagen(WritableImage imagen, int tipo) {
+
         int ancho = (int) imagen.getWidth();
         int alto = (int) imagen.getHeight();
 
-        BufferedImage salida = new BufferedImage(ancho, alto, BufferedImage.TYPE_INT_RGB);
+        BufferedImage salida = new BufferedImage(ancho, alto, tipo);
         PixelReader pixeles = imagen.getPixelReader();
         for (int y = 0; y < alto; y++) {
             for (int x = 0; x < ancho; x++) {
                 salida.setRGB(x, y, pixeles.getArgb(x, y));
             }
         }
+        return salida;
+    }
 
+    private void escribirPng(BufferedImage imagen, String nombre) {
         try {
-            ImageIO.write(salida, "png", destino.resolve(nombre + ".png").toFile());
+            ImageIO.write(imagen, "png", destino.resolve(nombre + ".png").toFile());
         } catch (IOException e) {
             throw new IllegalStateException("No se pudo guardar " + nombre, e);
         }
