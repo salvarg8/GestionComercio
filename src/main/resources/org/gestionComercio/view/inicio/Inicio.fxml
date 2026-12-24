@@ -65,7 +65,9 @@
             <Label text="Resumen del día"
                    styleClass="subtitle"/>
 
-            <FlowPane hgap="12"
+            <!-- InicioController reparte el ancho entre las tarjetas visibles (columnas parejas) -->
+            <FlowPane fx:id="panelTarjetas"
+                      hgap="12"
                       vgap="12">
 
                 <VBox fx:id="tarjetaVentasCantidad"
@@ -118,8 +120,7 @@
                    styleClass="subtitle"/>
 
             <TableView fx:id="tblVentasPorCaja"
-                       styleClass="tabla-centrada"
-                       maxWidth="900">
+                       styleClass="tabla-centrada">
 
                 <columnResizePolicy>
                     <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>

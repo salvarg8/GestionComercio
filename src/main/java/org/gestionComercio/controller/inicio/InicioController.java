@@ -8,8 +8,10 @@ import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import lombok.RequiredArgsConstructor;
 import org.gestionComercio.controller.base.AbstractController;
@@ -72,6 +74,12 @@ public class InicioController extends AbstractController {
     /** Alto de cada fila de la tabla de cajas, para que muestre todas sin barra de desplazamiento. */
     private static final double ALTO_FILA = 32;
 
+    /** Ancho mínimo de una tarjeta del resumen: el importe ("Abierta · $ 45.690,00") entra sin cortarse. */
+    static final double ANCHO_MINIMO_TARJETA = 260;
+
+    /** Separación entre tarjetas: la del FlowPane en Inicio.fxml. */
+    private static final double SEPARACION_TARJETAS = 12;
+
     @FXML
     private Label lblSaludo;
 
@@ -86,6 +94,9 @@ public class InicioController extends AbstractController {
 
     @FXML
     private VBox seccionResumen;
+
+    @FXML
+    private FlowPane panelTarjetas;
 
     @FXML
     private VBox tarjetaVentasCantidad;
@@ -212,6 +223,10 @@ public class InicioController extends AbstractController {
         mostrar(tarjetaSinStock, veStock);
         boolean hayIndicadores = veVentas || veCaja || veStock;
         mostrar(seccionResumen, hayIndicadores);
+
+        // Las tarjetas ocupan todo el ancho, en columnas parejas, y se reacomodan al cambiar el tamaño.
+        panelTarjetas.widthProperty().addListener((obs, anterior, ancho) -> repartirAncho());
+        repartirAncho();
 
         boolean nuevaVenta = navigator.puedeAcceder(AppView.PUNTO_VENTA);
         boolean productos = navigator.puedeAcceder(AppView.PRODUCTO_LIST);
@@ -406,7 +421,8 @@ public class InicioController extends AbstractController {
 
         aviso.setAlignment(Pos.CENTER_LEFT);
         aviso.getStyleClass().add(estilo);
-        aviso.setMaxWidth(900);
+        // Todo el ancho, como las tarjetas y la tabla.
+        aviso.setMaxWidth(Double.MAX_VALUE);
         return aviso;
     }
 
@@ -462,6 +478,34 @@ public class InicioController extends AbstractController {
         if (activa) {
             nodo.getStyleClass().add(clase);
         }
+    }
+
+    /** Da a cada tarjeta visible el ancho de su columna, para que la fila ocupe todo el panel. */
+    private void repartirAncho() {
+
+        double ancho = panelTarjetas.getWidth();
+        List<Node> visibles = panelTarjetas.getChildren().stream().filter(Node::isManaged).toList();
+
+        if (ancho <= 0 || visibles.isEmpty()) {
+            return;
+        }
+
+        double anchoTarjeta = anchoTarjeta(ancho, columnas(ancho, visibles.size()));
+        visibles.forEach(tarjeta -> ((Region) tarjeta).setPrefWidth(anchoTarjeta));
+    }
+
+    /**
+     * Cuántas tarjetas entran por fila con al menos {@link #ANCHO_MINIMO_TARJETA}
+     * cada una: como mínimo una y nunca más que las que hay.
+     */
+    static int columnas(double ancho, int tarjetas) {
+        int entran = (int) Math.floor((ancho + SEPARACION_TARJETAS) / (ANCHO_MINIMO_TARJETA + SEPARACION_TARJETAS));
+        return Math.max(1, Math.min(tarjetas, entran));
+    }
+
+    /** Ancho de cada tarjeta para que las columnas llenen el panel (redondeado hacia abajo, para que no salten de fila). */
+    static double anchoTarjeta(double ancho, int columnas) {
+        return Math.floor((ancho - SEPARACION_TARJETAS * (columnas - 1)) / columnas);
     }
 
     private static void mostrar(Node nodo, boolean visible) {

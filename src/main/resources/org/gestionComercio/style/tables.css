@@ -154,7 +154,7 @@
 
 .tarjeta-resumen.tarjeta-inicio {
 
-    -fx-pref-width: 220;
+    /* Sin -fx-pref-width: el ancho lo reparte InicioController (el CSS le ganaría al código). */
     -fx-min-height: 100;
 
 }
@@ -163,6 +163,7 @@
 
     -fx-text-fill: #9CA3AF;
     -fx-font-size: 11px;
+    -fx-wrap-text: true;
 
 }
 
