@@ -420,6 +420,15 @@ public enum AppView {
             PermisoCodigo.BACKUP_RESTAURAR
     ),
 
+    /** Datos propios: cada usuario cambia su teléfono y su email. Disponible para cualquier usuario con sesión iniciada. */
+    MI_PERFIL(
+            "/org/gestionComercio/view/perfil/MiPerfil.fxml",
+            "Mi perfil",
+            NavigationType.CONTENT,
+            WindowMode.MAXIMIZED,
+            false
+    ),
+
     /** Disponible para cualquier usuario con sesión iniciada. */
     CAMBIAR_PASSWORD(
             "/org/gestionComercio/view/perfil/CambiarPassword.fxml",

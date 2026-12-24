@@ -78,6 +78,10 @@ public class UsuarioServiceImpl implements UsuarioService {
         usuarioMapper.updateEntity(dto, usuario);
         usuario.setRol(buscarRolActivo(dto.getRolId()));
 
+        // updateEntity ignora los null: el teléfono y el email vacíos se borran.
+        usuario.setTelefono(dto.getTelefono());
+        usuario.setEmail(dto.getEmail());
+
         if (dto.getPassword() != null && !dto.getPassword().isEmpty()) {
             usuario.setPassword(passwordService.encode(dto.getPassword()));
         }
@@ -198,6 +202,57 @@ public class UsuarioServiceImpl implements UsuarioService {
         usuarioRepository.save(usuario);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public UsuarioDto miPerfil() {
+
+        requerirSesion();
+
+        return usuarioMapper.toDto(buscarUsuario(idUsuarioActual()));
+    }
+
+    @Override
+    public UsuarioDto actualizarMiPerfil(String telefono, String email) {
+
+        requerirSesion();
+
+        String telefonoNormalizado = textoOpcional(telefono);
+        String emailNormalizado = textoOpcional(email);
+
+        ValidationResult result = new ValidationResult();
+        UsuarioValidator.validarContacto(telefonoNormalizado, emailNormalizado, result);
+
+        if (result.hasErrors()) {
+            throw new ValidationException(result);
+        }
+
+        Usuario usuario = buscarUsuario(idUsuarioActual());
+        usuario.setTelefono(telefonoNormalizado);
+        usuario.setEmail(emailNormalizado);
+
+        UsuarioDto actualizado = usuarioMapper.toDto(usuarioRepository.save(usuario));
+
+        // El usuario de la sesión es una copia: se mantiene al día.
+        sesionUsuario.getUsuario().setTelefono(telefonoNormalizado);
+        sesionUsuario.getUsuario().setEmail(emailNormalizado);
+
+        return actualizado;
+    }
+
+    private void requerirSesion() {
+        if (!sesionUsuario.estaAutenticado()) {
+            throw new AuthorizationException("Debe iniciar sesión para ver su perfil.");
+        }
+    }
+
+    /** Recorta los espacios; vacío pasa a null. */
+    private static String textoOpcional(String valor) {
+        if (valor == null || valor.isBlank()) {
+            return null;
+        }
+        return valor.trim();
+    }
+
     /**
      * Evita que un usuario se bloquee a sí mismo: no puede cambiar su propio
      * estado ni su propio rol (perdería el acceso a la pantalla para revertirlo).
@@ -240,6 +295,9 @@ public class UsuarioServiceImpl implements UsuarioService {
         if (dto.getDocumento() != null) {
             dto.setDocumento(dto.getDocumento().trim());
         }
+
+        dto.setTelefono(textoOpcional(dto.getTelefono()));
+        dto.setEmail(textoOpcional(dto.getEmail()));
     }
 
     private boolean esUsuarioActual(Long id) {

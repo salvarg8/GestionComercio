@@ -70,6 +70,16 @@
                             <TextField fx:id="txtDocumento" promptText="Número de documento"/>
                         </VBox>
 
+                        <VBox spacing="5" GridPane.columnIndex="0" GridPane.rowIndex="2">
+                            <Label text="Teléfono"/>
+                            <TextField fx:id="txtTelefono" promptText="Opcional"/>
+                        </VBox>
+
+                        <VBox spacing="5" GridPane.columnIndex="1" GridPane.rowIndex="2">
+                            <Label text="Email"/>
+                            <TextField fx:id="txtEmail" promptText="Opcional"/>
+                        </VBox>
+
                     </children>
 
                 </GridPane>

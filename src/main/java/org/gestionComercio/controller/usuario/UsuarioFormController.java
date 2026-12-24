@@ -49,6 +49,12 @@ public class UsuarioFormController extends AbstractController implements DataRec
     private TextField txtDocumento;
 
     @FXML
+    private TextField txtTelefono;
+
+    @FXML
+    private TextField txtEmail;
+
+    @FXML
     private ComboBox<RolDto> cmbRol;
 
     @FXML
@@ -109,6 +115,8 @@ public class UsuarioFormController extends AbstractController implements DataRec
         txtApellido.setText(usuario.getApellido());
         cmbTipoDocumento.setValue(usuario.getTipoDocumento());
         txtDocumento.setText(usuario.getDocumento());
+        txtTelefono.setText(usuario.getTelefono());
+        txtEmail.setText(usuario.getEmail());
         cmbEstado.setValue(usuario.getEstadoUsuario());
 
         cmbRol.getItems().stream()
@@ -179,6 +187,8 @@ public class UsuarioFormController extends AbstractController implements DataRec
                 .apellido(txtApellido.getText())
                 .tipoDocumento(cmbTipoDocumento.getValue())
                 .documento(txtDocumento.getText())
+                .telefono(txtTelefono.getText())
+                .email(txtEmail.getText())
                 .estadoUsuario(cmbEstado.getValue())
                 .rolId(rol != null ? rol.getId() : null)
                 .password(txtPassword.getText())

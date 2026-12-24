@@ -19,4 +19,17 @@ public interface UsuarioService extends CrudService<UsuarioDto, Long> {
      */
     void cambiarPassword(String passwordActual, String passwordNueva);
 
+    /**
+     * Datos del usuario que tiene la sesión iniciada, para Mi perfil.
+     * No requiere permisos especiales, solo estar autenticado.
+     */
+    UsuarioDto miPerfil();
+
+    /**
+     * Cambia el teléfono y el email del usuario que tiene la sesión iniciada:
+     * es lo único que cada uno puede cambiar de sí mismo. Vacíos se borran.
+     * No requiere permisos especiales, solo estar autenticado.
+     */
+    UsuarioDto actualizarMiPerfil(String telefono, String email);
+
 }

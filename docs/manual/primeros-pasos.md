@@ -49,11 +49,36 @@ En una instalación nueva, el usuario es **admin** y la contraseña **admin123**
 **Cámbiela apenas ingrese**: cualquiera que conozca la contraseña inicial
 podría entrar como administrador.
 
+### El botón de perfil
+
+Arriba a la derecha está el botón de perfil, con sus iniciales y su nombre.
+Al presionarlo se despliega un menú:
+
+![Menú del botón de perfil](img/menu-perfil.png)
+
+- **Mi perfil:** sus datos y su teléfono y email.
+- **Cambiar contraseña.**
+- **Cerrar sesión.**
+
+Cualquier usuario puede usar estas tres opciones: no dependen del rol.
+
+### Mi perfil
+
+En **Mi perfil** cada usuario carga su **Teléfono** y su **Email** (los dos
+son opcionales) y presiona **Guardar**. Para borrar uno, déjelo vacío y
+guarde.
+
+![Mi perfil](img/mi-perfil.png)
+
+El nombre, el usuario, el documento y el rol se ven pero no se pueden cambiar
+desde acá: los cambia un administrador desde **Configuración › Usuarios y
+roles** (ver más abajo).
+
 ### Cambiar la contraseña
 
-Cada usuario cambia la suya desde **Cambiar contraseña**, en la parte de abajo
-del menú: escriba la contraseña actual y dos veces la nueva (mínimo 6
-caracteres), y presione **Cambiar contraseña**.
+Cada usuario cambia la suya desde el botón de perfil › **Cambiar contraseña**:
+escriba la contraseña actual y dos veces la nueva (mínimo 6 caracteres), y
+presione **Cambiar contraseña**.
 
 ![Cambiar contraseña](img/cambiar-password.png)
 
@@ -62,9 +87,9 @@ desde **Configuración › Usuarios y roles** (ver más abajo).
 
 ### Cerrar sesión
 
-Al terminar el turno, o si otra persona va a usar la PC, presione **Cerrar
-sesión**. Cerrar sesión no cierra la caja: la caja se cierra aparte (capítulo
-**Caja**).
+Al terminar el turno, o si otra persona va a usar la PC, presione el botón de
+perfil › **Cerrar sesión**. Cerrar sesión no cierra la caja: la caja se cierra
+aparte (capítulo **Caja**).
 
 ## Licencia
 
@@ -190,6 +215,8 @@ Para crear un rol:
 
 1. En la sub-pestaña **Usuarios**, presione **Nuevo**.
 2. Complete **Nombre**, **Apellido**, **Tipo de documento** y **Documento**.
+   **Teléfono** y **Email** son opcionales; cada usuario puede cargarlos o
+   cambiarlos después desde **Mi perfil**.
 3. Escriba el **Usuario** con el que va a ingresar (por ejemplo, `jperez`).
 4. Elija el **Rol** y el **Estado** (Activo).
 5. Escriba la **Contraseña** (mínimo 6 caracteres) y repítala.

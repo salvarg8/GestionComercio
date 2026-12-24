@@ -7,10 +7,14 @@ import javafx.fxml.FXML;
 import javafx.scene.Cursor;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.control.MenuButton;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.StackPane;
+import javafx.scene.shape.Circle;
+import org.gestionComercio.entity.Usuario;
 import lombok.RequiredArgsConstructor;
 import org.gestionComercio.config.VersionAplicacion;
 import org.gestionComercio.controller.base.AbstractController;
@@ -50,7 +54,16 @@ public class DashboardController extends AbstractController {
     private StackPane contentPane;
 
     @FXML
-    private Label lblUsuario;
+    private MenuButton btnPerfil;
+
+    @FXML
+    private MenuItem miMiPerfil;
+
+    @FXML
+    private MenuItem miCambiarPassword;
+
+    @FXML
+    private MenuItem miCerrarSesion;
 
     @FXML
     private Button btnInicio;
@@ -112,20 +125,12 @@ public class DashboardController extends AbstractController {
     @FXML
     private Button btnAyuda;
 
-    @FXML
-    private Button btnCambiarPassword;
-
-    @FXML
-    private Button btnCerrarSesion;
-
     @Override
     protected void initializeComponents() {
 
         navigator.setContentPane(contentPane);
 
-        lblUsuario.setText(
-                sesionUsuario.getUsuario().getNombre()
-        );
+        mostrarPerfil();
 
         lblVersion.setText(VersionAplicacion.texto());
 
@@ -220,9 +225,11 @@ public class DashboardController extends AbstractController {
             }
         });
 
-        btnCambiarPassword.setOnAction(e -> navigator.navigate(AppView.CAMBIAR_PASSWORD));
+        miMiPerfil.setOnAction(e -> navigator.navigate(AppView.MI_PERFIL));
 
-        btnCerrarSesion.setOnAction(e -> cerrarSesion());
+        miCambiarPassword.setOnAction(e -> navigator.navigate(AppView.CAMBIAR_PASSWORD));
+
+        miCerrarSesion.setOnAction(e -> cerrarSesion());
 
         // El aviso de licencia lleva a Configuración > Licencia (si puede administrarla).
         lblLicencia.setOnMouseClicked(e -> {
@@ -310,6 +317,35 @@ public class DashboardController extends AbstractController {
 
         lblLicencia.setText(texto);
         lblLicencia.getStyleClass().setAll(estado.permiteOperar() ? "form-warning" : "form-error");
+    }
+
+    /**
+     * Botón de perfil del encabezado: las iniciales en un círculo y el nombre
+     * y apellido del usuario.
+     */
+    private void mostrarPerfil() {
+
+        Usuario usuario = sesionUsuario.getUsuario();
+
+        btnPerfil.setText(usuario.getNombre() + " " + usuario.getApellido());
+
+        Label iniciales = new Label(iniciales(usuario.getNombre(), usuario.getApellido()));
+        iniciales.getStyleClass().add("perfil-iniciales");
+
+        Circle circulo = new Circle(15);
+        circulo.getStyleClass().add("perfil-avatar");
+
+        btnPerfil.setGraphic(new StackPane(circulo, iniciales));
+        btnPerfil.setTooltip(new Tooltip("Mi perfil, cambiar contraseña y cerrar sesión"));
+    }
+
+    /** Primera letra del nombre y del apellido, en mayúsculas ("Administrador Sistema" → "AS"). */
+    static String iniciales(String nombre, String apellido) {
+        return (primeraLetra(nombre) + primeraLetra(apellido)).toUpperCase();
+    }
+
+    private static String primeraLetra(String texto) {
+        return texto == null || texto.isBlank() ? "" : texto.strip().substring(0, 1);
     }
 
     private static String dias(long dias) {
