@@ -23,13 +23,15 @@
 
     <top>
 
+        <!-- El título va encima, centrado en todo el ancho (no en el espacio que queda libre) -->
+        <StackPane prefHeight="60"
+                   minHeight="60"
+                   maxHeight="60"
+                   styleClass="header">
+
         <HBox fx:id="header"
               alignment="CENTER_LEFT"
-              prefHeight="60"
-              minHeight="60"
-              maxHeight="60"
-              spacing="15"
-              styleClass="header">
+              spacing="15">
 
             <!-- Logo -->
             <ImageView fitHeight="42"
@@ -45,10 +47,6 @@
                 </HBox.margin>
 
             </ImageView>
-
-            <!-- Título -->
-            <Label text="Gestión Comercial"
-                   styleClass="title-label"/>
 
             <!-- Espaciador -->
             <Region HBox.hgrow="ALWAYS"/>
@@ -82,6 +80,14 @@
             </MenuButton>
 
         </HBox>
+
+        <!-- Título de la aplicación: no recibe clics, para no tapar lo que quede debajo -->
+        <Label text="Gestión Comercial"
+               styleClass="app-title"
+               mouseTransparent="true"
+               StackPane.alignment="CENTER"/>
+
+        </StackPane>
 
     </top>
 

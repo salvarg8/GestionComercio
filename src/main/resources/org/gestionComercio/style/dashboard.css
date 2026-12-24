@@ -116,3 +116,17 @@
 .perfil-button .menu-item.perfil-cerrar-sesion .label {
     -fx-text-fill: -fx-danger;
 }
+
+/* Título de la aplicación, centrado en el encabezado: píldora como los botones secundarios */
+
+.app-title {
+    -fx-background-color: #EAF3FD;
+    -fx-background-radius: 18;
+    -fx-border-color: -fx-primary;
+    -fx-border-radius: 18;
+    -fx-border-width: 1.5;
+    -fx-padding: 6 22 6 22;
+    -fx-text-fill: -fx-primary;
+    -fx-font-size: 15px;
+    -fx-font-weight: bold;
+}

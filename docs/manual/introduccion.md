@@ -31,8 +31,9 @@ Al ingresar se abre la ventana principal:
 
 ![Ventana principal del sistema, en Inicio](img/ventana-principal.png)
 
-- **Menú de la izquierda:** cada botón abre una pantalla. Cada usuario ve
-  sólo las opciones que su rol le permite usar.
+- **Menú de la izquierda:** cada botón abre una pantalla, y el de la pantalla
+  abierta queda resaltado en azul. Cada usuario ve sólo las opciones que su
+  rol le permite usar.
 - **Encabezado:** cuando hay algo que avisar, el estado de la licencia o los
   cobros con QR sin resolver. A la derecha, el **botón de perfil**, con sus
   iniciales y su nombre: abre **Mi perfil**, **Cambiar contraseña** y

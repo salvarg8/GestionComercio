@@ -1,5 +1,7 @@
 package org.gestionComercio.navigation;
 
+import javafx.beans.property.ReadOnlyObjectProperty;
+import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.scene.layout.StackPane;
 import lombok.RequiredArgsConstructor;
 import org.gestionComercio.exception.AuthorizationException;
@@ -20,8 +22,17 @@ public class Navigator {
 
     private StackPane contentPane;
 
+    /** Vista que se muestra en el contenedor principal (para resaltar su sección en el menú). */
+    private final ReadOnlyObjectWrapper<AppView> vistaActual = new ReadOnlyObjectWrapper<>();
+
+    public ReadOnlyObjectProperty<AppView> vistaActualProperty() {
+        return vistaActual.getReadOnlyProperty();
+    }
+
     public void setContentPane(StackPane contentPane) {
         this.contentPane = contentPane;
+        // Contenedor nuevo (otro inicio de sesión) o ninguno: todavía no muestra nada.
+        vistaActual.set(null);
     }
 
     public void navigate(AppView view) {
@@ -102,6 +113,7 @@ public class Navigator {
                 }
 
                 stageManager.showContent(loadedView, contentPane);
+                vistaActual.set(loadedView.view());
             }
 
             case MODAL -> stageManager.showModal(loadedView);
