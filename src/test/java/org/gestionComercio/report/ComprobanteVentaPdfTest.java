@@ -112,6 +112,25 @@ class ComprobanteVentaPdfTest {
     }
 
     @Test
+    @DisplayName("El A4 y el ticket muestran la promoción de cada renglón y lo que se ahorró")
+    void promociones() throws IOException {
+        DetalleVentaDto conPromocion = renglon("Yerba", "3", "1500.00");
+        conPromocion.setSubtotal(new BigDecimal("3000.00"));
+        conPromocion.setPromocion("3x2 en yerbas de todas las marcas del local");
+        conPromocion.setDescuentoPromocion(new BigDecimal("1500.00"));
+        VentaDto venta = venta(List.of(conPromocion, renglon("Pan", "1", "1500.00")));
+
+        byte[] a4 = ComprobanteVentaPdf.generar(venta, empresa(), null);
+        venta.setTipoComprobante(TipoComprobante.TICKET);
+        byte[] ticket = ComprobanteVentaPdf.generar(venta, empresa(), null, formato(FormatoTicket.TERMICO_58));
+
+        for (byte[] pdf : List.of(a4, ticket)) {
+            assertThat(texto(pdf)).contains("3x2 en yerbas").contains("4.500,00").containsPattern("-\\$.?1\\.500,00")
+                    .contains("Ahorro por promociones");
+        }
+    }
+
+    @Test
     @DisplayName("Con pago combinado, el A4 y el ticket muestran cada forma de pago con su importe")
     void pagoCombinado() throws IOException {
         VentaDto venta = venta(List.of(renglon("Yerba", "1", "4500.00")));

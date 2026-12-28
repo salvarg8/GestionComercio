@@ -231,8 +231,12 @@ final class TicketPdf {
             izquierda(normal, NORMAL, unir(" ", d.getProductoNombre(), d.getProductoCodigo() == null
                     ? null : "(" + d.getProductoCodigo() + ")"));
             agregar(new Renglon("   " + CantidadUtils.formatear(d.getCantidad()) + " x "
-                    + CurrencyUtils.format(d.getPrecioUnitario()), CurrencyUtils.format(d.getSubtotal()),
+                    + CurrencyUtils.format(d.getPrecioUnitario()), CurrencyUtils.format(d.subtotalSinPromocion()),
                     normal, NORMAL, Alineacion.IZQUIERDA, Color.BLACK, false));
+
+            if (d.conPromocion()) {
+                promocion(d);
+            }
         }
 
         if (detalles.isEmpty()) {
@@ -244,6 +248,10 @@ final class TicketPdf {
         importe(normal, NORMAL, "Subtotal", venta.getSubtotal());
         importe(normal, NORMAL, "Descuento", venta.getDescuento());
         importe(negrita, GRANDE, "TOTAL", venta.getTotal());
+
+        if (venta.ahorroPorPromociones().signum() > 0) {
+            importe(normal, NORMAL, "Ahorro por promociones", venta.ahorroPorPromociones());
+        }
 
         separador();
 
@@ -257,6 +265,19 @@ final class TicketPdf {
             for (String linea : opciones.lineasPie()) {
                 centrado(normal, CHICO, linea);
             }
+        }
+    }
+
+    /** El nombre de la promoción (en los renglones que haga falta) y lo que descuenta. */
+    private void promocion(DetalleVentaDto d) throws IOException {
+
+        String descuento = "-" + CurrencyUtils.format(d.getDescuentoPromocion());
+        float ancho = util - normal.getStringWidth(descuento) / 1000 * NORMAL - 8;
+        List<String> lineas = partir(normal, NORMAL, "   " + d.getPromocion(), ancho);
+
+        for (int i = 0; i < lineas.size(); i++) {
+            agregar(new Renglon(lineas.get(i), i == lineas.size() - 1 ? descuento : null,
+                    normal, NORMAL, Alineacion.IZQUIERDA, Color.BLACK, false));
         }
     }
 

@@ -47,7 +47,10 @@ import org.gestionComercio.mercadopago.VerificadorMercadoPago;
 import org.gestionComercio.mercadopago.VerificadorMercadoPagoSimulado;
 import org.gestionComercio.dto.mercadopago.PruebaConexionMercadoPago;
 import org.gestionComercio.dto.mercadopago.PruebaConexionMercadoPago.Resultado;
+import org.gestionComercio.entity.Promocion;
 import org.gestionComercio.enums.AmbienteMercadoPago;
+import org.gestionComercio.enums.EstadoRegistro;
+import org.gestionComercio.enums.TipoPromocion;
 import org.gestionComercio.repository.CobroQrRepository;
 import org.gestionComercio.repository.EmpresaRepository;
 import org.gestionComercio.security.SesionUsuario;
@@ -610,6 +613,31 @@ class CobrosQrIntegrationTest {
         assertThat(cobro.getUsuarioId()).isEqualTo(usuario.getId());
         assertThat(cobro.getVentaId()).isNull();
         assertThat(cobro.getVencimiento()).isAfter(LocalDateTime.now());
+    }
+
+    @Test
+    @DisplayName("la promoción queda fija en el cobro aunque después se dé de baja")
+    void promocionFija() {
+        Long productoId = crearProducto("1000");
+        Promocion promocion = transaccion.execute(status -> {
+            Promocion p = Promocion.builder()
+                    .nombre("Promo").tipo(TipoPromocion.PORCENTAJE).porcentaje(new BigDecimal("50"))
+                    .producto(entityManager.find(Producto.class, productoId)).desde(LocalDate.now()).build();
+            entityManager.persist(p);
+            return p;
+        });
+
+        CobroQrDto cobro = cobros.iniciar(venta(productoId, "3", null));
+        transaccion.executeWithoutResult(status ->
+                entityManager.merge(promocion).setEstadoRegistro(EstadoRegistro.INACTIVO));
+
+        CobroQrDto leido = cobros.obtener(cobro.getId());
+
+        assertThat(leido.getImporte()).isEqualByComparingTo("1500.00");
+        assertThat(leido.getDetalles()).singleElement().satisfies(renglon -> {
+            assertThat(renglon.getPromocion()).isEqualTo("Promo");
+            assertThat(renglon.getDescuentoPromocion()).isEqualByComparingTo("1500.00");
+        });
     }
 
     @Test

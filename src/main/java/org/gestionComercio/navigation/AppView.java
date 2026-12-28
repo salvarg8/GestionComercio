@@ -118,6 +118,24 @@ public enum AppView {
             PermisoCodigo.CATEGORIA_EDITAR
     ),
 
+    PROMOCION_LIST(
+            "/org/gestionComercio/view/promocion/PromocionList.fxml",
+            "Promociones",
+            NavigationType.CONTENT,
+            WindowMode.MAXIMIZED,
+            false,
+            PermisoCodigo.PROMOCION_VER
+    ),
+
+    PROMOCION_FORM(
+            "/org/gestionComercio/view/promocion/PromocionForm.fxml",
+            "Promoción",
+            NavigationType.CONTENT,
+            WindowMode.MAXIMIZED,
+            false,
+            PermisoCodigo.PROMOCION_GESTIONAR
+    ),
+
     MARCA_LIST(
             "/org/gestionComercio/view/marca/MarcaList.fxml",
             "Marcas",

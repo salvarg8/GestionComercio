@@ -7,6 +7,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -34,6 +35,15 @@ public class DetalleVenta extends BaseEntity {
 
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal subtotal;
+
+    /** Nombre de la promoción aplicada, como era al vender; null si no hubo. */
+    @Column(length = 80)
+    private String promocion;
+
+    /** Lo que descontó la promoción. El subtotal ya lo tiene restado. */
+    @Builder.Default
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal descuentoPromocion = BigDecimal.ZERO;
 
     /**
      * Precio de compra del producto al registrar la venta, o null si no se

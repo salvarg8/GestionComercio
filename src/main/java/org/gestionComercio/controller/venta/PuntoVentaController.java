@@ -44,6 +44,7 @@ import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.navigation.AppView;
 import org.gestionComercio.navigation.DataReceiver;
 import org.gestionComercio.navigation.Navigator;
+import org.gestionComercio.promocion.ImporteRenglon;
 import org.gestionComercio.service.CobroQrService;
 import org.gestionComercio.service.ConfiguracionService;
 import org.gestionComercio.service.DevolucionService;
@@ -177,6 +178,10 @@ public class PuntoVentaController extends AbstractController implements DataRece
 
     @FXML
     private Label lblSubtotal;
+
+    /** Lo que se ahorra por promociones; oculto si no hay ninguna aplicada. */
+    @FXML
+    private Label lblAhorro;
 
     @FXML
     private TextField txtDescuento;
@@ -340,6 +345,7 @@ public class PuntoVentaController extends AbstractController implements DataRece
 
         colCodigo.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getProducto().getCodigo()));
         colProducto.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getProducto().getNombre()));
+        colProducto.setCellFactory(column -> new CeldaProducto());
         colPrecio.setCellValueFactory(c -> new SimpleStringProperty(VentaFormato.precioUnitario(
                 c.getValue().getPrecioUnitario(), c.getValue().getProducto().getUnidadMedida())));
         colSubtotal.setCellValueFactory(c -> new SimpleStringProperty(VentaFormato.importe(c.getValue().getSubtotal())));
@@ -397,6 +403,42 @@ public class PuntoVentaController extends AbstractController implements DataRece
         });
     }
 
+    /** El nombre del producto y, debajo, la promoción que se le aplica. */
+    private static final class CeldaProducto extends TableCell<Renglon, String> {
+
+        private final Label nombre = new Label();
+        private final Label promocion = new Label();
+        private final VBox contenido = new VBox(nombre, promocion);
+
+        private CeldaProducto() {
+            promocion.getStyleClass().add("promocion-aplicada");
+        }
+
+        @Override
+        protected void updateItem(String texto, boolean empty) {
+
+            super.updateItem(texto, empty);
+
+            Renglon renglon = empty || getTableRow() == null ? null : getTableRow().getItem();
+
+            if (renglon == null) {
+                setText(empty ? null : texto);
+                setGraphic(null);
+                return;
+            }
+
+            ImporteRenglon importe = renglon.importe();
+            boolean conPromocion = importe.promocion() != null;
+
+            nombre.setText(texto);
+            promocion.setText(conPromocion
+                    ? importe.promocion() + ": −" + VentaFormato.importe(importe.descuento()) : "");
+            mostrar(promocion, conPromocion);
+            setText(null);
+            setGraphic(contenido);
+        }
+    }
+
     private void configurarClienteYComprobante() {
 
         clienteYComprobante = new ClienteYComprobante(cmbCliente, cmbTipoComprobante, lblFactura, facturacion);
@@ -428,6 +470,8 @@ public class PuntoVentaController extends AbstractController implements DataRece
 
         @Override
         public void cobroNoCreado() {
+            execute(() -> carrito.setPromociones(ventaService.promocionesVigentes()));
+            refrescarCarrito();
             verificarCaja();
         }
 
@@ -731,6 +775,11 @@ public class PuntoVentaController extends AbstractController implements DataRece
     /** Marca el renglón agregado y deja la pantalla lista para el producto siguiente. */
     private void mostrarAgregado(Renglon renglon) {
 
+        // Al empezar cada venta: la pantalla puede quedar abierta de un día para el otro.
+        if (carrito.getRenglones().size() == 1) {
+            carrito.setPromociones(ventaService.promocionesVigentes());
+        }
+
         refrescarCarrito();
 
         tblCarrito.getSelectionModel().select(renglon);
@@ -806,6 +855,11 @@ public class PuntoVentaController extends AbstractController implements DataRece
     // ------------------------------------------------------------------
 
     private void actualizarTotales() {
+
+        BigDecimal ahorro = carrito.ahorro();
+        mostrar(lblAhorro, ahorro.signum() > 0);
+        lblAhorro.setText("Ahorra " + VentaFormato.importe(ahorro) + " por promociones");
+
         cobro.actualizar(new PanelCobro.Venta(carrito.subtotal(), carrito.estaVacio(),
                 clienteYComprobante.clienteId() != null, cajaBloqueada()));
     }
@@ -1010,7 +1064,10 @@ public class PuntoVentaController extends AbstractController implements DataRece
     private void despuesDeCobrar(boolean registrada) {
 
         // Si se cerró la caja (o se bloqueó por exceso de efectivo) mientras tanto, la pantalla lo muestra.
+        // Y si no se registró porque cambió una promoción, los importes quedan al día.
         if (!registrada) {
+            execute(() -> carrito.setPromociones(ventaService.promocionesVigentes()));
+            refrescarCarrito();
             verificarCaja();
             return;
         }
@@ -1051,6 +1108,10 @@ public class PuntoVentaController extends AbstractController implements DataRece
                 .append("Cliente: ").append(clienteYComprobante.nombreCliente()).append('\n')
                 .append("Forma de pago: ").append(cobro.opcion()).append('\n')
                 .append("Productos: ").append(carrito.getRenglones().size()).append('\n');
+
+        if (carrito.ahorro().signum() > 0) {
+            texto.append("Ahorro por promociones: ").append(VentaFormato.importe(carrito.ahorro())).append('\n');
+        }
 
         if (importes.descuento() != null && importes.descuento().signum() > 0) {
             texto.append("Descuento: ").append(VentaFormato.importe(importes.descuento())).append('\n');

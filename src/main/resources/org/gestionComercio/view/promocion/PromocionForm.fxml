@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.ComboBox?>
+<?import javafx.scene.control.DatePicker?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.AnchorPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.VBox?>
+
+<AnchorPane xmlns="http://javafx.com/javafx/21"
+            xmlns:fx="http://javafx.com/fxml/1"
+            fx:controller="org.gestionComercio.controller.promocion.PromocionFormController">
+
+    <VBox spacing="15.0"
+          prefWidth="600"
+          maxWidth="600"
+          AnchorPane.topAnchor="20.0"
+          AnchorPane.leftAnchor="20.0">
+
+        <padding>
+            <Insets top="10" right="10" bottom="10" left="10"/>
+        </padding>
+
+        <Label fx:id="lblTitulo"
+               text="Nueva promoción"
+               style="-fx-font-size: 22px; -fx-font-weight: bold;"/>
+
+        <VBox spacing="5.0">
+            <Label text="Nombre *"/>
+            <TextField fx:id="txtNombre" promptText="Ej.: 2x1 en gaseosas (se imprime en el comprobante)"/>
+            <Label fx:id="lblErrorNombre" styleClass="field-error-label" wrapText="true" visible="false" managed="false"/>
+        </VBox>
+
+        <VBox spacing="5.0">
+            <Label text="Tipo *"/>
+            <ComboBox fx:id="cmbTipo" maxWidth="Infinity"/>
+            <Label fx:id="lblAyudaTipo" styleClass="form-hint" wrapText="true"/>
+        </VBox>
+
+        <VBox fx:id="boxPorcentaje" spacing="5.0">
+            <Label text="Porcentaje de descuento *"/>
+            <TextField fx:id="txtPorcentaje" maxWidth="120" promptText="Ej.: 20"/>
+            <Label fx:id="lblErrorPorcentaje" styleClass="field-error-label" wrapText="true" visible="false" managed="false"/>
+        </VBox>
+
+        <VBox fx:id="boxUnidades" spacing="5.0">
+            <Label text="Unidades *"/>
+            <HBox spacing="8" alignment="CENTER_LEFT">
+                <Label text="Lleva"/>
+                <TextField fx:id="txtLleva" prefColumnCount="4" promptText="3"/>
+                <Label text="y paga"/>
+                <TextField fx:id="txtPaga" prefColumnCount="4" promptText="2"/>
+            </HBox>
+            <Label fx:id="lblErrorUnidades" styleClass="field-error-label" wrapText="true" visible="false" managed="false"/>
+        </VBox>
+
+        <VBox spacing="5.0">
+            <Label text="Se aplica a *"/>
+            <HBox spacing="8">
+                <ComboBox fx:id="cmbAlcance" minWidth="130"/>
+                <ComboBox fx:id="cmbElegido" maxWidth="Infinity" promptText="Escriba para buscar" HBox.hgrow="ALWAYS"/>
+            </HBox>
+            <Label fx:id="lblErrorElegido" styleClass="field-error-label" wrapText="true" visible="false" managed="false"/>
+        </VBox>
+
+        <HBox spacing="20">
+            <VBox spacing="5.0">
+                <Label text="Desde *"/>
+                <DatePicker fx:id="dpDesde"/>
+                <Label fx:id="lblErrorDesde" styleClass="field-error-label" wrapText="true" visible="false" managed="false"/>
+            </VBox>
+            <VBox spacing="5.0">
+                <Label text="Hasta (inclusive)"/>
+                <DatePicker fx:id="dpHasta"/>
+                <Label text="Vacío: sin vencimiento." styleClass="form-hint"/>
+                <Label fx:id="lblErrorHasta" styleClass="field-error-label" wrapText="true" visible="false" managed="false"/>
+            </VBox>
+        </HBox>
+
+        <Label text="Si a un producto le corresponde más de una promoción, se aplica la más conveniente para el cliente; no se acumulan. Las ventas ya registradas no cambian."
+               styleClass="form-hint"
+               wrapText="true"/>
+
+        <HBox spacing="10" alignment="CENTER_RIGHT">
+            <Button fx:id="btnCancelar" styleClass="btn-secondary" cancelButton="true" text="Cancelar"/>
+            <Button fx:id="btnGuardar" styleClass="btn-primary" defaultButton="true" text="Guardar"/>
+        </HBox>
+
+    </VBox>
+
+</AnchorPane>

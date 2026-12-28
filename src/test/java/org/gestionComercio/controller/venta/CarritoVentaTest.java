@@ -6,11 +6,14 @@ import org.gestionComercio.dto.producto.ProductoDto;
 import org.gestionComercio.dto.venta.DetalleVentaDto;
 import org.gestionComercio.dto.venta.EtiquetaBalanzaDto;
 import org.gestionComercio.enums.Redondeo;
+import org.gestionComercio.enums.TipoPromocion;
 import org.gestionComercio.enums.UnidadMedida;
+import org.gestionComercio.promocion.ReglaPromocion;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -50,6 +53,25 @@ class CarritoVentaTest {
         assertThat(carrito.getRenglones()).hasSize(1);
         assertThat(primero.getCantidad()).isEqualByComparingTo("5");
         assertThat(primero.getSubtotal()).isEqualByComparingTo("7500");
+    }
+
+    @Test
+    @DisplayName("La promoción se aplica y se quita sola al cambiar la cantidad")
+    void promocionSegunCantidad() {
+        carrito.setPromociones(List.of(new ReglaPromocion(1L, "3x2", TipoPromocion.LLEVA_PAGA, null, 3, 2,
+                1L, null, null)));
+        Renglon renglon = carrito.agregar(producto(1L, "1000", "10", UnidadMedida.UNIDAD), bd("2"));
+        assertThat(renglon.importe().promocion()).isNull();
+
+        carrito.sumar(renglon, BigDecimal.ONE);
+        assertThat(renglon.importe().promocion()).isEqualTo("3x2");
+        assertThat(carrito.subtotal()).isEqualByComparingTo("2000");
+        assertThat(carrito.ahorro()).isEqualByComparingTo("1000");
+        assertThat(carrito.toDetalles().get(0).getDescuentoPromocion()).isEqualByComparingTo("1000");
+
+        carrito.sumar(renglon, BigDecimal.ONE.negate());
+        assertThat(carrito.subtotal()).isEqualByComparingTo("2000");
+        assertThat(carrito.ahorro()).isZero();
     }
 
     @Test

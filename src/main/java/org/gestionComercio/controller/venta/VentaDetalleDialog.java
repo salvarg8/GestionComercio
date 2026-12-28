@@ -320,6 +320,12 @@ class VentaDetalleDialog {
                 columna("Precio unitario", 120, d -> VentaFormato.importe(d.getPrecioUnitario())),
                 columna("Subtotal", 120, d -> VentaFormato.importe(d.getSubtotal()))));
 
+        if (venta.ahorroPorPromociones().signum() > 0) {
+            tabla.getColumns().add(4, columna("Promoción", 190, d -> !d.conPromocion() ? ""
+                    : d.getPromocion() + ": −" + VentaFormato.importe(d.getDescuentoPromocion())));
+            tabla.setPrefWidth(860);
+        }
+
         tabla.getItems().setAll(Objects.requireNonNullElse(venta.getDetalles(), List.of()));
 
         return tabla;
@@ -344,6 +350,11 @@ class VentaDetalleDialog {
         grid.addRow(0, new Label("Subtotal:"), new Label(VentaFormato.importe(venta.getSubtotal())));
         grid.addRow(1, new Label("Descuento:"), new Label("− " + VentaFormato.importe(venta.getDescuento())));
         grid.addRow(2, new Label("Total:"), total);
+
+        if (venta.ahorroPorPromociones().signum() > 0) {
+            grid.addRow(3, new Label("Ahorro por promociones:"),
+                    new Label(VentaFormato.importe(venta.ahorroPorPromociones())));
+        }
 
         return grid;
     }

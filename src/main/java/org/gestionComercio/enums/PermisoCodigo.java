@@ -47,6 +47,10 @@ public enum PermisoCodigo {
     PRODUCTO_ACTUALIZAR_PRECIOS("Productos",
             "Actualizar los precios de muchos productos a la vez por porcentaje y ver el historial"),
 
+    // Promociones
+    PROMOCION_VER("Promociones", "Ver promociones"),
+    PROMOCION_GESTIONAR("Promociones", "Crear, editar, dar de baja y volver a habilitar promociones"),
+
     // Etiquetas (los formatos se administran con CONFIGURACION_EDITAR)
     ETIQUETA_GENERAR("Etiquetas",
             "Generar e imprimir etiquetas de productos con código de barras, y asignar un código "

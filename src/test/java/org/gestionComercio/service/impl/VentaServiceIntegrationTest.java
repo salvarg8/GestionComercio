@@ -54,7 +54,9 @@ import org.gestionComercio.arca.ClaveCertificadoArca;
 import org.gestionComercio.dto.configuracion.ConfiguracionDto;
 import org.gestionComercio.dto.venta.EtiquetaBalanzaDto;
 import org.gestionComercio.dto.venta.PagoVentaDto;
+import org.gestionComercio.entity.Promocion;
 import org.gestionComercio.enums.ContenidoBalanza;
+import org.gestionComercio.enums.TipoPromocion;
 import org.gestionComercio.etiqueta.CodigoBarras;
 import org.gestionComercio.mapper.ClienteMapperImpl;
 import org.gestionComercio.mapper.ComprobanteArcaMapperImpl;
@@ -74,6 +76,7 @@ import org.gestionComercio.service.CuentaCorrienteService;
 import org.gestionComercio.service.InventarioService;
 import org.gestionComercio.service.VentaService;
 import org.gestionComercio.licencia.ModulosTodosHabilitados;
+import org.gestionComercio.promocion.ReglaPromocion;
 import org.gestionComercio.service.ConfiguracionService;
 import org.gestionComercio.service.impl.arca.ConfiguracionArcaVigente;
 import org.gestionComercio.service.impl.arca.EmisionComprobantesArca;
@@ -398,6 +401,97 @@ class VentaServiceIntegrationTest {
                         assertThat(e.getValidationResult().getErrors())
                                 .extracting(err -> err.getField()).containsExactly("detalles[0].importeEtiqueta"));
         assertThat(stockDe(queso)).isEqualByComparingTo("5");
+    }
+
+    // ------------------------------------------------------------------
+    // Promociones
+    // ------------------------------------------------------------------
+
+    /** Una promoción sobre el producto (o sobre la marca de los productos del test, con producto null). */
+    private Promocion crearPromocion(String nombre, TipoPromocion tipo, String porcentaje, Long productoId,
+                                     LocalDate desde, LocalDate hasta) {
+        return transaccion.execute(status -> {
+            Promocion promocion = Promocion.builder()
+                    .nombre(nombre).tipo(tipo).desde(desde).hasta(hasta)
+                    .porcentaje(porcentaje == null ? null : new BigDecimal(porcentaje))
+                    .lleva(porcentaje == null ? 2 : null).paga(porcentaje == null ? 1 : null)
+                    .producto(productoId == null ? null : entityManager.find(Producto.class, productoId))
+                    .marca(productoId == null ? entityManager.merge(marca) : null)
+                    .build();
+            entityManager.persist(promocion);
+            return promocion;
+        });
+    }
+
+    @Test
+    @DisplayName("Aplica sola la promoción vigente más conveniente, sin acumular, y cobra el importe ya descontado")
+    void promocionMasConveniente() {
+        Long cajaId = abrirCaja();
+        LocalDate hoy = LocalDate.now();
+        Long gaseosa = crearProducto("Gaseosa", "1000.00", "10", UnidadMedida.UNIDAD, true);
+        Long queso = crearProducto("Queso", "8000.00", "5", UnidadMedida.KILOGRAMO, true);
+        crearPromocion("2x1", TipoPromocion.LLEVA_PAGA, null, gaseosa, hoy, hoy);
+        crearPromocion("10 de la marca", TipoPromocion.PORCENTAJE, "10", null, hoy.minusDays(1), null);
+        crearPromocion("Vencida", TipoPromocion.PORCENTAJE, "90", gaseosa, hoy.minusDays(9), hoy.minusDays(1));
+        crearPromocion("Futura", TipoPromocion.PORCENTAJE, "90", gaseosa, hoy.plusDays(1), null);
+        Promocion deBaja = crearPromocion("De baja", TipoPromocion.PORCENTAJE, "90", gaseosa, hoy, null);
+        transaccion.executeWithoutResult(s ->
+                entityManager.merge(deBaja).setEstadoRegistro(EstadoRegistro.INACTIVO));
+
+        VentaDto dto = venta(FormaPago.EFECTIVO, renglon(gaseosa, "3"), renglon(queso, "0.5"));
+        dto.setDescuento(new BigDecimal("100"));
+        VentaDto guardada = ventaService.obtener(ventaService.registrar(dto).getId());
+
+        // 3000 − 1000 (2x1, mejor que el 10 %) + 4000 − 400 (10 %) − 100 de descuento
+        assertThat(guardada.getSubtotal()).isEqualByComparingTo("5600");
+        assertThat(guardada.getTotal()).isEqualByComparingTo("5500");
+        assertThat(guardada.ahorroPorPromociones()).isEqualByComparingTo("1400");
+        assertThat(guardada.getDetalles()).extracting(DetalleVentaDto::getPromocion)
+                .containsExactly("2x1", "10 de la marca");
+        assertThat(guardada.getDetalles().get(0).getSubtotal()).isEqualByComparingTo("2000");
+        assertThat(guardada.getDetalles().get(0).getPrecioUnitario()).isEqualByComparingTo("1000");
+        assertThat(movimientosDeCaja(cajaId).get(0).getImporte()).isEqualByComparingTo("5500");
+        assertThat(stockDe(gaseosa)).isEqualByComparingTo("7");
+    }
+
+    @Test
+    @DisplayName("Cambiar la promoción no altera la venta registrada, y la siguiente usa la nueva")
+    void cambiarPromocionNoAlteraVentas() {
+        abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1000.00", "10", UnidadMedida.UNIDAD, true);
+        Promocion promocion = crearPromocion("Diez", TipoPromocion.PORCENTAJE, "10", gaseosa, LocalDate.now(), null);
+        VentaDto antes = ventaService.registrar(venta(FormaPago.EFECTIVO, renglon(gaseosa, "1")));
+
+        transaccion.executeWithoutResult(s -> {
+            Promocion p = entityManager.merge(promocion);
+            p.setNombre("Veinte");
+            p.setPorcentaje(new BigDecimal("20"));
+        });
+
+        VentaDto leida = ventaService.obtener(antes.getId());
+        assertThat(leida.getTotal()).isEqualByComparingTo("900");
+        assertThat(leida.getDetalles().get(0).getPromocion()).isEqualTo("Diez");
+        assertThat(ventaService.registrar(venta(FormaPago.EFECTIVO, renglon(gaseosa, "1"))).getTotal())
+                .isEqualByComparingTo("800");
+    }
+
+    @Test
+    @DisplayName("Si la promoción que vio el cliente ya no corresponde, no se registra la venta")
+    void promocionDistintaDeLaMostrada() {
+        abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1000.00", "10", UnidadMedida.UNIDAD, true);
+        DetalleVentaDto renglon = renglon(gaseosa, "2");
+        renglon.setDescuentoPromocion(new BigDecimal("1000"));
+
+        assertThatThrownBy(() -> ventaService.registrar(venta(FormaPago.EFECTIVO, renglon)))
+                .isInstanceOfSatisfying(ValidationException.class, e ->
+                        assertThat(e.getValidationResult().getErrors()).extracting(err -> err.getField())
+                                .containsExactly("detalles[0].descuentoPromocion"));
+
+        crearPromocion("2x1", TipoPromocion.LLEVA_PAGA, null, gaseosa, LocalDate.now(), null);
+        assertThat(ventaService.promocionesVigentes()).extracting(ReglaPromocion::productoId).contains(gaseosa);
+        assertThat(ventaService.registrar(venta(FormaPago.EFECTIVO, renglon)).getTotal())
+                .isEqualByComparingTo("1000");
     }
 
     // ------------------------------------------------------------------
@@ -1956,9 +2050,15 @@ class VentaServiceIntegrationTest {
         Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
         Long cobroId = crearCobroQr(EstadoCobroQr.ACREDITADO, cajaId, gaseosa);
 
-        // Cambio de precio durante la espera: no cambia el importe de la venta.
-        transaccion.executeWithoutResult(status ->
-                entityManager.find(Producto.class, gaseosa).setPrecioVenta(new BigDecimal("9999.00")));
+        // Cambio de precio durante la espera: no cambia el importe de la venta. Tampoco una promoción
+        // nueva: queda la del cobro.
+        transaccion.executeWithoutResult(status -> {
+            entityManager.find(Producto.class, gaseosa).setPrecioVenta(new BigDecimal("9999.00"));
+            DetalleCobroQr detalle = entityManager.find(CobroQr.class, cobroId).getDetalles().get(0);
+            detalle.setPromocion("La del cobro");
+            detalle.setDescuentoPromocion(new BigDecimal("300.00"));
+        });
+        crearPromocion("Nueva", TipoPromocion.PORCENTAJE, "50", gaseosa, LocalDate.now(), null);
 
         VentaDto guardada = ventaService.registrarCobroQr(cobroId);
 
@@ -1974,6 +2074,8 @@ class VentaServiceIntegrationTest {
         assertThat(guardada.getDetalles()).singleElement().satisfies(d -> {
             assertThat(d.getPrecioUnitario()).isEqualByComparingTo("1500");
             assertThat(d.getCantidad()).isEqualByComparingTo("2");
+            assertThat(d.getPromocion()).isEqualTo("La del cobro");
+            assertThat(d.getDescuentoPromocion()).isEqualByComparingTo("300");
         });
 
         assertThat(stockDe(gaseosa)).isEqualByComparingTo("8");

@@ -5,13 +5,16 @@ import org.gestionComercio.balanza.FormatoEtiquetaBalanza;
 import org.gestionComercio.dto.venta.DetalleVentaDto;
 import org.gestionComercio.dto.venta.PagoVentaDto;
 import org.gestionComercio.dto.venta.VentaDto;
-import org.gestionComercio.entity.DetalleVenta;
 import org.gestionComercio.entity.Producto;
 import org.gestionComercio.enums.EstadoRegistro;
 import org.gestionComercio.enums.FormaPago;
 import org.gestionComercio.enums.TipoComprobante;
+import org.gestionComercio.promocion.ImporteRenglon;
+import org.gestionComercio.promocion.ImporteRenglon.ProductoVendido;
+import org.gestionComercio.promocion.ReglaPromocion;
 import org.gestionComercio.repository.ClienteRepository;
 import org.gestionComercio.repository.ProductoRepository;
+import org.gestionComercio.repository.PromocionRepository;
 import org.gestionComercio.util.CurrencyUtils;
 import org.springframework.stereotype.Component;
 
@@ -43,6 +46,7 @@ public class VentaValidator implements Validator<VentaDto> {
 
     private final ProductoRepository productoRepository;
     private final ClienteRepository clienteRepository;
+    private final PromocionRepository promocionRepository;
 
     @Override
     public ValidationResult validate(VentaDto dto) {
@@ -191,6 +195,7 @@ public class VentaValidator implements Validator<VentaDto> {
         Map<Long, Producto> productos = productoRepository.findAllById(ids).stream()
                 .collect(Collectors.toMap(Producto::getId, Function.identity()));
 
+        List<ReglaPromocion> promociones = promocionRepository.reglasDeHoy();
         boolean conErrores = false;
         BigDecimal subtotal = BigDecimal.ZERO;
 
@@ -229,8 +234,20 @@ public class VentaValidator implements Validator<VentaDto> {
                 continue;
             }
 
-            subtotal = subtotal.add(DetalleVenta.calcularSubtotal(
-                    detalle.getCantidad(), producto.getPrecioVenta(), detalle.getImporteEtiqueta()));
+            ImporteRenglon importe = ImporteRenglon.calcular(promociones, ProductoVendido.de(producto),
+                    detalle.getCantidad(), producto.getPrecioVenta(), detalle.getImporteEtiqueta());
+
+            // Lo que se le mostró al cliente tiene que ser lo que se cobra.
+            if (detalle.getDescuentoPromocion() != null
+                    && detalle.getDescuentoPromocion().compareTo(importe.descuento()) != 0) {
+                result.addError(campo + ".descuentoPromocion", renglon + "cambió la promoción o el precio de \""
+                        + producto.getNombre() + "\". Revise el total y vuelva a confirmar; si el aviso se repite, "
+                        + "quite el renglón y vuelva a agregarlo.");
+                conErrores = true;
+                continue;
+            }
+
+            subtotal = subtotal.add(importe.subtotal());
         }
 
         return conErrores ? null : subtotal;

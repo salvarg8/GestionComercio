@@ -45,6 +45,9 @@ import org.gestionComercio.mapper.ClienteMapper;
 import org.gestionComercio.mapper.ComprobanteArcaMapper;
 import org.gestionComercio.mapper.ProductoMapper;
 import org.gestionComercio.mapper.VentaMapper;
+import org.gestionComercio.promocion.ImporteRenglon;
+import org.gestionComercio.promocion.ImporteRenglon.ProductoVendido;
+import org.gestionComercio.promocion.ReglaPromocion;
 import org.gestionComercio.repository.CajaRepository;
 import org.gestionComercio.repository.ClienteRepository;
 import org.gestionComercio.repository.CobroQrRepository;
@@ -53,6 +56,7 @@ import org.gestionComercio.repository.MovimientoCajaRepository;
 import org.gestionComercio.repository.MovimientoCuentaCorrienteRepository;
 import org.gestionComercio.repository.NumeradorComprobanteRepository;
 import org.gestionComercio.repository.ProductoRepository;
+import org.gestionComercio.repository.PromocionRepository;
 import org.gestionComercio.repository.VentaRepository;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.util.DateUtils;
@@ -113,6 +117,7 @@ public class VentaServiceImpl implements VentaService {
     private final MovimientoCuentaCorrienteRepository movimientoCuentaCorrienteRepository;
     private final AutorizadorEncargado autorizadorEncargado;
     private final DevolucionRepository devolucionRepository;
+    private final PromocionRepository promocionRepository;
     private final ComprobanteArcaMapper comprobanteArcaMapper;
 
     @Override
@@ -540,6 +545,13 @@ public class VentaServiceImpl implements VentaService {
 
     @Transactional(readOnly = true)
     @Override
+    public List<ReglaPromocion> promocionesVigentes() {
+        sesionUsuario.requerirPermiso(PermisoCodigo.VENTA_CREAR);
+        return promocionRepository.reglasDeHoy();
+    }
+
+    @Transactional(readOnly = true)
+    @Override
     public List<ProductoDto> buscarProductos(String texto) {
 
         sesionUsuario.requerirPermiso(PermisoCodigo.VENTA_CREAR);
@@ -775,6 +787,7 @@ public class VentaServiceImpl implements VentaService {
                 .caja(caja)
                 .build();
 
+        List<ReglaPromocion> promociones = promocionRepository.reglasDeHoy();
         BigDecimal subtotal = BigDecimal.ZERO.setScale(2);
 
         for (DetalleVentaDto renglon : dto.getDetalles()) {
@@ -782,7 +795,8 @@ public class VentaServiceImpl implements VentaService {
             Producto producto = productos.get(renglon.getProductoId());
             BigDecimal cantidad = CantidadUtils.normalizar(renglon.getCantidad());
             BigDecimal precio = producto.getPrecioVenta().setScale(2);
-            BigDecimal importe = DetalleVenta.calcularSubtotal(cantidad, precio, renglon.getImporteEtiqueta());
+            ImporteRenglon importe = ImporteRenglon.calcular(promociones, ProductoVendido.de(producto),
+                    cantidad, precio, renglon.getImporteEtiqueta());
 
             venta.getDetalles().add(DetalleVenta.builder()
                     .venta(venta)
@@ -790,10 +804,12 @@ public class VentaServiceImpl implements VentaService {
                     .cantidad(cantidad)
                     .precioUnitario(precio)
                     .costoUnitario(DetalleVenta.costoDe(producto))
-                    .subtotal(importe)
+                    .subtotal(importe.subtotal())
+                    .promocion(importe.promocion())
+                    .descuentoPromocion(importe.descuento())
                     .build());
 
-            subtotal = subtotal.add(importe);
+            subtotal = subtotal.add(importe.subtotal());
         }
 
         BigDecimal descuento = dto.getDescuento().setScale(2);
@@ -925,6 +941,8 @@ public class VentaServiceImpl implements VentaService {
                     .precioUnitario(renglon.getPrecioUnitario())
                     .costoUnitario(DetalleVenta.costoDe(renglon.getProducto()))
                     .subtotal(renglon.getSubtotal())
+                    .promocion(renglon.getPromocion())
+                    .descuentoPromocion(renglon.getDescuentoPromocion())
                     .build());
         }
 

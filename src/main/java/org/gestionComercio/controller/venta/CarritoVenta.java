@@ -5,6 +5,9 @@ import org.gestionComercio.dto.venta.DetalleVentaDto;
 import org.gestionComercio.dto.venta.EtiquetaBalanzaDto;
 import org.gestionComercio.entity.DetalleVenta;
 import org.gestionComercio.enums.Redondeo;
+import org.gestionComercio.promocion.ImporteRenglon;
+import org.gestionComercio.promocion.ImporteRenglon.ProductoVendido;
+import org.gestionComercio.promocion.ReglaPromocion;
 import org.gestionComercio.util.CantidadConUnidad;
 import org.gestionComercio.util.CantidadUtils;
 
@@ -64,9 +67,16 @@ class CarritoVenta {
             return Objects.requireNonNullElse(producto.getPrecioVenta(), BigDecimal.ZERO);
         }
 
-        /** Cantidad × precio o el importe de la etiqueta, como lo calcula el servicio. */
+        /** Lo que vale con la promoción que le corresponde, como lo calcula el servicio. */
+        ImporteRenglon importe() {
+            return ImporteRenglon.calcular(promociones, new ProductoVendido(producto.getId(),
+                            producto.getCategoriaId(), producto.getMarcaId(), producto.getUnidadMedida()),
+                    cantidad, getPrecioUnitario(), importeEtiqueta);
+        }
+
+        /** Lo que se cobra: cantidad × precio o el importe de la etiqueta, menos la promoción. */
         BigDecimal getSubtotal() {
-            return DetalleVenta.calcularSubtotal(cantidad, getPrecioUnitario(), importeEtiqueta);
+            return importe().subtotal();
         }
 
         /** La cantidad del producto en toda la venta: puede estar en varios renglones. */
@@ -86,6 +96,13 @@ class CarritoVenta {
     }
 
     private final List<Renglon> renglones = new ArrayList<>();
+
+    private List<ReglaPromocion> promociones = List.of();
+
+    /** Las promociones vigentes: se aplican también a los renglones ya cargados. */
+    void setPromociones(List<ReglaPromocion> promociones) {
+        this.promociones = List.copyOf(promociones);
+    }
 
     List<Renglon> getRenglones() {
         return Collections.unmodifiableList(renglones);
@@ -193,6 +210,13 @@ class CarritoVenta {
                 .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
     }
 
+    /** Lo que se ahorra por las promociones; ya está descontado del subtotal. */
+    BigDecimal ahorro() {
+        return renglones.stream()
+                .map(r -> r.importe().descuento())
+                .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+    }
+
     /** Subtotal − descuento (un descuento null se toma como cero). */
     BigDecimal total(BigDecimal descuento) {
         return subtotal().subtract(Objects.requireNonNullElse(descuento, BigDecimal.ZERO));
@@ -207,13 +231,17 @@ class CarritoVenta {
                 .toList();
     }
 
-    /** Renglones para {@code VentaService}: producto, cantidad y el importe si lo fija una etiqueta de balanza. */
+    /**
+     * Renglones para {@code VentaService}: producto, cantidad, lo que se mostró
+     * que descuenta la promoción y el importe si lo fija una etiqueta de balanza.
+     */
     List<DetalleVentaDto> toDetalles() {
         return renglones.stream()
                 .<DetalleVentaDto>map(r -> DetalleVentaDto.builder()
                         .productoId(r.producto.getId())
                         .cantidad(r.cantidad)
                         .importeEtiqueta(r.importeEtiqueta)
+                        .descuentoPromocion(r.importe().descuento())
                         .build())
                 .toList();
     }

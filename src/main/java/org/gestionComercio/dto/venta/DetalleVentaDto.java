@@ -42,7 +42,27 @@ public class DetalleVentaDto extends BaseDto {
      */
     private BigDecimal importeEtiqueta;
 
-    /** Cantidad × precio unitario, redondeado a dos decimales, o el importe de la etiqueta de balanza. */
+    /** Lo que se cobra: cantidad × precio unitario (o el importe de la etiqueta de balanza) menos la promoción. */
     private BigDecimal subtotal;
+
+    /** Nombre de la promoción que se aplicó; null si no hubo. */
+    private String promocion;
+
+    /**
+     * Lo que descontó la promoción (cero si no hubo). Al registrar es lo que
+     * se le mostró al cliente: si no coincide con lo que corresponde ahora, la
+     * venta no se registra. Con null no se controla.
+     */
+    private BigDecimal descuentoPromocion;
+
+    /** true si tiene una promoción aplicada. */
+    public boolean conPromocion() {
+        return promocion != null && descuentoPromocion != null && descuentoPromocion.signum() > 0;
+    }
+
+    /** Lo que valdría el renglón sin la promoción. */
+    public BigDecimal subtotalSinPromocion() {
+        return conPromocion() ? subtotal.add(descuentoPromocion) : subtotal;
+    }
 
 }

@@ -320,7 +320,8 @@ public final class ComprobanteVentaPdf {
 
         for (DetalleVentaDto d : detalles) {
 
-            if (y < MARGEN + ALTO_PIE + ALTO_RENGLON) {
+            // La promoción va en un renglón aparte, siempre en la misma página.
+            if (y < MARGEN + ALTO_PIE + (d.conPromocion() ? 2 : 1) * ALTO_RENGLON) {
                 contenido.close();
                 nuevaPagina();
                 encabezadoTabla();
@@ -330,9 +331,15 @@ public final class ComprobanteVentaPdf {
             celda(1, Objects.toString(d.getProductoNombre(), ""), false);
             celda(2, CantidadUtils.formatear(d.getCantidad()), true);
             celda(3, CurrencyUtils.format(d.getPrecioUnitario()), true);
-            celda(4, CurrencyUtils.format(d.getSubtotal()), true);
+            celda(4, CurrencyUtils.format(d.subtotalSinPromocion()), true);
 
             y -= ALTO_RENGLON;
+
+            if (d.conPromocion()) {
+                celda(1, "Promoción: " + d.getPromocion(), false);
+                celda(4, "-" + CurrencyUtils.format(d.getDescuentoPromocion()), true);
+                y -= ALTO_RENGLON;
+            }
         }
 
         if (detalles.isEmpty()) {
@@ -351,7 +358,7 @@ public final class ComprobanteVentaPdf {
         int renglonesIva = discrimina ? factura.getAlicuotas().size() + 2 : 0;
 
         // Subtotal, descuento, IVA y total van juntos.
-        if (y < MARGEN + ALTO_PIE + (3 + renglonesIva) * ALTO_RENGLON) {
+        if (y < MARGEN + ALTO_PIE + (4 + renglonesIva) * ALTO_RENGLON) {
             contenido.close();
             nuevaPagina();
         }
@@ -388,6 +395,12 @@ public final class ComprobanteVentaPdf {
         texto(negrita, 13, xEtiqueta, y, "TOTAL:");
         derecha(negrita, 13, venta.getTotal());
         y -= 14;
+
+        if (venta.ahorroPorPromociones().signum() > 0) {
+            texto(normal, 9, xEtiqueta - 150, y, "Ahorro por promociones (ya descontado):");
+            derecha(normal, 9, venta.ahorroPorPromociones());
+            y -= 12;
+        }
 
         // Factura B: IVA contenido en el precio, para el consumidor final.
         if (factura != null && factura.getTipoComprobante() == TipoComprobante.FACTURA_B

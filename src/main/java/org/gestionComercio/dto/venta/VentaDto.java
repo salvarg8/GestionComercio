@@ -35,6 +35,14 @@ import java.util.stream.Collectors;
 @SuperBuilder
 public class VentaDto extends BaseDto {
 
+    /** Lo que ahorró el cliente por las promociones; ya está descontado del subtotal. */
+    public BigDecimal ahorroPorPromociones() {
+        return detalles == null ? BigDecimal.ZERO : detalles.stream()
+                .filter(DetalleVentaDto::conPromocion)
+                .map(DetalleVentaDto::getDescuentoPromocion)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
     public static final String CONSUMIDOR_FINAL = "Consumidor final";
 
     private LocalDateTime fecha;

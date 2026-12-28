@@ -27,6 +27,7 @@ import org.gestionComercio.entity.DetalleCobroQr;
 import org.gestionComercio.entity.Empresa;
 import org.gestionComercio.entity.Marca;
 import org.gestionComercio.entity.Producto;
+import org.gestionComercio.entity.Promocion;
 import org.gestionComercio.entity.Proveedor;
 import org.gestionComercio.entity.Rol;
 import org.gestionComercio.entity.Usuario;
@@ -40,6 +41,7 @@ import org.gestionComercio.enums.FormaPago;
 import org.gestionComercio.enums.PermisoCodigo;
 import org.gestionComercio.enums.TipoComprobante;
 import org.gestionComercio.enums.TipoDocumento;
+import org.gestionComercio.enums.TipoPromocion;
 import org.gestionComercio.enums.UnidadMedida;
 import org.gestionComercio.exception.AuthorizationException;
 import org.gestionComercio.exception.BusinessException;
@@ -386,6 +388,28 @@ class FacturacionElectronicaIntegrationTest {
                 .contains("COD. 06")
                 .contains("IVA contenido")
                 .contains("Inicio de actividades: 01/03/2015");
+    }
+
+    @Test
+    @DisplayName("Con una promoción, la factura y la nota de crédito informan los importes ya descontados")
+    void facturaConPromocion() throws Exception {
+        Long producto = crearProducto("2420.00");
+        transaccion.executeWithoutResult(status -> entityManager.persist(Promocion.builder()
+                .nombre("Promo").tipo(TipoPromocion.PORCENTAJE).porcentaje(new BigDecimal("50"))
+                .producto(entityManager.find(Producto.class, producto)).desde(LocalDate.now()).build()));
+
+        VentaDto venta = registrar(TipoComprobante.FACTURA_B, null, producto, "2");
+        ComprobanteArcaDto factura = unico(facturacion.autorizar(venta.getId()));
+
+        assertThat(venta.getTotal()).isEqualByComparingTo("2420.00");
+        assertThat(factura.getImporteNeto()).isEqualByComparingTo("2000.00");
+        assertThat(factura.getImporteIva()).isEqualByComparingTo("420.00");
+        assertThat(arca.solicitudes().get(arca.solicitudes().size() - 1).importeTotal())
+                .isEqualByComparingTo("2420.00");
+        assertThat(textoPdf(venta.getId())).contains("Promoción: Promo").contains("Ahorro por promociones");
+
+        // Devolver una de las dos unidades devuelve lo que se pagó por ella.
+        assertThat(devolver(venta, "1").importe()).isEqualByComparingTo("1210.00");
     }
 
     @Test

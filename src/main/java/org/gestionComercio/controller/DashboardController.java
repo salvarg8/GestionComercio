@@ -87,6 +87,9 @@ public class DashboardController extends AbstractController {
     private Button btnPrecios;
 
     @FXML
+    private Button btnPromociones;
+
+    @FXML
     private Button btnEtiquetas;
 
     @FXML
@@ -151,6 +154,7 @@ public class DashboardController extends AbstractController {
 
         mostrarSiTieneAcceso(btnProductos, AppView.PRODUCTO_LIST);
         mostrarSiTieneAcceso(btnPrecios, AppView.ACTUALIZACION_PRECIOS);
+        mostrarSiTieneAcceso(btnPromociones, AppView.PROMOCION_LIST);
         mostrarSiTieneAcceso(btnEtiquetas, AppView.ETIQUETAS);
         mostrarSiTieneAcceso(btnStock, AppView.STOCK_CONSULTA);
         mostrarSiTieneAcceso(btnMovimientos, AppView.MOVIMIENTO_HISTORIAL);
@@ -190,6 +194,7 @@ public class DashboardController extends AbstractController {
         botonesPorSeccion.put(AppView.INICIO, btnInicio);
         botonesPorSeccion.put(AppView.PRODUCTO_LIST, btnProductos);
         botonesPorSeccion.put(AppView.ACTUALIZACION_PRECIOS, btnPrecios);
+        botonesPorSeccion.put(AppView.PROMOCION_LIST, btnPromociones);
         botonesPorSeccion.put(AppView.ETIQUETAS, btnEtiquetas);
         botonesPorSeccion.put(AppView.STOCK_CONSULTA, btnStock);
         botonesPorSeccion.put(AppView.MOVIMIENTO_HISTORIAL, btnMovimientos);
@@ -220,6 +225,8 @@ public class DashboardController extends AbstractController {
         btnProductos.setOnAction(e -> navigator.navigate(AppView.PRODUCTO_LIST));
 
         btnPrecios.setOnAction(e -> navigator.navigate(AppView.ACTUALIZACION_PRECIOS));
+
+        btnPromociones.setOnAction(e -> navigator.navigate(AppView.PROMOCION_LIST));
 
         btnEtiquetas.setOnAction(e -> navigator.navigate(AppView.ETIQUETAS));
 
@@ -402,6 +409,7 @@ public class DashboardController extends AbstractController {
             case INICIO, ACTUALIZACION_PRECIOS, ETIQUETAS, STOCK_CONSULTA, MOVIMIENTO_HISTORIAL,
                  CUENTA_CORRIENTE, CUENTA_PROVEEDOR, REPORTES, CONFIGURACION -> vista;
             case PRODUCTO_LIST, PRODUCTO_FORM, IMPORTACION_PRODUCTOS -> AppView.PRODUCTO_LIST;
+            case PROMOCION_LIST, PROMOCION_FORM -> AppView.PROMOCION_LIST;
             case CATEGORIA_LIST, CATEGORIA_FORM -> AppView.CATEGORIA_LIST;
             case MARCA_LIST, MARCA_FORM -> AppView.MARCA_LIST;
             case PROVEEDOR_LIST, PROVEEDOR_FORM -> AppView.PROVEEDOR_LIST;

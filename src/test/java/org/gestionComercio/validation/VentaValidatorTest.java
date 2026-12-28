@@ -11,6 +11,7 @@ import org.gestionComercio.enums.TipoComprobante;
 import org.gestionComercio.enums.UnidadMedida;
 import org.gestionComercio.repository.ClienteRepository;
 import org.gestionComercio.repository.ProductoRepository;
+import org.gestionComercio.repository.PromocionRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -40,6 +41,9 @@ class VentaValidatorTest {
 
     @Mock
     private ClienteRepository clienteRepository;
+
+    @Mock
+    private PromocionRepository promocionRepository;
 
     @InjectMocks
     private VentaValidator validator;

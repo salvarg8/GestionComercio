@@ -291,6 +291,12 @@
 
                         </GridPane>
 
+                        <Label fx:id="lblAhorro"
+                               styleClass="promocion-aplicada"
+                               wrapText="true"
+                               visible="false"
+                               managed="false"/>
+
                         <Separator/>
 
                         <HBox alignment="CENTER_LEFT">
