@@ -1793,6 +1793,43 @@ class VentaServiceIntegrationTest {
         assertThat(ventaDelCobro(cobroId)).isEqualTo(guardada.getId());
     }
 
+    private void cambiarCosto(Long productoId, String costo) {
+        transaccion.executeWithoutResult(status ->
+                entityManager.find(Producto.class, productoId).setPrecioCompra(new BigDecimal(costo)));
+    }
+
+    /** El costo no está en el DTO: se lee de la base. */
+    private List<BigDecimal> costosDe(Long ventaId) {
+        return transaccion.execute(status -> entityManager.createQuery(
+                "select d.costoUnitario from DetalleVenta d where d.venta.id = :id order by d.id", BigDecimal.class)
+                .setParameter("id", ventaId).getResultList());
+    }
+
+    @Test
+    @DisplayName("Toda venta guarda el costo del momento, que no cambia con el precio de compra; sin costo queda vacío")
+    void costoCongelado() {
+        Long cajaId = abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        Long sinCosto = crearProducto("Hielo", "500.00", "10", UnidadMedida.UNIDAD, true);
+        cambiarCosto(gaseosa, "900.50");
+
+        Long contado = ventaService.registrar(
+                venta(FormaPago.EFECTIVO, renglon(gaseosa, "1"), renglon(sinCosto, "1"))).getId();
+
+        VentaDto fiada = venta(FormaPago.CUENTA_CORRIENTE, renglon(gaseosa, "1"));
+        fiada.setClienteId(crearCliente(EstadoRegistro.ACTIVO));
+        Long cuentaCorriente = ventaService.registrar(fiada).getId();
+
+        Long qr = ventaService.registrarCobroQr(crearCobroQr(EstadoCobroQr.ACREDITADO, cajaId, gaseosa)).getId();
+
+        cambiarCosto(gaseosa, "1200.00");
+        cambiarCosto(sinCosto, "300.00");
+
+        assertThat(costosDe(contado)).containsExactly(new BigDecimal("900.50"), null);
+        assertThat(costosDe(cuentaCorriente)).containsExactly(new BigDecimal("900.50"));
+        assertThat(costosDe(qr)).containsExactly(new BigDecimal("900.50"));
+    }
+
     @Test
     @DisplayName("un cobro con QR acreditado genera una sola venta")
     void unaSolaVentaPorCobroQr() {

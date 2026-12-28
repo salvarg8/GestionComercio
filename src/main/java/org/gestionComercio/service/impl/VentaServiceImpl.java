@@ -698,6 +698,7 @@ public class VentaServiceImpl implements VentaService {
                     .producto(producto)
                     .cantidad(cantidad)
                     .precioUnitario(precio)
+                    .costoUnitario(DetalleVenta.costoDe(producto))
                     .subtotal(importe)
                     .build());
 
@@ -752,6 +753,7 @@ public class VentaServiceImpl implements VentaService {
      * Arma la venta de un cobro con QR acreditado con lo que se cobró: los
      * renglones con su precio, el descuento y el total del cobro (no los
      * precios actuales), su cliente, comprobante y vendedor (quien lo cobró).
+     * El costo es el del momento de registrarla, como en cualquier venta.
      */
     private static Venta armarVenta(CobroQr cobro, Caja caja) {
 
@@ -774,6 +776,7 @@ public class VentaServiceImpl implements VentaService {
                     .producto(renglon.getProducto())
                     .cantidad(renglon.getCantidad())
                     .precioUnitario(renglon.getPrecioUnitario())
+                    .costoUnitario(DetalleVenta.costoDe(renglon.getProducto()))
                     .subtotal(renglon.getSubtotal())
                     .build());
         }

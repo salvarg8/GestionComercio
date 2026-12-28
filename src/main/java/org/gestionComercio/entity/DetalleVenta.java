@@ -35,6 +35,15 @@ public class DetalleVenta extends BaseEntity {
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal subtotal;
 
+    /**
+     * Precio de compra del producto al registrar la venta, o null si no se
+     * conoce (sin precio de compra cargado, o una venta anterior a COM73). Es
+     * un dato interno: no está en el DTO, para que no llegue al punto de venta
+     * ni a los comprobantes.
+     */
+    @Column(precision = 12, scale = 2)
+    private BigDecimal costoUnitario;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "venta_id", nullable = false)
     private Venta venta;
@@ -46,6 +55,12 @@ public class DetalleVenta extends BaseEntity {
     /** Cantidad × precio unitario, redondeado a dos decimales (mitad hacia arriba). */
     public static BigDecimal calcularSubtotal(BigDecimal cantidad, BigDecimal precioUnitario) {
         return cantidad.multiply(precioUnitario).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    /** El costo actual del producto, o null si no tiene precio de compra (se guarda como 0). */
+    public static BigDecimal costoDe(Producto producto) {
+        BigDecimal costo = producto.getPrecioCompra();
+        return costo == null || costo.signum() == 0 ? null : costo;
     }
 
 }
