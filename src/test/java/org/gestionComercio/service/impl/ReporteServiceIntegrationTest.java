@@ -15,6 +15,7 @@ import org.gestionComercio.entity.Empresa;
 import org.gestionComercio.entity.Marca;
 import org.gestionComercio.entity.MovimientoCaja;
 import org.gestionComercio.entity.MovimientoCuentaCorriente;
+import org.gestionComercio.entity.MovimientoProveedor;
 import org.gestionComercio.entity.Producto;
 import org.gestionComercio.entity.Proveedor;
 import org.gestionComercio.entity.ReintegroDevolucion;
@@ -784,6 +785,49 @@ class ReporteServiceIntegrationTest {
 
         assertThat(reporteService.disponibles()).doesNotContain(TipoReporte.DEUDORES_CUENTA_CORRIENTE);
         assertThatThrownBy(() -> reporteService.generar(TipoReporte.DEUDORES_CUENTA_CORRIENTE, null, null))
+                .isInstanceOf(AuthorizationException.class);
+    }
+
+    @Test
+    @DisplayName("Deuda con proveedores: lo que falta pagar, primero lo vencido, con su situación y el total")
+    void deudaProveedores() {
+        LocalDate hoy = LocalDate.now();
+        deudaProveedor("Sin fecha", "50", null);
+        deudaProveedor("Lejana", "400", hoy.plusDays(30));
+        deudaProveedor("Próxima", "300", hoy.plusDays(7));
+        deudaProveedor("Vencida", "200", hoy.minusDays(2));
+        deudaProveedor("Pagada", "100", hoy.minusDays(9));
+        entityManager.persist(MovimientoProveedor.pago(
+                proveedor, new BigDecimal("150"), FormaPago.TRANSFERENCIA, null, "Pago", ana));
+        flush();
+
+        Reporte reporte = reporteService.generar(TipoReporte.DEUDA_PROVEEDORES, null, null);
+
+        List<List<Object>> propias = reporte.filas().stream()
+                .filter(f -> f.get(0).equals("Proveedor " + sufijo)).toList();
+
+        assertThat(propias).extracting(f -> f.get(2)).containsExactly("Vencida", "Próxima", "Lejana", "Sin fecha");
+        assertThat(propias).extracting(f -> f.get(5)).containsExactly("Vencida hace 2 días",
+                "Próxima a vencer: en 7 días", "Vence en 30 días", "Sin vencimiento");
+        assertImporte(propias.get(0).get(6), "200");
+        assertImporte(propias.get(0).get(7), "150");
+
+        BigDecimal suma = reporte.filas().stream()
+                .map(f -> (BigDecimal) f.get(7)).reduce(BigDecimal.ZERO, BigDecimal::add);
+        assertImporte(reporte.totales().get(7), suma.toPlainString());
+    }
+
+    private void deudaProveedor(String detalle, String importe, LocalDate vencimiento) {
+        entityManager.persist(MovimientoProveedor.deudaAnterior(
+                proveedor, new BigDecimal(importe), vencimiento, detalle, ana));
+    }
+
+    @Test
+    @DisplayName("El reporte de deuda con proveedores exige su permiso")
+    void deudaProveedoresRequierePermiso() {
+        sesionUsuario.iniciarSesion(ana, EnumSet.of(PermisoCodigo.CUENTA_PROVEEDOR_VER));
+
+        assertThatThrownBy(() -> reporteService.generar(TipoReporte.DEUDA_PROVEEDORES, null, null))
                 .isInstanceOf(AuthorizationException.class);
     }
 

@@ -19,6 +19,8 @@ import org.gestionComercio.entity.Cliente;
 import org.gestionComercio.entity.Devolucion;
 import org.gestionComercio.entity.Empresa;
 import org.gestionComercio.entity.MovimientoCaja;
+import org.gestionComercio.entity.MovimientoProveedor;
+import org.gestionComercio.entity.Proveedor;
 import org.gestionComercio.entity.ReintegroDevolucion;
 import org.gestionComercio.entity.Usuario;
 import org.gestionComercio.enums.FiltroStock;
@@ -34,6 +36,7 @@ import org.gestionComercio.repository.DevolucionRepository;
 import org.gestionComercio.repository.EmpresaRepository;
 import org.gestionComercio.repository.MovimientoCajaRepository;
 import org.gestionComercio.repository.MovimientoCuentaCorrienteRepository;
+import org.gestionComercio.repository.MovimientoProveedorRepository;
 import org.gestionComercio.repository.ProductoRepository;
 import org.gestionComercio.repository.VentaRepository;
 import org.gestionComercio.security.SesionUsuario;
@@ -48,6 +51,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
@@ -69,6 +73,9 @@ public class ReporteServiceImpl implements ReporteService {
 
     static final String TOTAL = "Total";
 
+    /** Una deuda que vence dentro de estos días se marca como próxima a vencer. */
+    private static final int DIAS_PROXIMA_A_VENCER = 7;
+
     private final VentaRepository ventaRepository;
     private final DetalleVentaRepository detalleVentaRepository;
     private final CompraRepository compraRepository;
@@ -78,6 +85,7 @@ public class ReporteServiceImpl implements ReporteService {
     private final MovimientoCuentaCorrienteRepository movimientoCuentaCorrienteRepository;
     private final ClienteRepository clienteRepository;
     private final DevolucionRepository devolucionRepository;
+    private final MovimientoProveedorRepository movimientoProveedorRepository;
     private final ClienteMapper clienteMapper;
     private final SesionUsuario sesionUsuario;
 
@@ -121,6 +129,7 @@ public class ReporteServiceImpl implements ReporteService {
             case COMPRAS_POR_PROVEEDOR -> comprasPorProveedor(inicio, fin);
             case MOVIMIENTOS_CAJA -> movimientosCaja(inicio, fin);
             case DEUDORES_CUENTA_CORRIENTE -> deudores(ahora.toLocalDate());
+            case DEUDA_PROVEEDORES -> deudaProveedores(ahora.toLocalDate());
         };
 
         String filtros = tipo.isUsaFechas() ? periodo(desde, hasta) : "Situación al " + DateUtils.format(ahora);
@@ -526,6 +535,78 @@ public class ReporteServiceImpl implements ReporteService {
                         de("Total", FormatoDato.IMPORTE)),
                 filas,
                 fila(TOTAL, null, cantidad, total));
+    }
+
+    /** Cada deuda pendiente: las vencidas, las que vencen antes y, al final, las que no tienen vencimiento. */
+    private Contenido deudaProveedores(LocalDate hoy) {
+
+        Map<Long, List<MovimientoProveedor>> porProveedor = movimientoProveedorRepository.findHistorial(null).stream()
+                .collect(Collectors.groupingBy(m -> m.getProveedor().getId()));
+
+        List<Map.Entry<MovimientoProveedor, BigDecimal>> deudas = porProveedor.values().stream()
+                .flatMap(movimientos -> ImputacionProveedor.pendientes(movimientos).entrySet().stream())
+                .filter(d -> d.getValue().signum() > 0)
+                .sorted(Comparator
+                        .comparing((Map.Entry<MovimientoProveedor, BigDecimal> d) -> d.getKey().getVencimiento(),
+                                Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparing(d -> ImputacionProveedor.fecha(d.getKey()))
+                        .thenComparing(d -> d.getKey().getId()))
+                .toList();
+
+        List<List<Object>> filas = new ArrayList<>();
+        BigDecimal vencido = BigDecimal.ZERO;
+        BigDecimal total = BigDecimal.ZERO;
+
+        for (Map.Entry<MovimientoProveedor, BigDecimal> d : deudas) {
+
+            MovimientoProveedor deuda = d.getKey();
+            Proveedor proveedor = deuda.getProveedor();
+            LocalDate vencimiento = deuda.getVencimiento();
+
+            filas.add(fila(proveedor.getRazonSocial(), proveedor.getTelefono(), deuda.getDescripcion(),
+                    ImputacionProveedor.fecha(deuda), vencimiento, situacion(vencimiento, hoy),
+                    deuda.getImporte(), d.getValue()));
+
+            total = total.add(d.getValue());
+
+            if (vencimiento != null && vencimiento.isBefore(hoy)) {
+                vencido = vencido.add(d.getValue());
+            }
+        }
+
+        return new Contenido(
+                List.of(texto("Proveedor"),
+                        texto("Teléfono"),
+                        texto("Detalle"),
+                        de("Fecha", FormatoDato.FECHA),
+                        de("Vencimiento", FormatoDato.FECHA),
+                        texto("Situación"),
+                        de("Importe", FormatoDato.IMPORTE),
+                        de("Falta pagar", FormatoDato.IMPORTE)),
+                filas,
+                fila(TOTAL, null, cantidadDe(deudas.size(), "deuda", "deudas"), null, null,
+                        "Vencido: " + FormatoDato.IMPORTE.formatear(vencido), null, total));
+    }
+
+    /** "Vencida hace 3 días", "Vence hoy", "Próxima a vencer: en 5 días", "Vence en 20 días" o "Sin vencimiento". */
+    static String situacion(LocalDate vencimiento, LocalDate hoy) {
+
+        if (vencimiento == null) {
+            return "Sin vencimiento";
+        }
+
+        long dias = ChronoUnit.DAYS.between(hoy, vencimiento);
+        String cuantos = Math.abs(dias) + (Math.abs(dias) == 1 ? " día" : " días");
+
+        if (dias < 0) {
+            return "Vencida hace " + cuantos;
+        }
+
+        if (dias == 0) {
+            return "Vence hoy";
+        }
+
+        return (dias <= DIAS_PROXIMA_A_VENCER ? "Próxima a vencer: en " : "Vence en ") + cuantos;
     }
 
     private Contenido movimientosCaja(LocalDateTime desde, LocalDateTime hasta) {

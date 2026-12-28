@@ -131,6 +131,8 @@
 
             <Button fx:id="btnCompras" maxWidth="Infinity" styleClass="menu-button" text="Compras" />
 
+            <Button fx:id="btnCuentaProveedor" maxWidth="Infinity" styleClass="menu-button" text="Cuenta de proveedores" />
+
             <Button fx:id="btnReportes" maxWidth="Infinity" styleClass="menu-button" text="Reportes" />
 
             <Button fx:id="btnConfiguracion" maxWidth="Infinity" styleClass="menu-button" text="Configuración" />

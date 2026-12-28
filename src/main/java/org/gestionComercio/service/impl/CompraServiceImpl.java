@@ -10,6 +10,7 @@ import org.gestionComercio.entity.Caja;
 import org.gestionComercio.entity.Compra;
 import org.gestionComercio.entity.DetalleCompra;
 import org.gestionComercio.entity.MovimientoCaja;
+import org.gestionComercio.entity.MovimientoProveedor;
 import org.gestionComercio.entity.Producto;
 import org.gestionComercio.entity.Proveedor;
 import org.gestionComercio.entity.Usuario;
@@ -20,6 +21,7 @@ import org.gestionComercio.enums.FormaPago;
 import org.gestionComercio.enums.OrigenMovimientoInventario;
 import org.gestionComercio.enums.PermisoCodigo;
 import org.gestionComercio.enums.TipoMovimientoCaja;
+import org.gestionComercio.enums.TipoMovimientoProveedor;
 import org.gestionComercio.exception.BusinessException;
 import org.gestionComercio.exception.EntityNotFoundException;
 import org.gestionComercio.exception.ValidationException;
@@ -29,6 +31,7 @@ import org.gestionComercio.mapper.ProveedorMapper;
 import org.gestionComercio.repository.CajaRepository;
 import org.gestionComercio.repository.CompraRepository;
 import org.gestionComercio.repository.MovimientoCajaRepository;
+import org.gestionComercio.repository.MovimientoProveedorRepository;
 import org.gestionComercio.repository.ProductoRepository;
 import org.gestionComercio.repository.ProveedorRepository;
 import org.gestionComercio.security.SesionUsuario;
@@ -68,6 +71,7 @@ public class CompraServiceImpl implements CompraService {
     private final ProductoRepository productoRepository;
     private final CajaRepository cajaRepository;
     private final MovimientoCajaRepository movimientoCajaRepository;
+    private final MovimientoProveedorRepository movimientoProveedorRepository;
     private final InventarioComprobanteService inventarioComprobanteService;
     private final CompraValidator compraValidator;
     private final CompraMapper compraMapper;
@@ -125,6 +129,11 @@ public class CompraServiceImpl implements CompraService {
                     .caja(compra.getCaja())
                     .usuario(usuario)
                     .build());
+        }
+
+        // Una compra sin importe no suma deuda.
+        if (compra.getFormaPago() == FormaPago.CUENTA_CORRIENTE && compra.getTotal().signum() > 0) {
+            movimientoProveedorRepository.save(MovimientoProveedor.compra(compra, referencia, usuario));
         }
 
         return compraMapper.toDto(compra);
@@ -200,6 +209,11 @@ public class CompraServiceImpl implements CompraService {
                     .usuario(usuario)
                     .build());
         }
+
+        // Las compras anteriores a la cuenta de proveedores no sumaron deuda: no hay nada que descontar.
+        movimientoProveedorRepository.findByCompraIdAndTipo(compraId, TipoMovimientoProveedor.COMPRA)
+                .ifPresent(deuda -> movimientoProveedorRepository.save(MovimientoProveedor.anular(deuda,
+                        recortar("Anulación de " + describir(compra) + ": " + motivoAnulacion), usuario)));
 
         compra.setEstadoCompra(EstadoCompra.ANULADA);
         compra.setFechaAnulacion(ahora);
@@ -365,6 +379,11 @@ public class CompraServiceImpl implements CompraService {
             dto.setFecha(LocalDateTime.now());
         }
 
+        // El vencimiento es de lo que queda debiendo.
+        if (dto.getFormaPago() != FormaPago.CUENTA_CORRIENTE) {
+            dto.setFechaVencimiento(null);
+        }
+
         if (dto.getDetalles() == null) {
             dto.setDetalles(new ArrayList<>());
         }
@@ -385,6 +404,7 @@ public class CompraServiceImpl implements CompraService {
                 .fecha(dto.getFecha())
                 .numeroFactura(dto.getNumeroFactura())
                 .formaPago(dto.getFormaPago())
+                .fechaVencimiento(dto.getFechaVencimiento())
                 .estadoCompra(dto.getEstadoCompra())
                 .proveedor(proveedor)
                 .usuario(usuario)

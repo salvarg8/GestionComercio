@@ -391,7 +391,9 @@ final class DatosDePrueba {
                 PermisoCodigo.CUENTA_CORRIENTE_RECARGO,
                 PermisoCodigo.COMPRA_ANULAR,
                 PermisoCodigo.REPORTE_VENTAS, PermisoCodigo.REPORTE_COMPRAS, PermisoCodigo.REPORTE_CAJA,
-                PermisoCodigo.REPORTE_CUENTA_CORRIENTE));
+                PermisoCodigo.CUENTA_PROVEEDOR_VER, PermisoCodigo.CUENTA_PROVEEDOR_REGISTRAR_PAGO,
+                PermisoCodigo.CUENTA_PROVEEDOR_ANULAR,
+                PermisoCodigo.REPORTE_CUENTA_CORRIENTE, PermisoCodigo.REPORTE_CUENTA_PROVEEDOR));
         return permisos;
     }
 

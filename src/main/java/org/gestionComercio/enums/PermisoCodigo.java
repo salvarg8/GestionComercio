@@ -122,6 +122,14 @@ public enum PermisoCodigo {
     COMPRA_CREAR("Compras", "Registrar y recibir compras"),
     COMPRA_ANULAR("Compras", "Anular compras"),
 
+    // Cuenta corriente de proveedores
+    CUENTA_PROVEEDOR_VER("Cuenta de proveedores",
+            "Ver lo que se les debe a los proveedores y los movimientos de sus cuentas"),
+    CUENTA_PROVEEDOR_REGISTRAR_PAGO("Cuenta de proveedores",
+            "Registrar pagos a proveedores (en efectivo, el dinero sale de la caja) y cargar deudas anteriores"),
+    CUENTA_PROVEEDOR_ANULAR("Cuenta de proveedores",
+            "Anular pagos a proveedores y deudas anteriores (el efectivo vuelve a la caja)"),
+
     // Reportes
     REPORTE_VENTAS("Reportes", "Reportes de ventas por período, forma de pago y usuario, y productos más vendidos"),
     REPORTE_INVENTARIO("Reportes", "Reportes de valorización del inventario y de productos con stock bajo o sin stock"),
@@ -129,6 +137,7 @@ public enum PermisoCodigo {
     REPORTE_CAJA("Reportes", "Reporte de movimientos de caja de todos los usuarios"),
     REPORTE_GANANCIA("Reportes", "Reportes de ganancia por producto y por categoría (muestran los costos)"),
     REPORTE_CUENTA_CORRIENTE("Reportes", "Reporte de deudores de cuenta corriente y antigüedad de la deuda"),
+    REPORTE_CUENTA_PROVEEDOR("Reportes", "Reporte de deuda con proveedores, vencida y por vencer"),
 
     // Copias de seguridad
     BACKUP_CREAR("Copias de seguridad", "Crear copias de seguridad de la base de datos"),

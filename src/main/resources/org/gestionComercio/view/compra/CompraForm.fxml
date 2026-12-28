@@ -107,6 +107,23 @@
 
                 </VBox>
 
+                <VBox fx:id="panelVencimiento" spacing="5.0" prefWidth="150" minWidth="150"
+                      visible="false" managed="false">
+
+                    <Label text="Vencimiento"/>
+
+                    <DatePicker fx:id="dpVencimiento"
+                                promptText="Opcional"
+                                maxWidth="Infinity"/>
+
+                    <Label fx:id="lblErrorVencimiento"
+                           styleClass="field-error-label"
+                           wrapText="true"
+                           visible="false"
+                           managed="false"/>
+
+                </VBox>
+
             </HBox>
 
             <HBox spacing="25"

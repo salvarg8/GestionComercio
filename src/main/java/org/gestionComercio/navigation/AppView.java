@@ -189,6 +189,16 @@ public enum AppView {
             PermisoCodigo.CUENTA_CORRIENTE_VER
     ),
 
+    /** Lo que se le debe a un proveedor. Acepta como dato el proveedor (o su ID). */
+    CUENTA_PROVEEDOR(
+            "/org/gestionComercio/view/cuentaproveedor/CuentaProveedor.fxml",
+            "Cuenta de proveedores",
+            NavigationType.CONTENT,
+            WindowMode.MAXIMIZED,
+            false,
+            PermisoCodigo.CUENTA_PROVEEDOR_VER
+    ),
+
     PRODUCTO_LIST(
             "/org/gestionComercio/view/producto/ProductoList.fxml",
             "Productos",
@@ -299,7 +309,8 @@ public enum AppView {
             PermisoCodigo.REPORTE_COMPRAS,
             PermisoCodigo.REPORTE_CAJA,
             PermisoCodigo.REPORTE_GANANCIA,
-            PermisoCodigo.REPORTE_CUENTA_CORRIENTE
+            PermisoCodigo.REPORTE_CUENTA_CORRIENTE,
+            PermisoCodigo.REPORTE_CUENTA_PROVEEDOR
     ),
 
     /** Se ve con EMPRESA_VER; sin EMPRESA_EDITAR el formulario es de sólo lectura. */

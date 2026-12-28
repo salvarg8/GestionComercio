@@ -58,6 +58,12 @@ public class CompraValidator implements Validator<CompraDto> {
         validarEstado(dto.getEstadoCompra(), result);
         validarFecha(dto.getFecha(), result);
 
+        if (dto.getFechaVencimiento() != null && dto.getFecha() != null
+                && dto.getFechaVencimiento().isBefore(dto.getFecha().toLocalDate())) {
+            result.addError("fechaVencimiento", "El vencimiento no puede ser anterior a la compra.");
+        }
+
+
         BigDecimal total = validarDetalles(dto.getDetalles(), result);
 
         if (total != null && total.compareTo(VentaValidator.IMPORTE_MAXIMO) > 0) {

@@ -83,7 +83,14 @@ public enum TipoReporte implements Descriptible {
             "Clientes que deben en cuenta corriente, de la deuda más vieja a la más nueva. La antigüedad "
                     + "se cuenta desde la venta más vieja que el cliente todavía no terminó de pagar. Los "
                     + "clientes al día o con saldo a favor no aparecen.",
-            PermisoCodigo.REPORTE_CUENTA_CORRIENTE, false);
+            PermisoCodigo.REPORTE_CUENTA_CORRIENTE, false),
+
+    DEUDA_PROVEEDORES(
+            "Deuda con proveedores",
+            "Lo que falta pagar de cada compra en cuenta corriente y de cada deuda anterior: primero lo vencido y "
+                    + "después lo que vence antes. Los pagos cubren primero la deuda que vence antes. Los "
+                    + "proveedores al día o con saldo a favor no aparecen.",
+            PermisoCodigo.REPORTE_CUENTA_PROVEEDOR, false);
 
     /** Aparte, porque un enum no puede usar sus propias constantes al crear los valores. */
     private static final class Textos {

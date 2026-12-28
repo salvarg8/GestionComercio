@@ -21,6 +21,7 @@ import org.gestionComercio.enums.EstadoCompra;
 import org.gestionComercio.enums.FormaPago;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -50,6 +51,9 @@ public class Compra extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private FormaPago formaPago;
+
+    /** Hasta cuándo hay que pagarla; opcional y sólo en cuenta corriente. */
+    private LocalDate fechaVencimiento;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "proveedor_id", nullable = false)

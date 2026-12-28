@@ -120,6 +120,9 @@ public class DashboardController extends AbstractController {
     private Button btnCompras;
 
     @FXML
+    private Button btnCuentaProveedor;
+
+    @FXML
     private Button btnReportes;
 
     @FXML
@@ -159,6 +162,7 @@ public class DashboardController extends AbstractController {
         mostrarSiTieneAcceso(btnCaja, AppView.CAJA);
         mostrarSiTieneAcceso(btnVentas, vistaDeVentas());
         mostrarSiTieneAcceso(btnCompras, vistaDeCompras());
+        mostrarSiTieneAcceso(btnCuentaProveedor, AppView.CUENTA_PROVEEDOR);
         mostrarSiTieneAcceso(btnReportes, AppView.REPORTES);
         mostrarSiTieneAcceso(btnConfiguracion, AppView.CONFIGURACION);
 
@@ -197,6 +201,7 @@ public class DashboardController extends AbstractController {
         botonesPorSeccion.put(AppView.CAJA, btnCaja);
         botonesPorSeccion.put(AppView.PUNTO_VENTA, btnVentas);
         botonesPorSeccion.put(AppView.COMPRA_LIST, btnCompras);
+        botonesPorSeccion.put(AppView.CUENTA_PROVEEDOR, btnCuentaProveedor);
         botonesPorSeccion.put(AppView.REPORTES, btnReportes);
         botonesPorSeccion.put(AppView.CONFIGURACION, btnConfiguracion);
         navigator.vistaActualProperty().addListener(new WeakChangeListener<>(alCambiarVista));
@@ -237,6 +242,8 @@ public class DashboardController extends AbstractController {
         btnVentas.setOnAction(e -> navigator.navigate(vistaDeVentas()));
 
         btnCompras.setOnAction(e -> navigator.navigate(vistaDeCompras()));
+
+        btnCuentaProveedor.setOnAction(e -> navigator.navigate(AppView.CUENTA_PROVEEDOR));
 
         btnReportes.setOnAction(e -> navigator.navigate(AppView.REPORTES));
 
@@ -393,7 +400,7 @@ public class DashboardController extends AbstractController {
 
         return switch (vista) {
             case INICIO, ACTUALIZACION_PRECIOS, ETIQUETAS, STOCK_CONSULTA, MOVIMIENTO_HISTORIAL,
-                 CUENTA_CORRIENTE, REPORTES, CONFIGURACION -> vista;
+                 CUENTA_CORRIENTE, CUENTA_PROVEEDOR, REPORTES, CONFIGURACION -> vista;
             case PRODUCTO_LIST, PRODUCTO_FORM -> AppView.PRODUCTO_LIST;
             case CATEGORIA_LIST, CATEGORIA_FORM -> AppView.CATEGORIA_LIST;
             case MARCA_LIST, MARCA_FORM -> AppView.MARCA_LIST;
