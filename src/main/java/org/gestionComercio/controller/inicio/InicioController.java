@@ -33,6 +33,7 @@ import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.CajaService;
 import org.gestionComercio.service.CobroQrService;
 import org.gestionComercio.service.ConfiguracionArcaService;
+import org.gestionComercio.service.ConfiguracionCorreoService;
 import org.gestionComercio.service.ConsultaStockService;
 import org.gestionComercio.service.CopiaExternaService;
 import org.gestionComercio.service.FacturacionElectronicaService;
@@ -188,6 +189,7 @@ public class InicioController extends AbstractController {
     private final LicenciaService licenciaService;
     private final CobroQrService cobroQrService;
     private final CopiaExternaService copiaExternaService;
+    private final ConfiguracionCorreoService configuracionCorreo;
 
     /** Ve las ventas de todas las cajas (VENTA_VER). */
     private boolean veVentasDeTodos;
@@ -376,6 +378,20 @@ public class InicioController extends AbstractController {
                         avisos.add(aviso(texto, "form-warning", "Ver copias", AppView.BACKUP)));
             } catch (RuntimeException e) {
                 ErroresInesperados.registrar("consultar la copia externa para los avisos", e);
+                // Sin aviso.
+            }
+        }
+
+        String email = sesionUsuario.getUsuario().getEmail();
+
+        if (email == null || email.isBlank()) {
+            try {
+                if (configuracionCorreo.habilitado()) {
+                    avisos.add(aviso("Cargue su email en Mi perfil: sin él no puede recuperar la contraseña si la "
+                            + "olvida.", "form-warning", "Ir a Mi perfil", AppView.MI_PERFIL));
+                }
+            } catch (RuntimeException e) {
+                ErroresInesperados.registrar("consultar el correo para los avisos", e);
                 // Sin aviso.
             }
         }

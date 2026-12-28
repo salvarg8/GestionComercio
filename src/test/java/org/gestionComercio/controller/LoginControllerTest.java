@@ -12,6 +12,7 @@ import org.gestionComercio.navigation.Navigator;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.AuthenticationService;
 import org.gestionComercio.service.LicenciaService;
+import org.gestionComercio.service.RecuperacionPasswordService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -26,6 +27,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -101,7 +103,8 @@ class LoginControllerTest {
 
     /** El login con la respuesta de la ventana del cambio obligatorio. */
     private LoginController loginQueResponde(Optional<Usuario> respuesta) {
-        return new LoginController(authenticationService, sesionUsuario, navigator, licenciaService) {
+        return new LoginController(authenticationService, sesionUsuario, navigator, licenciaService,
+                mock(RecuperacionPasswordService.class)) {
             @Override
             Optional<Usuario> pedirPasswordNueva(String username, String password) {
                 return respuesta;

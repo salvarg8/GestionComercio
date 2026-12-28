@@ -127,6 +127,7 @@ public enum PermisoCodigo {
             "Ver los comprobantes pendientes de CAE y reintentar su autorización en ARCA"),
 
     // Cobros con QR
+    CORREO_CONFIGURAR("Configuración", "Configurar la cuenta de correo con que se recupera la contraseña"),
     MERCADO_PAGO_CONFIGURAR("Cobros con QR",
             "Configurar los cobros con QR de Mercado Pago: Access Token, caja y habilitación"),
     COBRO_QR_RESOLVER("Cobros con QR",

@@ -52,6 +52,7 @@ public enum AppView {
             PermisoCodigo.CONFIGURACION_VER,
             PermisoCodigo.FACTURACION_CONFIGURAR,
             PermisoCodigo.MERCADO_PAGO_CONFIGURAR,
+            PermisoCodigo.CORREO_CONFIGURAR,
             PermisoCodigo.USUARIO_VER,
             PermisoCodigo.ROL_VER,
             PermisoCodigo.BACKUP_CREAR,
@@ -435,6 +436,15 @@ public enum AppView {
     ),
 
     /** Cobros con QR de Mercado Pago: habilitación, ambiente, Access Token, caja de esta PC y guía. */
+    CORREO_CONFIG(
+            "/org/gestionComercio/view/correo/CorreoConfig.fxml",
+            "Correo",
+            NavigationType.CONTENT,
+            WindowMode.MAXIMIZED,
+            false,
+            PermisoCodigo.CORREO_CONFIGURAR
+    ),
+
     MERCADO_PAGO_CONFIG(
             "/org/gestionComercio/view/mercadopago/MercadoPagoConfig.fxml",
             "Mercado Pago",

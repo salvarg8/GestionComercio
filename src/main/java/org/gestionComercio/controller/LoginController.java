@@ -18,6 +18,7 @@ import org.gestionComercio.navigation.Navigator;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.AuthenticationService;
 import org.gestionComercio.service.LicenciaService;
+import org.gestionComercio.service.RecuperacionPasswordService;
 import org.gestionComercio.util.dialog.Dialogs;
 import org.springframework.context.annotation.Scope;
 import org.springframework.stereotype.Component;
@@ -50,17 +51,20 @@ public class LoginController extends AbstractController {
     private final SesionUsuario sesionUsuario;
     private final Navigator navigator;
     private final LicenciaService licenciaService;
+    private final RecuperacionPasswordService recuperacionPassword;
 
     public LoginController(
             AuthenticationService authenticationService,
             SesionUsuario sesionUsuario,
             Navigator navigator,
-            LicenciaService licenciaService) {
+            LicenciaService licenciaService,
+            RecuperacionPasswordService recuperacionPassword) {
 
         this.authenticationService = authenticationService;
         this.sesionUsuario = sesionUsuario;
         this.navigator = navigator;
         this.licenciaService = licenciaService;
+        this.recuperacionPassword = recuperacionPassword;
     }
 
     @FXML
@@ -99,6 +103,15 @@ public class LoginController extends AbstractController {
 
             Dialogs.error("No se pudo iniciar sesión", e.getMessage());
         }
+    }
+
+    @FXML
+    private void recuperarPassword() {
+        new RecuperarPasswordDialog(recuperacionPassword, txtUsuario.getText()).mostrar().ifPresent(usuario -> {
+            txtUsuario.setText(usuario);
+            txtPassword.clear();
+            txtPassword.requestFocus();
+        });
     }
 
     /**

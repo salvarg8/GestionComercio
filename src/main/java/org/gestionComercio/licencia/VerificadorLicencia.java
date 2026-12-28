@@ -35,4 +35,9 @@ public class VerificadorLicencia {
         return ClaveLicencia.verificar(clave, clavePublica);
     }
 
+    /** Si el proveedor autorizó con ese código a recuperar la contraseña (ver {@link CodigoSoporte}). */
+    public boolean esCodigoDeSoporte(String codigo, String solicitud, String usuario) {
+        return CodigoSoporte.valido(codigo, solicitud, usuario, clavePublica);
+    }
+
 }

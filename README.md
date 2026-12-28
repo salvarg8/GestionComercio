@@ -622,6 +622,21 @@ java -cp target/classes scripts/licencias/GenerarLicencia.java emitir \
 java -cp target/classes scripts/licencias/GenerarLicencia.java ver licencia_don_jose.lic
 ```
 
+### Recuperar la contraseña de un administrador (herramienta interna)
+
+Si el único administrador olvidó la contraseña y no tiene email o internet, en
+el login usa **¿Olvidó su contraseña? > Pedir ayuda a soporte** y pasa el número
+de solicitud. **Después de confirmar quién lo pide**, se le envía el código que
+devuelve:
+
+```bash
+java -cp target/classes scripts/licencias/CodigoRecuperacion.java \
+     <ruta>/licencias-privada.key K7QX-M2PD-9RTA admin
+```
+
+Sirve una sola vez, sólo para ese usuario y esa solicitud, dentro de las 48
+horas. Se firma con la misma clave privada que las licencias.
+
 La **clave privada** (`licencias-privada.key`) no se versiona ni se distribuye
 (`*.key` y `*.lic` están en `.gitignore`). Hay que guardarla con copia de
 seguridad: sin ella no se pueden emitir licencias que la aplicación acepte. Si
