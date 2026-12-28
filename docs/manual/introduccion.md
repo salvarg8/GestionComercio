@@ -14,14 +14,18 @@ Para empezar a usar el sistema por primera vez, siga el capítulo
 |----------|----------|
 | Primeros pasos | Instalar, ingresar, activar la licencia, cargar los datos de la empresa, crear usuarios |
 | Caja | Abrir la caja, registrar ingresos y retiros, cerrarla |
-| Ventas | Vender en el punto de venta, imprimir, anular, clientes |
+| Ventas | Vender en el punto de venta, combinar pagos, imprimir, devolver, anular, clientes |
+| Presupuestos | Ofrecer precios por un tiempo y convertirlos en venta |
 | Cuenta corriente de clientes | Vender fiado, límite de crédito, ver lo que debe cada cliente, cobrarle, resumen de cuenta y recargos |
-| Productos y precios | Productos, categorías, marcas, proveedores, aumentos de precios y etiquetas |
+| Productos y precios | Productos, categorías, marcas, proveedores, aumentos de precios, importar desde Excel y etiquetas |
+| Promociones | Descuentos, 2x1 y segunda unidad que se aplican solos |
+| Listas de precios | Precios distintos para algunos clientes |
 | Inventario | Consultar el stock, registrar entradas y salidas, ajustes |
 | Compras a proveedores | Registrar la mercadería que entra |
+| Cuenta de proveedores | Lo que se les debe a los proveedores, vencimientos y pagos |
 | Facturación electrónica | Configurar las facturas con CAE de ARCA |
 | Cobrar con QR de Mercado Pago | Cobros con QR que se verifican solos |
-| Reportes | Ventas, inventario, compras y caja, en PDF o Excel |
+| Reportes | Ventas, ganancia, libro IVA, inventario, compras y caja, en PDF o Excel |
 | Copias de seguridad | Guardar y recuperar la información |
 | Preguntas frecuentes | Qué hacer cuando algo no funciona |
 
@@ -40,6 +44,9 @@ Al ingresar se abre la ventana principal:
   **Cerrar sesión** (capítulo **Primeros pasos**).
 - **Inicio:** el resumen del día (ventas, su caja, productos con stock bajo o
   sin stock, ventas de hoy por caja) y accesos rápidos.
+- **Franja "Hay que actualizar el sistema en esta PC":** aparece debajo del
+  encabezado cuando otra PC ya usa una versión más nueva (capítulo **Primeros
+  pasos**, *Instalación*).
 - **Ayuda (F1):** abre este manual. La tecla F1 funciona en cualquier pantalla.
 - **Pie:** la versión del sistema, que conviene informar al pedir soporte.
 

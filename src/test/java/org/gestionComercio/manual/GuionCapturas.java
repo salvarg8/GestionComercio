@@ -9,27 +9,42 @@ import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.DialogPane;
+import javafx.scene.control.Hyperlink;
+import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
 import javafx.scene.control.MenuButton;
 import javafx.scene.control.PasswordField;
+import javafx.scene.control.TableRow;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TextInputControl;
 import javafx.scene.image.PixelReader;
 import javafx.scene.image.WritableImage;
+import javafx.scene.layout.StackPane;
 import javafx.stage.PopupWindow;
 import javafx.stage.Stage;
 import javafx.stage.Window;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.gestionComercio.dto.venta.VentaDto;
+import org.gestionComercio.enums.EstadoVenta;
+import org.gestionComercio.enums.FormaPago;
 import org.gestionComercio.navigation.AppView;
+import org.gestionComercio.navigation.LoadedView;
 import org.gestionComercio.navigation.Navigator;
-import org.gestionComercio.service.AuthenticationService;
+import org.gestionComercio.navigation.ViewLoader;
 import org.gestionComercio.validation.PasswordPolicy;
 import org.springframework.context.ApplicationContext;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import javax.imageio.ImageIO;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -85,6 +100,7 @@ final class GuionCapturas {
 
         cajaYPrimerosMovimientos();
         datos.cargarMovimientos();
+        datos.cargarPrecios();
 
         ventanaPrincipal();
         configuracion();
@@ -92,6 +108,7 @@ final class GuionCapturas {
         ventas();
         cuentaCorriente();
         productos();
+        precios();
         inventario();
         compras();
         facturacion();
@@ -113,18 +130,26 @@ final class GuionCapturas {
                 && ventana.getScene().lookup("#btnIngresar") != null), 60_000, "el login");
         esperar(ESPERA_PANTALLA);
 
-        // Con la contraseña inicial, el login pediría cambiarla.
-        ctx.getBean(AuthenticationService.class)
-                .cambiarPasswordPendiente("admin", PasswordPolicy.INICIAL, "capturas");
-
         fx(() -> {
             this.<TextField>nodo("txtUsuario").setText("admin");
-            this.<PasswordField>nodo("txtPassword").setText("capturas");
+            this.<PasswordField>nodo("txtPassword").setText(PasswordPolicy.INICIAL);
         });
         esperar(300);
         capturar("login", () -> fx(() -> guardar(ventana.getScene().getRoot(), "login")));
 
-        Platform.runLater(() -> this.<Button>nodo("btnIngresar").fire());
+        Window recuperar = abrirDialogo(() -> this.<Hyperlink>nodo("lnkRecuperar").fire());
+        guardarDialogo(recuperar, "recuperar-password");
+        cancelar(recuperar);
+
+        // Con la contraseña inicial, el login pide elegir otra.
+        Window obligatoria = abrirDialogo(() -> this.<Button>nodo("btnIngresar").fire());
+        fx(() -> {
+            escribir(obligatoria, 0, "capturas");
+            escribir(obligatoria, 1, "capturas");
+        });
+        esperar(300);
+        guardarDialogo(obligatoria, "password-obligatoria");
+        aceptar(obligatoria);
 
         esperarHasta(() -> fx(() -> ventana.getScene().lookup("#contentPane") != null), 60_000, "la ventana principal");
         esperar(ESPERA_PANTALLA);
@@ -166,6 +191,8 @@ final class GuionCapturas {
         pantalla("configuracion-sistema");
 
         navegar(AppView.LICENCIA);
+        // El manual es público: no se muestra el código real de la PC donde se sacan las capturas.
+        fx(() -> escribir("txtCodigoEquipo", "A1B2-C3D4-E5F6-7890"));
         pantalla("licencia");
 
         navegar(AppView.USUARIO_LIST);
@@ -199,7 +226,24 @@ final class GuionCapturas {
         navegar(AppView.MERCADO_PAGO_CONFIG);
         pantalla("mercadopago-config");
 
+        navegar(AppView.CORREO_CONFIG);
+        fx(() -> {
+            this.<CheckBox>nodo("chkHabilitada").setSelected(true);
+            escribir("txtServidor", "smtp.gmail.com");
+            escribir("txtUsuario", "almacendonpedro@gmail.com");
+            escribir("txtClave", "de-ejemplo");
+            escribir("txtRemitente", "almacendonpedro@gmail.com");
+            escribir("txtDestinatario", "admin@mialmacen.com.ar");
+        });
+        pantalla("correo-config");
+
         navegar(AppView.BACKUP);
+        // Tampoco sus carpetas, que llevan el nombre del usuario de Windows.
+        fx(() -> {
+            escribir("txtCarpeta", "E:\\Copias");
+            this.<Label>nodo("lblAutomaticas").setText("Esta PC hace una copia por día y otra después de cada cierre de "
+                    + "caja, y conserva las últimas 14. Carpeta: C:\\ProgramData\\GestionComercio\\backups");
+        });
         pantalla("backup");
     }
 
@@ -247,7 +291,7 @@ final class GuionCapturas {
     private void ventas() {
 
         navegar(AppView.PUNTO_VENTA);
-        for (String codigo : List.of("BEB-001", "BEB-001", "ALM-004", "LAC-001", "GOL-001")) {
+        for (String codigo : List.of("BEB-001", "BEB-001", "ALM-004", "LAC-001", "GOL-001", "GOL-001")) {
             fx(() -> escribir("txtBuscar", datos.producto(codigo).getCodigoBarras()));
             pulsar("btnAgregar");
         }
@@ -277,15 +321,43 @@ final class GuionCapturas {
         Window confirmar = abrirDialogo(() -> this.<Button>nodo("btnConfirmar").fire());
         guardarDialogo(confirmar, "confirmar-venta");
         cancelar(confirmar);
+
+        Window combinar = abrirDialogo(() -> this.<Button>nodo("btnCombinar").fire());
+        fx(() -> {
+            escribir(combinar, 0, "5000");
+            botonDeDialogo(combinar, "Agregar").fire();
+        });
+        esperar(300);
+        guardarDialogo(combinar, "pago-combinado");
+        cancelar(combinar);
+
+        Window presupuesto = abrirDialogo(() -> this.<Button>nodo("btnGuardarPresupuesto").fire());
+        guardarDialogo(presupuesto, "guardar-presupuesto");
+        cancelar(presupuesto);
+
         Window vaciar = abrirDialogo(() -> this.<Button>nodo("btnVaciar").fire());
         aceptar(vaciar);
 
         navegar(AppView.VENTA_LIST);
         pantalla("ventas-listado");
 
-        Window detalle = abrirDialogo(() -> botonDeFila("tblVentas", "Ver detalle").fire());
+        Window detalle = abrirDialogo(() -> botonDeFila("tblVentas", "Ver detalle",
+                fila -> fila instanceof VentaDto v && v.getFormaPago() == FormaPago.EFECTIVO
+                        && v.getEstadoVenta() != EstadoVenta.ANULADA).fire());
         guardarDialogo(detalle, "venta-detalle");
-        cancelar(detalle);
+        Window devolver = abrirDialogo(() -> botonDeDialogo(detalle, "Devolver productos").fire());
+        fx(() -> {
+            escribir(devolver, 0, "1");
+            escribir(devolver, camposDeTexto(devolver).size() - 1, "Envase dañado");
+        });
+        esperar(300);
+        guardarDialogo(devolver, "devolucion");
+        cancelar(devolver);
+        cerrarDialogos();
+
+        navegar(AppView.PRESUPUESTO_LIST);
+        pantalla("presupuestos");
+        navegar(AppView.VENTA_LIST);
 
         Window anular = abrirDialogo(() -> botonDeFila("tblVentas", "Anular").fire());
         fx(() -> escribir(anular, 0, "Error en la carga: se cobró dos veces"));
@@ -384,6 +456,8 @@ final class GuionCapturas {
         });
         pantalla("producto-form");
 
+        importar();
+
         navegar(AppView.PROVEEDOR_FORM);
         fx(() -> {
             escribir("txtRazonSocial", "Mayorista La Esquina S.A.");
@@ -411,6 +485,84 @@ final class GuionCapturas {
         fx(() -> this.<TableView<?>>nodo("tblProductos").getSelectionModel().selectAll());
         pulsar("btnAgregar");
         pantalla("etiquetas");
+    }
+
+    /** La vista previa de una planilla con productos nuevos, uno que se actualiza y un error. */
+    private void importar() {
+
+        navegar(AppView.IMPORTACION_PRODUCTOS);
+
+        try {
+            Path carpeta = Files.createTempDirectory("capturas-planilla");
+            Path planilla = carpeta.resolve("Productos.xlsx");
+            try (XSSFWorkbook libro = new XSSFWorkbook(); OutputStream salida = Files.newOutputStream(planilla)) {
+                Sheet hoja = libro.createSheet("Productos");
+                fila(hoja, "Código", "Nombre", "Categoría", "Marca", "Proveedor", "Precio de compra",
+                        "Precio de venta", "Stock inicial");
+                fila(hoja, "ALM-005", "Azúcar 1 kg", "Almacén", "Marolio", "Distribuidora del Centro S.A.",
+                        900.0, 1290.0, 20.0);
+                fila(hoja, "ALM-006", "Harina 000 1 kg", "Almacén", "Marolio", "Distribuidora del Centro S.A.",
+                        650.0, 990.0, 30.0);
+                fila(hoja, "ALM-001", "", "", "", "", 1050.0, 1550.0);
+                fila(hoja, "ALM-007", "Polenta 500 g", "Almacén", "Marolio", "Distribuidora del Centro S.A.");
+                libro.write(salida);
+            }
+
+            // El botón abre el explorador de archivos de Windows, que no se puede manejar desde acá.
+            LoadedView vista = fx(() -> ctx.getBean(ViewLoader.class).load(AppView.IMPORTACION_PRODUCTOS));
+            fx(() -> {
+                this.<StackPane>nodo("contentPane").getChildren().setAll(vista.root());
+            });
+            Platform.runLater(() -> ReflectionTestUtils.invokeMethod(vista.controller(), "abrir", planilla));
+            esperar(3000);
+            pantalla("importar-productos");
+            Files.deleteIfExists(planilla);
+            Files.deleteIfExists(carpeta);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static void fila(Sheet hoja, Object... valores) {
+        Row fila = hoja.createRow(hoja.getPhysicalNumberOfRows());
+        for (int i = 0; i < valores.length; i++) {
+            if (valores[i] instanceof Double numero) {
+                fila.createCell(i).setCellValue(numero);
+            } else {
+                fila.createCell(i).setCellValue(valores[i].toString());
+            }
+        }
+    }
+
+    private void precios() {
+
+        navegar(AppView.PROMOCION_LIST);
+        pantalla("promociones");
+
+        navegar(AppView.PROMOCION_FORM);
+        fx(() -> {
+            escribir("txtNombre", "3x2 en gaseosas");
+            elegir("cmbTipo", "Lleva y paga");
+            escribir("txtLleva", "3");
+            escribir("txtPaga", "2");
+            elegir("cmbAlcance", "Categoría");
+        });
+        esperar(400);
+        fx(() -> elegir("cmbElegido", "Bebidas"));
+        pantalla("promocion-form");
+
+        navegar(AppView.LISTA_PRECIO_LIST);
+        pantalla("listas-precios");
+
+        navegar(AppView.LISTA_PRECIO_FORM);
+        fx(() -> {
+            escribir("txtNombre", "Revendedores");
+            escribir("txtPorcentaje", "-10");
+            elegir("cmbProducto", "Yerba mate");
+            escribir("txtPrecio", "3800");
+        });
+        pulsar("btnAgregar");
+        pantalla("lista-precio-form");
     }
 
     private void inventario() {
@@ -462,6 +614,17 @@ final class GuionCapturas {
         }
         fx(() -> this.<CheckBox>nodo("chkActualizarPrecios").setSelected(true));
         pantalla("compra-form");
+
+        navegar(AppView.CUENTA_PROVEEDOR);
+        fx(() -> elegir("cmbProveedor", "Bebidas"));
+        esperar(800);
+        pantalla("cuenta-proveedor");
+
+        Window pago = abrirDialogo(() -> this.<Button>nodo("btnRegistrarPago").fire());
+        fx(() -> escribir(pago, 0, "18000"));
+        esperar(300);
+        guardarDialogo(pago, "pago-proveedor");
+        cancelar(pago);
     }
 
     private void facturacion() {
@@ -732,25 +895,53 @@ final class GuionCapturas {
         if (dialogo == null) {
             return;
         }
-        List<TextInputControl> campos = dialogo.getScene().getRoot().lookupAll(".text-input").stream()
-                .filter(n -> n instanceof TextInputControl && n.isVisible() && !((TextInputControl) n).isDisabled()
-                        && ((TextInputControl) n).isEditable())
-                .map(n -> (TextInputControl) n)
-                .toList();
-        if (indice < campos.size()) {
+        List<TextInputControl> campos = camposDeTexto(dialogo);
+        if (indice >= 0 && indice < campos.size()) {
             campos.get(indice).setText(texto);
         }
     }
 
+    /** Los campos que se pueden escribir en un diálogo, en orden. En el hilo de JavaFX. */
+    private static List<TextInputControl> camposDeTexto(Window dialogo) {
+        return dialogo.getScene().getRoot().lookupAll(".text-input").stream()
+                .filter(n -> n instanceof TextInputControl && n.isVisible() && !((TextInputControl) n).isDisabled()
+                        && ((TextInputControl) n).isEditable())
+                .map(n -> (TextInputControl) n)
+                .toList();
+    }
+
+    /** Un botón de un diálogo, por su texto. En el hilo de JavaFX. */
+    private static Button botonDeDialogo(Window dialogo, String texto) {
+        return dialogo.getScene().getRoot().lookupAll(".button").stream()
+                .filter(n -> n instanceof Button b && texto.equals(b.getText()))
+                .map(n -> (Button) n)
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("El diálogo no tiene el botón \"" + texto + "\"."));
+    }
+
     /** El botón de acción (por su tooltip) de la primera fila de la tabla que lo tenga. En el hilo de JavaFX. */
     private Button botonDeFila(String tablaId, String tooltip) {
+        return botonDeFila(tablaId, tooltip, Objects::nonNull);
+    }
+
+    /** @param cual qué elemento de la tabla tiene que mostrar la fila */
+    private Button botonDeFila(String tablaId, String tooltip, Predicate<Object> cual) {
         TableView<?> tabla = nodo(tablaId);
         return tabla.lookupAll(".btn-icon").stream()
                 .filter(n -> n instanceof Button b && b.getTooltip() != null && tooltip.equals(b.getTooltip().getText())
-                        && b.isVisible())
+                        && b.isVisible() && cual.test(elementoDeFila(b)))
                 .map(n -> (Button) n)
                 .min((a, b) -> Double.compare(a.localToScene(0, 0).getY(), b.localToScene(0, 0).getY()))
                 .orElseThrow(() -> new IllegalStateException("No hay un botón \"" + tooltip + "\" en #" + tablaId));
+    }
+
+    private static Object elementoDeFila(Node nodo) {
+        for (Node n = nodo; n != null; n = n.getParent()) {
+            if (n instanceof TableRow<?> fila) {
+                return fila.getItem();
+            }
+        }
+        return null;
     }
 
     // ------------------------------------------------------------------

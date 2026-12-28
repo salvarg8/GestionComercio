@@ -4,7 +4,7 @@ Este capítulo lleva de la instalación a la primera venta. Se hace una sola vez
 normalmente con quien le instala el sistema.
 
 1. Instalar el sistema en el servidor y en cada terminal.
-2. Ingresar con el usuario administrador y cambiar su contraseña.
+2. Ingresar con el usuario administrador y elegir su contraseña.
 3. Revisar la licencia.
 4. Cargar los datos de la empresa.
 5. Ajustar los parámetros del sistema y elegir la impresora de cada PC.
@@ -12,6 +12,10 @@ normalmente con quien le instala el sistema.
 7. Cargar los productos (capítulo **Productos y precios**).
 8. Si factura con CAE, configurar la facturación electrónica (capítulo
    **Facturación electrónica**).
+9. Configurar la copia de seguridad fuera de la PC (capítulo **Copias de
+   seguridad**).
+10. Opcional: configurar el correo, para que cada usuario pueda recuperar su
+    contraseña (ver *Correo*).
 
 ## Instalación
 
@@ -31,6 +35,11 @@ pregunta el tipo de instalación:
 - Para **actualizar** a una versión nueva, ejecute el instalador nuevo en cada
   PC (primero en el servidor, y antes haga una copia de seguridad). No
   pregunta nada y conserva la información.
+- Actualice **todas las PC juntas**. Las que queden con una versión anterior
+  muestran la franja **Hay que actualizar el sistema en esta PC**: se puede
+  seguir trabajando, pero instale cuanto antes la misma versión. Si la versión
+  nueva cambió la base de datos, una PC sin actualizar puede no abrir el sistema,
+  y un mensaje lo explica.
 
 Si al abrir el sistema aparece la pantalla **No se puede conectar con la base de
 datos**, vea *El sistema no se conecta con la base de datos* en **Preguntas
@@ -46,8 +55,49 @@ frecuentes**.
 3. Presione **Ingresar** (o Enter).
 
 En una instalación nueva, el usuario es **admin** y la contraseña **admin123**.
-**Cámbiela apenas ingrese**: cualquiera que conozca la contraseña inicial
-podría entrar como administrador.
+Al ingresar, el sistema pide elegir otra.
+
+### Elegir una contraseña nueva al ingresar
+
+La primera vez que ingresa con la contraseña inicial, o con una que le asignó un
+administrador, se abre la ventana **Elija una contraseña nueva**:
+
+![Elegir una contraseña nueva al ingresar](img/password-obligatoria.png)
+
+1. Escriba dos veces una contraseña que sólo usted conozca (mínimo 6
+   caracteres). **admin123** no se acepta.
+2. Presione **Cambiar e ingresar**.
+
+Si cancela, no se ingresa. Un encargado que todavía no eligió la suya tampoco
+puede autorizar retiros de caja ni ventas que superan el límite de crédito.
+
+### Si olvidó su contraseña
+
+Hace falta que el comercio tenga configurado el correo (ver *Correo*) y que
+usted haya cargado su **Email** en **Mi perfil**.
+
+1. En la pantalla de ingreso, presione **¿Olvidó su contraseña?**
+2. Escriba su **Usuario** y presione **Enviar código**.
+3. Revise su email, también el correo no deseado, y escriba el **Código
+   recibido**. Vence a los 15 minutos y sirve una sola vez.
+4. Escriba dos veces la contraseña nueva y presione **Cambiar contraseña**.
+5. Ingrese con la contraseña nueva.
+
+![Recuperar la contraseña](img/recuperar-password.png)
+
+El sistema responde lo mismo aunque el usuario no exista, esté inactivo o no
+tenga email: si el código no llega, revise que haya escrito bien su usuario.
+Para pedir otro código, espere un minuto; el anterior deja de servir.
+
+**Sin email o sin internet,** pídale a un administrador que le asigne una
+contraseña nueva (ver *Usuarios y roles*). Si usted es el único administrador:
+
+1. En la misma ventana, escriba su usuario y presione **Pedir ayuda a soporte**.
+2. Pásele a soporte su usuario y el **Número de solicitud**, que vale por 48
+   horas. No le pase ninguna contraseña.
+3. **Deje la ventana abierta**: si la cierra, hay que pedir otro número.
+4. Escriba el **Código que le dio soporte**, elija la contraseña nueva y presione
+   **Cambiar contraseña**.
 
 ### El botón de perfil
 
@@ -68,6 +118,10 @@ En **Mi perfil** cada usuario carga su **Teléfono** y su **Email** (los dos
 son opcionales) y presiona **Guardar**. Para borrar uno, déjelo vacío y
 guarde.
 
+Cargue su **Email**: ahí llega el código para recuperar la contraseña si la
+olvida. Si el comercio tiene configurado el correo, Inicio se lo recuerda
+mientras le falte.
+
 ![Mi perfil](img/mi-perfil.png)
 
 El nombre, el usuario, el documento y el rol se ven pero no se pueden cambiar
@@ -82,8 +136,7 @@ presione **Cambiar contraseña**.
 
 ![Cambiar contraseña](img/cambiar-password.png)
 
-Si un empleado olvida su contraseña, un administrador le asigna una nueva
-desde **Configuración › Usuarios y roles** (ver más abajo).
+Si la olvidó, vea *Si olvidó su contraseña*, más arriba.
 
 ### Cerrar sesión
 
@@ -161,11 +214,34 @@ reiniciar.
 | Forma de pago por defecto | La que aparece elegida en cada venta nueva. |
 | Comprobante por defecto | Factura electrónica (si está habilitada), ticket o remito. |
 | Redondeo del total | Redondea el total de cada venta hacia abajo (a los 10 centavos, al peso, a los 10 o 100 pesos). La diferencia se registra como descuento. |
+| Balanza | Lee en el punto de venta las etiquetas que imprime la balanza (ver abajo). |
 | Permitir vender sin stock | Valor que se propone al crear un producto. |
 | Unidad de medida por defecto | Valor que se propone al crear un producto. |
 | Formato del ticket | Térmico de 58 u 80 mm, o A4. Las facturas y los remitos salen en A4. |
 | Imprimir el logo de la empresa | Si se imprime el logo cargado en **Empresa**. |
 | Texto al pie de los comprobantes | Horario, redes, política de cambios. |
+
+### Balanza
+
+Si la balanza del comercio imprime etiquetas con código de barras, el punto de
+venta puede leerlas y cargar el producto con su peso o su importe:
+
+1. Tilde **Leer en el punto de venta las etiquetas que imprime la balanza**.
+2. Con el manual de la balanza o una etiqueta impresa a mano, elija con qué
+   números **empieza** la etiqueta, en qué dígito empieza el código del producto,
+   cuántos dígitos tienen el código y el valor, y si **El valor es** el peso o el
+   importe.
+3. Compare la etiqueta de ejemplo que muestra la pantalla con una real.
+4. Presione **Guardar**.
+5. En cada producto que se pesa, cargue su **Código de balanza** (capítulo
+   **Productos y precios**).
+
+Antes de usarlo con clientes, escanee una etiqueta real y verifique el peso o el
+importe.
+
+> Si la etiqueta trae el **importe**, el precio cargado en la balanza tiene que
+> ser el mismo que en el sistema. Si no, se cobra lo que dice la etiqueta pero se
+> descuenta del stock un peso equivocado.
 
 ### Impresora de esta PC
 
@@ -184,6 +260,29 @@ categorías típicas del rubro (almacén, kiosco, verdulería, ferretería,
 librería, indumentaria, perfumería…) y propone su unidad de medida para los
 productos nuevos. Elija el rubro y presione **Cargar datos iniciales**. No
 duplica categorías que ya existan.
+
+## Correo
+
+En **Configuración › Correo** se carga la cuenta de email del comercio desde la
+que el sistema envía los códigos para recuperar la contraseña. Vale para todas
+las PC.
+
+![Configuración del correo](img/correo-config.png)
+
+1. Tilde **Permitir recuperar la contraseña por email**.
+2. Complete el **Servidor de correo (SMTP)**, la **Seguridad** y el **Puerto**
+   que indica su servicio de correo. Para Gmail: `smtp.gmail.com`, STARTTLS y
+   587.
+3. Escriba el **Usuario de la cuenta** y su contraseña. Gmail y otros servicios
+   no aceptan la habitual: cree una **contraseña de aplicación** en la
+   configuración de seguridad de esa cuenta.
+4. En **Remitente**, escriba la dirección desde la que salen los mensajes.
+5. En **Enviar una prueba**, escriba su email, presione **Enviar prueba** y
+   verifique que llegue.
+6. Presione **Guardar**.
+
+La contraseña se guarda cifrada. Si después se cambia la clave de conexión con la
+base de datos, hay que volver a cargarla.
 
 ## Usuarios y roles
 
@@ -226,5 +325,6 @@ Para crear un rol:
 
 Para cambiarle la contraseña a un usuario (por ejemplo, si la olvidó), edítelo
 con el botón del lápiz y escriba la nueva en **Nueva contraseña**; si la deja
-en blanco, conserva la actual. Para que alguien deje de ingresar, cambie su
+en blanco, conserva la actual. La próxima vez que ese usuario ingrese, el
+sistema le pide que elija una propia. Para que alguien deje de ingresar, cambie su
 **Estado** a Inactivo.

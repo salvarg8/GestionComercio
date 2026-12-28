@@ -159,6 +159,10 @@ la caja y el importe se **descuenta de la deuda** del cliente. Si el cliente
 ya había pagado algo de esa compra, ese dinero no se pierde: cubre sus otras
 compras pendientes o le queda como **saldo a favor**.
 
+Si devuelve sólo algunos productos, use **Devolver productos** (capítulo
+**Ventas**, *Devolver o cambiar productos*): lo devuelto se descuenta de la deuda
+de la misma forma.
+
 ## Resumen de cuenta
 
 El **resumen de cuenta** es el estado de cuenta para entregarle al cliente:

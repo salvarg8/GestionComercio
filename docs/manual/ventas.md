@@ -86,6 +86,19 @@ Las unidades que se pueden escribir son **kg**, **g**, **l**, **ml**, **m** y
 **cm**, siempre de la misma clase que la del producto: a un producto por kilo
 no se le pueden indicar mililitros.
 
+### Etiquetas de la balanza
+
+Si está configurado (capítulo **Primeros pasos**, *Balanza*), escanee la etiqueta
+que imprimió la balanza y el producto se agrega sin escribir nada:
+
+- **Etiqueta con peso:** agrega ese peso. Si el producto ya está en la venta, lo
+  suma.
+- **Etiqueta con importe:** cada etiqueta es un renglón que vale lo que dice. Si
+  después cambia la cantidad a mano, pasa a valer cantidad por precio.
+
+Si la etiqueta no sirve (mal leída o sin un producto con ese código), el sistema
+muestra el motivo y no agrega nada.
+
 ### Modificar la venta
 
 - **Cambiar la cantidad:** seleccione el renglón y presione **F3**, o use las
@@ -99,6 +112,10 @@ Por defecto la venta es a **Consumidor final**. Para venderle a un cliente
 cargado, use el campo **Cliente** (**F4**) y escriba parte de su nombre o
 documento. El cliente es necesario para emitir factura A, para vender en
 cuenta corriente o para identificar al comprador en ventas grandes.
+
+Si el cliente tiene una **lista de precios**, los precios ya cargados se
+recalculan y la pantalla muestra qué lista se usa (capítulo **Listas de
+precios**).
 
 ### Comprobante
 
@@ -126,6 +143,33 @@ caja y queda **Pendiente** hasta que la pague; si el cliente tenía saldo a
 favor que la cubre, queda **Pagada**. Ver el capítulo **Cuenta corriente de
 clientes**.
 
+### Combinar formas de pago
+
+Para cobrar una venta con más de una forma de pago (por ejemplo, parte en
+efectivo y parte con tarjeta):
+
+1. Presione **Combinar formas de pago** (**F10**).
+2. Elija la primera forma de pago, escriba su importe y presione **Agregar**.
+3. Repita con las demás. El sistema propone siempre lo que falta cubrir.
+4. Si hay una parte en efectivo, escriba con cuánto paga para ver el **Vuelto**.
+5. Con el total cubierto, presione **Registrar venta**.
+
+![Combinar formas de pago](img/pago-combinado.png)
+
+- Sólo la parte en efectivo suma a la caja.
+- El QR de Mercado Pago y la cuenta corriente **no se combinan** con otras formas
+  de pago.
+- El comprobante, el detalle y el reporte por forma de pago muestran cada parte.
+- Si la venta se anula, a la caja vuelve sólo la parte en efectivo; el sistema
+  indica cuánto devolver por fuera.
+
+### Promociones
+
+Las promociones vigentes se aplican solas: aparecen debajo del producto, con lo
+que descuentan (capítulo **Promociones**). Si el sistema avisa que **cambió una
+promoción o un precio** mientras cargaba la venta, revise el total y confirme de
+nuevo.
+
 ### Descuento
 
 En **Descuento ($)** (**F6**) se escribe un descuento en pesos sobre el total.
@@ -146,11 +190,14 @@ se suma al descuento.
 | **F7** | Paga con (efectivo) |
 | **F8** | Vaciar la venta |
 | **F9** | Elegir el comprobante |
+| **F10** | Combinar formas de pago |
+| **F11** | Guardar como presupuesto |
 | **F12** | Confirmar la venta |
 
 ### Avisos del punto de venta
 
-- **No tiene una caja abierta:** presione **Ir a la caja** y ábrala.
+- **No tiene una caja abierta:** presione **Ir a la caja** y ábrala. Para hacer
+  un presupuesto no hace falta: presione **Armar un presupuesto**.
 - **Retire dinero de la caja:** la caja llegó al monto máximo de efectivo.
   Registre un retiro (capítulo **Caja**).
 - **Caja bloqueada:** se superó el límite de ventas después de alcanzar el
@@ -183,6 +230,51 @@ la factura electrónica.
 
 Si una venta en cuenta corriente superó el límite de crédito del cliente, el
 detalle muestra quién la autorizó (**Límite superado, autorizó**).
+
+## Devolver o cambiar productos
+
+Para devolver **algunos** productos de una venta, o cambiarlos por otros, sin
+anularla entera:
+
+1. En el listado de ventas, presione **Ver detalle** y después **Devolver
+   productos**.
+2. Escriba cuánto se **devuelve** de cada producto, o presione **Devolver todo lo
+   que queda**.
+3. Destilde **Vuelve al stock** en los productos que no se pueden volver a vender.
+4. Escriba el **Motivo**.
+5. Elija qué hacer con el importe:
+   - **Devolver el importe**, o
+   - **Cambio: usarlo en una venta nueva**.
+6. Revise lo que le corresponde al cliente y presione **Registrar devolución**.
+
+![Devolver productos de una venta](img/devolucion.png)
+
+El importe tiene en cuenta los descuentos de la venta. El dinero vuelve en lo
+mismo que se pagó:
+
+- **Efectivo:** sale de la caja.
+- **Cuenta corriente:** se descuenta de la deuda; si ya estaba pagada, queda
+  saldo a favor.
+- **QR de Mercado Pago:** se reembolsa esa parte por Mercado Pago. Si no se pudo
+  confirmar, use **Consultar el reembolso** o **Pedir el reembolso** en el
+  detalle de la venta.
+- **Tarjeta, transferencia y Mercado Pago sin QR:** se devuelve por fuera del
+  sistema.
+
+Si la venta tenía factura, se emite una **nota de crédito** por lo devuelto. Para
+devolver, la factura tiene que estar autorizada por ARCA.
+
+### Usar un cambio en otra venta
+
+Al registrar un cambio se abre el punto de venta con el importe ya a favor: cargue
+los productos nuevos y cobre la diferencia, si la hay. Para usarlo más tarde, en
+**Combinar formas de pago** (**F10**) escriba el **N° de devolución** y presione
+**Usar devolución**. Lo que sobra sigue disponible. No se combina con QR ni con
+cuenta corriente, y no se ofrece en ventas hechas en cuenta corriente.
+
+> Una venta con devoluciones ya **no se puede anular**: devuelva lo que queda.
+
+Hace falta el permiso **Registrar devoluciones y cambios de productos vendidos**.
 
 ## Anular una venta
 

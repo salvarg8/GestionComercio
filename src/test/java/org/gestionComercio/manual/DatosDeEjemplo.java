@@ -7,14 +7,18 @@ import org.gestionComercio.dto.compra.DetalleCompraDto;
 import org.gestionComercio.dto.configuracion.ConfiguracionDto;
 import org.gestionComercio.dto.cuentacorriente.PagoCuentaCorrienteDto;
 import org.gestionComercio.dto.empresa.EmpresaDto;
+import org.gestionComercio.dto.listaprecio.ListaPrecioDto;
+import org.gestionComercio.dto.listaprecio.PrecioFijoDto;
 import org.gestionComercio.dto.marca.MarcaDto;
 import org.gestionComercio.dto.permiso.PermisoDto;
 import org.gestionComercio.dto.producto.ProductoDto;
+import org.gestionComercio.dto.promocion.PromocionDto;
 import org.gestionComercio.dto.proveedor.ProveedorDto;
 import org.gestionComercio.dto.rol.RolDto;
 import org.gestionComercio.dto.usuario.UsuarioDto;
 import org.gestionComercio.dto.venta.DetalleVentaDto;
 import org.gestionComercio.dto.venta.VentaDto;
+import org.gestionComercio.enums.AlcancePromocion;
 import org.gestionComercio.enums.AlicuotaIVA;
 import org.gestionComercio.enums.CondicionIVA;
 import org.gestionComercio.enums.EstadoUsuario;
@@ -25,6 +29,7 @@ import org.gestionComercio.enums.Rubro;
 import org.gestionComercio.enums.TipoComprobante;
 import org.gestionComercio.enums.TipoDocumento;
 import org.gestionComercio.enums.TipoMovimientoCaja;
+import org.gestionComercio.enums.TipoPromocion;
 import org.gestionComercio.enums.UnidadMedida;
 import org.gestionComercio.service.CajaService;
 import org.gestionComercio.service.CategoriaService;
@@ -32,11 +37,15 @@ import org.gestionComercio.service.ClienteService;
 import org.gestionComercio.service.CompraService;
 import org.gestionComercio.service.ConfiguracionService;
 import org.gestionComercio.service.CuentaCorrienteService;
+import org.gestionComercio.service.CuentaProveedorService;
 import org.gestionComercio.service.EmpresaService;
 import org.gestionComercio.service.InventarioService;
+import org.gestionComercio.service.ListaPrecioService;
 import org.gestionComercio.service.MarcaService;
 import org.gestionComercio.service.PermisoService;
+import org.gestionComercio.service.PresupuestoService;
 import org.gestionComercio.service.ProductoService;
+import org.gestionComercio.service.PromocionService;
 import org.gestionComercio.service.ProveedorService;
 import org.gestionComercio.service.RolService;
 import org.gestionComercio.service.UsuarioService;
@@ -109,12 +118,53 @@ final class DatosDeEjemplo {
                 .build());
         vender(FormaPago.CUENTA_CORRIENTE, "Fernández", renglon("ALM-004", 1), renglon("LAC-001", 2));
 
+        // Lo que se le debe a un proveedor: una compra por vencer, una deuda anterior y un pago parcial.
+        Long proveedor = proveedores.get("Bebidas Córdoba");
+        ctx.getBean(CompraService.class).registrar(CompraDto.builder()
+                .fecha(LocalDateTime.now().minusDays(1))
+                .proveedorId(proveedor)
+                .numeroFactura("A-0002-00004410")
+                .formaPago(FormaPago.CUENTA_CORRIENTE)
+                .fechaVencimiento(LocalDate.now().plusDays(15))
+                .detalles(List.of(DetalleCompraDto.builder().productoId(productos.get("BEB-001").getId())
+                        .cantidad(new BigDecimal("24")).precioCompra(new BigDecimal("1850")).build()))
+                .build());
+        CuentaProveedorService cuenta = ctx.getBean(CuentaProveedorService.class);
+        cuenta.registrarDeudaAnterior(proveedor, new BigDecimal("38000"), LocalDate.now().minusDays(5),
+                "Factura A-0002-00004102");
+        cuenta.registrarPago(proveedor, new BigDecimal("20000"), FormaPago.TRANSFERENCIA, "Transferencia 88120");
+
+        ctx.getBean(PresupuestoService.class).guardar(VentaDto.builder()
+                .clienteId(cliente("González"))
+                .descuento(BigDecimal.ZERO)
+                .detalles(detalles(renglon("ALM-001", 20), renglon("ALM-003", 10)))
+                .build(), LocalDate.now().plusDays(15), "Entrega en 48 horas");
+
         InventarioService inventario = ctx.getBean(InventarioService.class);
         inventario.ajustarStock(productos.get("LAC-002").getId(), new BigDecimal("3"),
                 MotivoAjusteInventario.VENCIMIENTO, "Yogures vencidos");
         inventario.ajustarStock(productos.get("FIA-002").getId(), BigDecimal.ZERO,
                 MotivoAjusteInventario.RECUENTO, null);
         inventario.registrarEntrada(productos.get("GOL-002").getId(), new BigDecimal("6"), "Devolución de cliente");
+    }
+
+    /** Promociones y listas de precios: después de las ventas de ejemplo, que se cobran al precio de venta. */
+    void cargarPrecios() {
+
+        PromocionService promociones = ctx.getBean(PromocionService.class);
+        promociones.guardar(PromocionDto.builder().nombre("2x1 en alfajores").tipo(TipoPromocion.LLEVA_PAGA)
+                .lleva(2).paga(1).alcance(AlcancePromocion.PRODUCTO).alcanceId(productos.get("GOL-001").getId())
+                .desde(LocalDate.now()).hasta(LocalDate.now().plusDays(10)).build());
+        promociones.guardar(PromocionDto.builder().nombre("10 % en lácteos").tipo(TipoPromocion.PORCENTAJE)
+                .porcentaje(BigDecimal.TEN).alcance(AlcancePromocion.CATEGORIA).alcanceId(categorias.get("Lácteos"))
+                .desde(LocalDate.now().plusDays(7)).build());
+
+        ProductoDto aceite = productos.get("ALM-003");
+        ctx.getBean(ListaPrecioService.class).guardar(ListaPrecioDto.builder().nombre("Mayorista")
+                .porcentaje(new BigDecimal("-15"))
+                .fijos(List.of(new PrecioFijoDto(aceite.getId(), aceite.getCodigo(), aceite.getNombre(),
+                        aceite.getPrecioVenta(), new BigDecimal("2700"))))
+                .build());
     }
 
     ProductoDto producto(String codigo) {
@@ -293,9 +343,22 @@ final class DatosDeEjemplo {
 
     private VentaDto vender(FormaPago formaPago, String apellidoCliente, Renglon... renglones) {
 
-        Long clienteId = apellidoCliente == null ? null : ctx.getBean(ClienteService.class).findAll().stream()
-                .filter(c -> apellidoCliente.equals(c.getApellido()))
+        return ctx.getBean(VentaService.class).registrar(VentaDto.builder()
+                .tipoComprobante(TipoComprobante.TICKET)
+                .clienteId(apellidoCliente == null ? null : cliente(apellidoCliente))
+                .formaPago(formaPago)
+                .descuento(BigDecimal.ZERO)
+                .detalles(detalles(renglones))
+                .build());
+    }
+
+    private Long cliente(String apellido) {
+        return ctx.getBean(ClienteService.class).findAll().stream()
+                .filter(c -> apellido.equals(c.getApellido()))
                 .findFirst().orElseThrow().getId();
+    }
+
+    private List<DetalleVentaDto> detalles(Renglon... renglones) {
 
         List<DetalleVentaDto> detalles = new ArrayList<>();
         for (Renglon renglon : renglones) {
@@ -303,14 +366,7 @@ final class DatosDeEjemplo {
             detalles.add(DetalleVentaDto.builder().productoId(producto.getId())
                     .cantidad(BigDecimal.valueOf(renglon.cantidad())).precioUnitario(producto.getPrecioVenta()).build());
         }
-
-        return ctx.getBean(VentaService.class).registrar(VentaDto.builder()
-                .tipoComprobante(TipoComprobante.TICKET)
-                .clienteId(clienteId)
-                .formaPago(formaPago)
-                .descuento(BigDecimal.ZERO)
-                .detalles(detalles)
-                .build());
+        return detalles;
     }
 
     /** Un EAN-13 válido a partir de sus 12 primeros dígitos (agrega el dígito verificador). */
