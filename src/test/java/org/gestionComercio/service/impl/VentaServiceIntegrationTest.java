@@ -54,6 +54,8 @@ import org.gestionComercio.arca.ClaveCertificadoArca;
 import org.gestionComercio.dto.configuracion.ConfiguracionDto;
 import org.gestionComercio.dto.venta.EtiquetaBalanzaDto;
 import org.gestionComercio.dto.venta.PagoVentaDto;
+import org.gestionComercio.entity.ListaPrecio;
+import org.gestionComercio.entity.ListaPrecioProducto;
 import org.gestionComercio.entity.Promocion;
 import org.gestionComercio.enums.ContenidoBalanza;
 import org.gestionComercio.enums.TipoPromocion;
@@ -76,6 +78,7 @@ import org.gestionComercio.service.CuentaCorrienteService;
 import org.gestionComercio.service.InventarioService;
 import org.gestionComercio.service.VentaService;
 import org.gestionComercio.licencia.ModulosTodosHabilitados;
+import org.gestionComercio.precio.PreciosVigentes;
 import org.gestionComercio.promocion.ReglaPromocion;
 import org.gestionComercio.service.ConfiguracionService;
 import org.gestionComercio.service.impl.arca.ConfiguracionArcaVigente;
@@ -135,6 +138,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         ComprobanteVentaServiceImpl.class,
         EmpresaMapperImpl.class,
         VentaValidator.class,
+        PreciosVigentes.class,
         EmisionComprobantesArca.class,
         ConfiguracionArcaVigente.class,
         ModulosTodosHabilitados.class,
@@ -401,6 +405,70 @@ class VentaServiceIntegrationTest {
                         assertThat(e.getValidationResult().getErrors())
                                 .extracting(err -> err.getField()).containsExactly("detalles[0].importeEtiqueta"));
         assertThat(stockDe(queso)).isEqualByComparingTo("5");
+    }
+
+    // ------------------------------------------------------------------
+    // Listas de precios
+    // ------------------------------------------------------------------
+
+    /** Una lista del 10 % menos, con un precio fijo para el producto, asignada al cliente. */
+    private Long crearLista(Long clienteId, Long productoId, String fijo) {
+        return transaccion.execute(status -> {
+            ListaPrecio lista = ListaPrecio.builder()
+                    .nombre("Mayorista " + sufijo).porcentaje(new BigDecimal("-10")).build();
+            lista.getProductos().add(ListaPrecioProducto.builder().lista(lista)
+                    .producto(entityManager.find(Producto.class, productoId)).precio(new BigDecimal(fijo)).build());
+            entityManager.persist(lista);
+            entityManager.find(Cliente.class, clienteId).setListaPrecio(lista);
+            return lista.getId();
+        });
+    }
+
+    @Test
+    @DisplayName("Cobra los precios de la lista del cliente; cambiarla no altera la venta registrada")
+    void listaDePrecios() {
+        abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1000.00", "10", UnidadMedida.UNIDAD, true);
+        Long yerba = crearProducto("Yerba", "3000.00", "10", UnidadMedida.UNIDAD, true);
+        Long clienteId = crearCliente(EstadoRegistro.ACTIVO);
+        Long listaId = crearLista(clienteId, gaseosa, "650.00");
+
+        assertThat(ventaService.preciosDelCliente(clienteId).nombre()).isEqualTo("Mayorista " + sufijo);
+        assertThat(ventaService.listarClientes()).filteredOn(c -> c.getId().equals(clienteId))
+                .singleElement().satisfies(c -> assertThat(c.getListaPrecioId()).isEqualTo(listaId));
+
+        VentaDto dto = venta(FormaPago.EFECTIVO, renglon(gaseosa, "2"), renglon(yerba, "1"));
+        dto.setClienteId(clienteId);
+        VentaDto guardada = ventaService.registrar(dto);
+
+        transaccion.executeWithoutResult(s -> {
+            ListaPrecio lista = entityManager.find(ListaPrecio.class, listaId);
+            lista.setNombre("Otra " + sufijo);
+            lista.setPorcentaje(new BigDecimal("50"));
+            lista.getProductos().get(0).setEstadoRegistro(EstadoRegistro.INACTIVO);
+        });
+
+        VentaDto leida = ventaService.obtener(guardada.getId());
+        assertThat(leida.getListaPrecios()).isEqualTo("Mayorista " + sufijo);
+        assertThat(leida.getTotal()).isEqualByComparingTo("4000");
+        assertThat(leida.getDetalles()).extracting(DetalleVentaDto::getPrecioUnitario)
+                .usingElementComparator(BigDecimal::compareTo)
+                .containsExactly(new BigDecimal("650"), new BigDecimal("2700"));
+
+        // Con la lista cambiada: sin el precio fijo, 1000 + 50 %.
+        assertThat(ventaService.preciosDelCliente(clienteId).precio(gaseosa, new BigDecimal("1000.00")))
+                .isEqualByComparingTo("1500");
+
+        // Dada de baja, y a consumidor final: el precio de venta.
+        transaccion.executeWithoutResult(s ->
+                entityManager.find(ListaPrecio.class, listaId).setEstadoRegistro(EstadoRegistro.INACTIVO));
+        dto = venta(FormaPago.EFECTIVO, renglon(gaseosa, "1"));
+        dto.setClienteId(clienteId);
+        guardada = ventaService.registrar(dto);
+        assertThat(guardada.getTotal()).isEqualByComparingTo("1000");
+        assertThat(guardada.getListaPrecios()).isNull();
+        assertThat(ventaService.registrar(venta(FormaPago.EFECTIVO, renglon(yerba, "1"))).getTotal())
+                .isEqualByComparingTo("3000");
     }
 
     // ------------------------------------------------------------------

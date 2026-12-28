@@ -17,6 +17,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.gestionComercio.dto.producto.ProductoDto;
 import org.gestionComercio.view.component.SeleccionProductoDialog;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
@@ -51,6 +52,7 @@ class SugerenciasProducto {
     private final TextField campo;
     private final ListView<ProductoDto> lista;
     private final Function<String, List<ProductoDto>> buscar;
+    private final Function<ProductoDto, BigDecimal> precioDe;
     private final Consumer<ProductoDto> alElegir;
 
     private final PauseTransition pausa = new PauseTransition(PAUSA);
@@ -66,13 +68,16 @@ class SugerenciasProducto {
 
     /**
      * @param buscar   consulta los productos para un texto (corre fuera del hilo de la interfaz)
+     * @param precioDe el precio que se muestra de cada producto
      * @param alElegir recibe el producto elegido, en el hilo de la interfaz
      */
     SugerenciasProducto(TextField campo, ListView<ProductoDto> lista,
-                        Function<String, List<ProductoDto>> buscar, Consumer<ProductoDto> alElegir) {
+                        Function<String, List<ProductoDto>> buscar,
+                        Function<ProductoDto, BigDecimal> precioDe, Consumer<ProductoDto> alElegir) {
         this.campo = campo;
         this.lista = lista;
         this.buscar = buscar;
+        this.precioDe = precioDe;
         this.alElegir = alElegir;
         instalar();
     }
@@ -280,7 +285,7 @@ class SugerenciasProducto {
 
             nombre.setText(producto.getNombre());
             detalle.setText(detalle(producto));
-            precio.setText(VentaFormato.precioUnitario(producto.getPrecioVenta(), producto.getUnidadMedida()));
+            precio.setText(VentaFormato.precioUnitario(precioDe.apply(producto), producto.getUnidadMedida()));
             setGraphic(fila);
         }
     }

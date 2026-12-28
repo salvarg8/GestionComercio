@@ -142,6 +142,10 @@ public class CobroQr extends BaseEntity {
     @JoinColumn(name = "cliente_id")
     private Cliente cliente;
 
+    /** Nombre de la lista de precios con que se calculó; null si se usó el precio de venta. */
+    @Column(length = 80)
+    private String listaPrecios;
+
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal subtotal;
 

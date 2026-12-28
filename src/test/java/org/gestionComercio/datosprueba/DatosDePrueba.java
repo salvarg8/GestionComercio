@@ -383,6 +383,7 @@ final class DatosDePrueba {
         permisos.addAll(REPOSITOR);
         permisos.addAll(EnumSet.of(
                 PermisoCodigo.PROMOCION_VER, PermisoCodigo.PROMOCION_GESTIONAR,
+                PermisoCodigo.LISTA_PRECIO_VER, PermisoCodigo.LISTA_PRECIO_GESTIONAR,
                 PermisoCodigo.VENTA_ANULAR, PermisoCodigo.VENTA_DEVOLVER,
                 PermisoCodigo.CAJA_VER_ABIERTAS_TODAS, PermisoCodigo.CAJA_VER_CERRADAS_TODAS,
                 PermisoCodigo.CAJA_ABRIR_OTRO_USUARIO, PermisoCodigo.CAJA_CERRAR_OTRO_USUARIO,

@@ -8,10 +8,12 @@ import org.gestionComercio.enums.FiltroEstado;
 import org.gestionComercio.enums.PermisoCodigo;
 import org.gestionComercio.enums.TipoDocumento;
 import org.gestionComercio.exception.AuthorizationException;
+import org.gestionComercio.exception.BusinessException;
 import org.gestionComercio.exception.EntityNotFoundException;
 import org.gestionComercio.exception.ValidationException;
 import org.gestionComercio.mapper.ClienteMapper;
 import org.gestionComercio.repository.ClienteRepository;
+import org.gestionComercio.repository.ListaPrecioRepository;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.ClienteService;
 import org.gestionComercio.validation.ClienteValidator;
@@ -22,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 
 @Service
@@ -30,6 +33,7 @@ import java.util.Optional;
 public class ClienteServiceImpl implements ClienteService {
 
     private final ClienteRepository clienteRepository;
+    private final ListaPrecioRepository listaPrecioRepository;
 
     private final ClienteMapper clienteMapper;
     private final ClienteValidator clienteValidator;
@@ -51,6 +55,7 @@ public class ClienteServiceImpl implements ClienteService {
         Cliente cliente = clienteMapper.toEntity(dto);
         cliente.setId(null);
         cliente.setEstadoRegistro(EstadoRegistro.ACTIVO);
+        asignarLista(cliente, dto.getListaPrecioId());
 
         return clienteMapper.toDto(clienteRepository.save(cliente));
     }
@@ -70,6 +75,7 @@ public class ClienteServiceImpl implements ClienteService {
         }
 
         clienteMapper.updateEntity(dto, cliente);
+        asignarLista(cliente, dto.getListaPrecioId());
 
         return clienteMapper.toDto(clienteRepository.save(cliente));
     }
@@ -161,6 +167,25 @@ public class ClienteServiceImpl implements ClienteService {
         sesionUsuario.requerirPermiso(PermisoCodigo.CLIENTE_VER);
 
         return clienteRepository.countByEstadoRegistro(EstadoRegistro.ACTIVO);
+    }
+
+    /** Una lista nueva tiene que estar activa; la que ya tenía se conserva aunque se haya dado de baja. */
+    private void asignarLista(Cliente cliente, Long listaId) {
+
+        Long actual = cliente.getListaPrecio() == null ? null : cliente.getListaPrecio().getId();
+
+        if (Objects.equals(actual, listaId)) {
+            return;
+        }
+
+        if (!sesionUsuario.tienePermiso(PermisoCodigo.LISTA_PRECIO_GESTIONAR)) {
+            throw new AuthorizationException("No tiene permiso para cambiar la lista de precios de los clientes.");
+        }
+
+        cliente.setListaPrecio(listaId == null ? null
+                : listaPrecioRepository.findByIdAndEstadoRegistro(listaId, EstadoRegistro.ACTIVO)
+                        .orElseThrow(() -> new BusinessException(
+                                "La lista de precios elegida no existe o fue dada de baja.")));
     }
 
     private void requerirPermisoLimite() {

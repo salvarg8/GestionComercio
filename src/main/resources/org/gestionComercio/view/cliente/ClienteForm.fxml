@@ -240,6 +240,25 @@
                        styleClass="form-hint"
                        wrapText="true"/>
 
+                <!-- Lista de precios -->
+
+                <VBox fx:id="boxListaPrecio" spacing="5.0">
+
+                    <children>
+
+                        <Label text="Lista de precios"/>
+
+                        <ComboBox fx:id="cmbListaPrecio"
+                                  minWidth="300"/>
+
+                        <Label fx:id="lblAyudaListaPrecio"
+                               styleClass="form-hint"
+                               wrapText="true"/>
+
+                    </children>
+
+                </VBox>
+
                 <HBox spacing="10"
                       alignment="CENTER_RIGHT">
 

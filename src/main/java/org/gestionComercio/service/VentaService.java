@@ -10,6 +10,7 @@ import org.gestionComercio.dto.venta.ResumenVentas;
 import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.dto.venta.VentasPorCaja;
 import org.gestionComercio.enums.EstadoVenta;
+import org.gestionComercio.precio.PreciosLista;
 import org.gestionComercio.promocion.ReglaPromocion;
 
 import java.time.LocalDate;
@@ -221,6 +222,12 @@ public interface VentaService {
 
     /** Las promociones que valen hoy, para mostrarlas mientras se carga la venta. */
     List<ReglaPromocion> promocionesVigentes();
+
+    /**
+     * Los precios que le corresponden al cliente: los de su lista o, si no
+     * tiene (o con null, consumidor final), el precio de venta. Requiere VENTA_CREAR.
+     */
+    PreciosLista preciosDelCliente(Long clienteId);
 
     /**
      * Controla el stock actual de los renglones sin registrar nada (los

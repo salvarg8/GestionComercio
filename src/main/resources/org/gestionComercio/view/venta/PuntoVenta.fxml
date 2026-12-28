@@ -257,6 +257,12 @@
                         <ComboBox fx:id="cmbCliente"
                                   maxWidth="Infinity"/>
 
+                        <Label fx:id="lblListaPrecios"
+                               styleClass="promocion-aplicada"
+                               wrapText="true"
+                               visible="false"
+                               managed="false"/>
+
                         <Label text="Forma de pago  (F5)"/>
 
                         <ComboBox fx:id="cmbFormaPago"

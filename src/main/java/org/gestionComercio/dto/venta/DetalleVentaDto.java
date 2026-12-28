@@ -32,7 +32,11 @@ public class DetalleVentaDto extends BaseDto {
 
     private BigDecimal cantidad;
 
-    /** Precio de venta del producto al momento de la venta. */
+    /**
+     * Precio del producto al momento de la venta. Al registrar es el que se
+     * mostró: con una lista de precios, si no coincide con el que corresponde
+     * ahora, la venta no se registra. Con null no se controla.
+     */
     private BigDecimal precioUnitario;
 
     /**

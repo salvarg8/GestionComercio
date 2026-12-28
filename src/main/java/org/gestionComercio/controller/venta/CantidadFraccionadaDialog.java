@@ -30,6 +30,7 @@ import java.util.Optional;
 class CantidadFraccionadaDialog {
 
     private final ProductoDto producto;
+    private final BigDecimal precio;
 
     private final TextField txtCantidad = new TextField();
     private final Label lblSubtotal = new Label("—");
@@ -37,8 +38,10 @@ class CantidadFraccionadaDialog {
 
     private BigDecimal cantidad;
 
-    CantidadFraccionadaDialog(ProductoDto producto) {
+    /** @param precio el que se le cobra al cliente */
+    CantidadFraccionadaDialog(ProductoDto producto, BigDecimal precio) {
         this.producto = producto;
+        this.precio = precio;
     }
 
     /**
@@ -104,7 +107,7 @@ class CantidadFraccionadaDialog {
 
         int fila = 0;
         grid.addRow(fila++, new Label("Producto:"), lblProducto);
-        grid.addRow(fila++, new Label("Precio:"), new Label(VentaFormato.precioUnitario(producto.getPrecioVenta(), unidad)));
+        grid.addRow(fila++, new Label("Precio:"), new Label(VentaFormato.precioUnitario(precio, unidad)));
         grid.addRow(fila++, new Label("Cantidad (" + unidad.getAbreviatura() + "):"), txtCantidad);
         grid.addRow(fila, new Label("Subtotal:"), lblSubtotal);
 
@@ -120,7 +123,7 @@ class CantidadFraccionadaDialog {
      */
     private boolean actualizar(boolean mostrarError) {
 
-        CantidadLeida leida = CarritoVenta.leerCantidad(producto, txtCantidad.getText());
+        CantidadLeida leida = CarritoVenta.leerCantidad(producto, txtCantidad.getText(), precio);
 
         cantidad = leida.cantidad();
         lblSubtotal.setText(leida.valida() ? VentaFormato.importe(leida.subtotal()) : "—");

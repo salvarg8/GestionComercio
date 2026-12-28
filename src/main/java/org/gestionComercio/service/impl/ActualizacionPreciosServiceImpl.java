@@ -7,6 +7,7 @@ import org.gestionComercio.dto.producto.PrecioActualizadoDto;
 import org.gestionComercio.entity.ActualizacionPrecio;
 import org.gestionComercio.entity.ActualizacionPrecioDetalle;
 import org.gestionComercio.entity.Categoria;
+import org.gestionComercio.entity.ListaPrecioProducto;
 import org.gestionComercio.entity.Marca;
 import org.gestionComercio.entity.Producto;
 import org.gestionComercio.entity.Proveedor;
@@ -18,6 +19,7 @@ import org.gestionComercio.exception.EntityNotFoundException;
 import org.gestionComercio.exception.ValidationException;
 import org.gestionComercio.repository.ActualizacionPrecioRepository;
 import org.gestionComercio.repository.CategoriaRepository;
+import org.gestionComercio.repository.ListaPrecioRepository;
 import org.gestionComercio.repository.MarcaRepository;
 import org.gestionComercio.repository.ProductoRepository;
 import org.gestionComercio.repository.ProveedorRepository;
@@ -30,10 +32,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -59,6 +64,7 @@ public class ActualizacionPreciosServiceImpl implements ActualizacionPreciosServ
     private final CategoriaRepository categoriaRepository;
     private final MarcaRepository marcaRepository;
     private final ProveedorRepository proveedorRepository;
+    private final ListaPrecioRepository listaPrecioRepository;
     private final SesionUsuario sesionUsuario;
 
     @Transactional(readOnly = true)
@@ -69,9 +75,7 @@ public class ActualizacionPreciosServiceImpl implements ActualizacionPreciosServ
 
         validar(filtro);
 
-        return productos(filtro).stream()
-                .map(p -> propuesta(p, filtro))
-                .toList();
+        return cambios(filtro).stream().map(Cambio::propuesta).toList();
     }
 
     @Override
@@ -81,20 +85,20 @@ public class ActualizacionPreciosServiceImpl implements ActualizacionPreciosServ
 
         validar(filtro);
 
-        List<Producto> productos = productos(filtro);
+        List<Cambio> cambios = cambios(filtro);
 
-        if (productos.isEmpty()) {
+        if (cambios.isEmpty()) {
             throw new BusinessException("No hay productos activos que cumplan el filtro.");
         }
 
-        List<PrecioActualizadoDto> propuestas = productos.stream().map(p -> propuesta(p, filtro)).toList();
-
-        if (!coincide(propuestas, vistaPrevia)) {
+        if (!coincide(cambios.stream().map(Cambio::propuesta).toList(), vistaPrevia)) {
             throw new BusinessException("Desde que se generó la vista previa cambiaron los productos o sus "
                     + "precios. Vuelva a generar la vista previa antes de aplicar.");
         }
 
         Usuario usuario = sesionUsuario.getUsuario();
+
+        List<Producto> productos = cambios.stream().filter(c -> c.fijo() == null).map(Cambio::producto).toList();
 
         ActualizacionPrecio actualizacion = ActualizacionPrecio.builder()
                 .porcentaje(filtro.porcentaje().setScale(2, RoundingMode.HALF_UP))
@@ -107,19 +111,29 @@ public class ActualizacionPreciosServiceImpl implements ActualizacionPreciosServ
                 .cantidadProductos(productos.size())
                 .build();
 
-        for (int i = 0; i < productos.size(); i++) {
+        LocalDateTime ahora = LocalDateTime.now();
 
-            Producto producto = productos.get(i);
-            PrecioActualizadoDto propuesta = propuestas.get(i);
+        for (Cambio cambio : cambios) {
+
+            Producto producto = cambio.producto();
+            PrecioActualizadoDto propuesta = cambio.propuesta();
 
             actualizacion.getDetalles().add(ActualizacionPrecioDetalle.builder()
                     .actualizacion(actualizacion)
                     .producto(producto)
+                    .listaPrecios(propuesta.lista())
                     .precioCompraAnterior(propuesta.precioCompraAnterior())
                     .precioCompraNuevo(propuesta.precioCompraNuevo())
                     .precioVentaAnterior(propuesta.precioVentaAnterior())
                     .precioVentaNuevo(propuesta.precioVentaNuevo())
                     .build());
+
+            if (cambio.fijo() != null) {
+                cambio.fijo().setPrecio(propuesta.precioVentaNuevo());
+                // Cambia la versión de la lista: quien la esté editando no pisa los precios nuevos.
+                cambio.fijo().getLista().setFechaModificacion(ahora);
+                continue;
+            }
 
             producto.setPrecioCompra(propuesta.precioCompraNuevo());
             producto.setPrecioVenta(propuesta.precioVentaNuevo());
@@ -164,6 +178,7 @@ public class ActualizacionPreciosServiceImpl implements ActualizacionPreciosServ
                         d.getProducto().getCodigo(),
                         d.getProducto().getNombre(),
                         null, null, null,
+                        d.getListaPrecios(),
                         d.getPrecioCompraAnterior(),
                         d.getPrecioCompraNuevo(),
                         d.getPrecioVentaAnterior(),
@@ -171,21 +186,59 @@ public class ActualizacionPreciosServiceImpl implements ActualizacionPreciosServ
                 .toList();
     }
 
+    @Transactional(readOnly = true)
+    @Override
+    public boolean hayFijosEnListas() {
+        sesionUsuario.requerirPermiso(PermisoCodigo.PRODUCTO_ACTUALIZAR_PRECIOS);
+        return !listaPrecioRepository.buscarFijosDeListasActivas().isEmpty();
+    }
+
     // ------------------------------------------------------------------
     // Cálculo
     // ------------------------------------------------------------------
+
+    /**
+     * Un renglón de la actualización: los precios del producto o, con
+     * {@code fijo}, su precio en una lista.
+     */
+    private record Cambio(Producto producto, ListaPrecioProducto fijo, PrecioActualizadoDto propuesta) {
+    }
+
+    /** Los de cada producto y, si se pidió, a continuación los de sus precios fijos. */
+    private List<Cambio> cambios(FiltroActualizacionPrecios filtro) {
+
+        Map<Long, List<ListaPrecioProducto>> fijos = filtro.fijosDeListas()
+                ? listaPrecioRepository.buscarFijosDeListasActivas().stream()
+                        .collect(Collectors.groupingBy(f -> f.getProducto().getId()))
+                : Map.of();
+
+        List<Cambio> cambios = new ArrayList<>();
+
+        for (Producto producto : productos(filtro)) {
+
+            cambios.add(new Cambio(producto, null, propuesta(producto, null, filtro)));
+
+            for (ListaPrecioProducto fijo : fijos.getOrDefault(producto.getId(), List.of())) {
+                cambios.add(new Cambio(producto, fijo, propuesta(producto, fijo, filtro)));
+            }
+        }
+
+        return cambios;
+    }
 
     private List<Producto> productos(FiltroActualizacionPrecios filtro) {
         return productoRepository.buscarParaActualizarPrecios(
                 filtro.categoriaId(), filtro.marcaId(), filtro.proveedorId());
     }
 
-    private static PrecioActualizadoDto propuesta(Producto producto, FiltroActualizacionPrecios filtro) {
+    /** @param fijo el precio en una lista (el de compra queda igual); null para los precios del producto */
+    private static PrecioActualizadoDto propuesta(Producto producto, ListaPrecioProducto fijo,
+                                                  FiltroActualizacionPrecios filtro) {
 
         BigDecimal compra = escala(producto.getPrecioCompra());
-        BigDecimal venta = escala(producto.getPrecioVenta());
+        BigDecimal venta = escala(fijo == null ? producto.getPrecioVenta() : fijo.getPrecio());
 
-        BigDecimal compraNueva = filtro.precio().incluyeCompra()
+        BigDecimal compraNueva = fijo == null && filtro.precio().incluyeCompra()
                 ? precioNuevo(compra, filtro.porcentaje(), filtro.redondeo()) : compra;
         BigDecimal ventaNueva = filtro.precio().incluyeVenta()
                 ? precioNuevo(venta, filtro.porcentaje(), filtro.redondeo()) : venta;
@@ -202,6 +255,7 @@ public class ActualizacionPreciosServiceImpl implements ActualizacionPreciosServ
                 producto.getCategoria().getNombre(),
                 producto.getMarca().getNombre(),
                 producto.getProveedor().getRazonSocial(),
+                fijo == null ? null : fijo.getLista().getNombre(),
                 compra, compraNueva,
                 venta, ventaNueva);
     }
@@ -241,6 +295,7 @@ public class ActualizacionPreciosServiceImpl implements ActualizacionPreciosServ
 
             if (p == null
                     || !Objects.equals(a.productoId(), p.productoId())
+                    || !Objects.equals(a.lista(), p.lista())
                     || !igual(a.precioCompraAnterior(), p.precioCompraAnterior())
                     || !igual(a.precioCompraNuevo(), p.precioCompraNuevo())
                     || !igual(a.precioVentaAnterior(), p.precioVentaAnterior())
@@ -323,7 +378,15 @@ public class ActualizacionPreciosServiceImpl implements ActualizacionPreciosServ
                     .ifPresent(n -> partes.add("Proveedor: " + n));
         }
 
-        String texto = partes.isEmpty() ? "Todos los productos" : String.join(" · ", partes);
+        if (partes.isEmpty()) {
+            partes.add("Todos los productos");
+        }
+
+        if (filtro.fijosDeListas()) {
+            partes.add("con sus precios fijos en las listas");
+        }
+
+        String texto = String.join(" · ", partes);
 
         return texto.length() <= 255 ? texto : texto.substring(0, 254) + "…";
     }

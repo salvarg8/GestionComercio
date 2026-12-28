@@ -4,6 +4,7 @@ import javafx.beans.property.SimpleStringProperty;
 import javafx.beans.value.ObservableValue;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TableColumn;
@@ -88,6 +89,10 @@ public class ActualizacionPreciosController extends AbstractController {
     @FXML
     private ComboBox<Opcion> cmbProveedor;
 
+    /** Oculta si ninguna lista de precios tiene precios fijos. */
+    @FXML
+    private CheckBox chkFijosDeListas;
+
     @FXML
     private Button btnPrevisualizar;
 
@@ -102,6 +107,9 @@ public class ActualizacionPreciosController extends AbstractController {
 
     @FXML
     private TableColumn<PrecioActualizadoDto, String> colProducto;
+
+    @FXML
+    private TableColumn<PrecioActualizadoDto, String> colLista;
 
     @FXML
     private TableColumn<PrecioActualizadoDto, String> colCategoria;
@@ -166,6 +174,11 @@ public class ActualizacionPreciosController extends AbstractController {
 
         errores.registrar("porcentaje", txtPorcentaje, lblErrorPorcentaje, txtPorcentaje.textProperty());
 
+        chkFijosDeListas.setVisible(false);
+        execute(() -> chkFijosDeListas.setVisible(actualizacionPreciosService.hayFijosEnListas()));
+        chkFijosDeListas.managedProperty().bind(chkFijosDeListas.visibleProperty());
+        chkFijosDeListas.disableProperty().bind(cmbPrecio.valueProperty().isEqualTo(PrecioActualizado.COMPRA));
+
         cargarFiltros();
         configurarTablas();
         descartarVistaPrevia();
@@ -188,7 +201,7 @@ public class ActualizacionPreciosController extends AbstractController {
         // Cualquier cambio en el criterio deja vieja la vista previa.
         for (ObservableValue<?> valor : List.<ObservableValue<?>>of(txtPorcentaje.textProperty(),
                 cmbPrecio.valueProperty(), cmbRedondeo.valueProperty(), cmbCategoria.valueProperty(),
-                cmbMarca.valueProperty(), cmbProveedor.valueProperty())) {
+                cmbMarca.valueProperty(), cmbProveedor.valueProperty(), chkFijosDeListas.selectedProperty())) {
             valor.addListener((obs, o, n) -> {
                 if (filtroPrevisto != null) {
                     descartarVistaPrevia();
@@ -248,6 +261,7 @@ public class ActualizacionPreciosController extends AbstractController {
 
         columna(colCodigo, PrecioActualizadoDto::codigo);
         columna(colProducto, PrecioActualizadoDto::nombre);
+        columna(colLista, PrecioActualizadoDto::lista);
         columna(colCategoria, PrecioActualizadoDto::categoria);
         columna(colCompraAnterior, p -> CurrencyUtils.format(p.precioCompraAnterior()));
         columna(colCompraNueva, p -> CurrencyUtils.format(p.precioCompraNuevo()));
@@ -292,18 +306,20 @@ public class ActualizacionPreciosController extends AbstractController {
                 cmbRedondeo.getValue(),
                 id(cmbCategoria),
                 id(cmbMarca),
-                id(cmbProveedor));
+                id(cmbProveedor),
+                chkFijosDeListas.isVisible() && chkFijosDeListas.isSelected());
 
         execute(() -> {
             try {
                 List<PrecioActualizadoDto> propuestas = actualizacionPreciosService.previsualizar(filtro);
 
                 tblVistaPrevia.getItems().setAll(propuestas);
+                colLista.setVisible(conListas(propuestas));
                 filtroPrevisto = propuestas.isEmpty() ? null : filtro;
 
                 lblResumen.setText(propuestas.isEmpty()
                         ? "Ningún producto activo cumple el filtro."
-                        : resumen(filtro, propuestas.size()) + ". Revise los precios nuevos y presione Aplicar.");
+                        : resumen(filtro, propuestas) + ". Revise los precios nuevos y presione Aplicar.");
                 btnAplicar.setDisable(propuestas.isEmpty());
                 btnDescartar.setDisable(false);
 
@@ -322,7 +338,7 @@ public class ActualizacionPreciosController extends AbstractController {
         FiltroActualizacionPrecios filtro = filtroPrevisto;
         List<PrecioActualizadoDto> vistaPrevia = List.copyOf(tblVistaPrevia.getItems());
 
-        if (!confirm("Aplicar actualización de precios", resumen(filtro, vistaPrevia.size())
+        if (!confirm("Aplicar actualización de precios", resumen(filtro, vistaPrevia)
                 + ".\n\nLos precios cambian en todas las PC y la actualización queda registrada en el historial. "
                 + "¿Desea aplicarla?")) {
             return;
@@ -365,16 +381,26 @@ public class ActualizacionPreciosController extends AbstractController {
 
         filtroPrevisto = null;
         tblVistaPrevia.getItems().clear();
+        colLista.setVisible(false);
         lblResumen.setText("");
         btnAplicar.setDisable(true);
         btnDescartar.setDisable(true);
     }
 
-    /** "Precio de venta de 12 productos: +15 %, redondeado al peso". */
-    private static String resumen(FiltroActualizacionPrecios filtro, int cantidad) {
+    private static boolean conListas(List<PrecioActualizadoDto> precios) {
+        return precios.stream().anyMatch(p -> p.lista() != null);
+    }
+
+    /** "Precio de venta de 12 productos y 3 precios fijos de listas: +15 %, redondeado al peso". */
+    private static String resumen(FiltroActualizacionPrecios filtro, List<PrecioActualizadoDto> precios) {
+
+        long fijos = precios.stream().filter(p -> p.lista() != null).count();
+        long cantidad = precios.size() - fijos;
 
         return filtro.precio().getDescripcion() + " de " + cantidad
-                + (cantidad == 1 ? " producto: " : " productos: ") + porcentaje(filtro.porcentaje())
+                + (cantidad == 1 ? " producto" : " productos")
+                + (fijos == 0 ? "" : " y " + fijos + (fijos == 1 ? " precio fijo" : " precios fijos") + " de listas")
+                + ": " + porcentaje(filtro.porcentaje())
                 + (filtro.redondeo() == Redondeo.SIN_REDONDEO
                 ? "" : ", redondeado " + filtro.redondeo().getDescripcion().toLowerCase());
     }
@@ -410,6 +436,9 @@ public class ActualizacionPreciosController extends AbstractController {
 
             tabla.getColumns().add(nuevaColumna("Código", 90, PrecioActualizadoDto::codigo));
             tabla.getColumns().add(nuevaColumna("Producto", 230, PrecioActualizadoDto::nombre));
+            if (conListas(detalle)) {
+                tabla.getColumns().add(nuevaColumna("Lista", 90, PrecioActualizadoDto::lista));
+            }
             tabla.getColumns().add(nuevaColumna("Compra anterior", 105,
                     p -> CurrencyUtils.format(p.precioCompraAnterior())));
             tabla.getColumns().add(nuevaColumna("Compra nueva", 105, p -> CurrencyUtils.format(p.precioCompraNuevo())));

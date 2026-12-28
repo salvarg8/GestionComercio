@@ -136,6 +136,24 @@ public enum AppView {
             PermisoCodigo.PROMOCION_GESTIONAR
     ),
 
+    LISTA_PRECIO_LIST(
+            "/org/gestionComercio/view/listaprecio/ListaPrecioList.fxml",
+            "Listas de precios",
+            NavigationType.CONTENT,
+            WindowMode.MAXIMIZED,
+            false,
+            PermisoCodigo.LISTA_PRECIO_VER
+    ),
+
+    LISTA_PRECIO_FORM(
+            "/org/gestionComercio/view/listaprecio/ListaPrecioForm.fxml",
+            "Lista de precios",
+            NavigationType.CONTENT,
+            WindowMode.MAXIMIZED,
+            false,
+            PermisoCodigo.LISTA_PRECIO_GESTIONAR
+    ),
+
     MARCA_LIST(
             "/org/gestionComercio/view/marca/MarcaList.fxml",
             "Marcas",

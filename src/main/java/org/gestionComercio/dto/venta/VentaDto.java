@@ -62,6 +62,13 @@ public class VentaDto extends BaseDto {
     /** "Apellido, Nombre" del cliente, o "Consumidor final" si no tiene. */
     private String clienteNombre;
 
+    /**
+     * Nombre de la lista de precios con que se calculó; null si se usó el
+     * precio de venta. Al registrar es la que se mostró: la que se aplica es
+     * siempre la del cliente.
+     */
+    private String listaPrecios;
+
     /** La forma de pago de toda la venta; null si se combinaron varias (ver {@link #pagos}). */
     private FormaPago formaPago;
 

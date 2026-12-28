@@ -67,6 +67,7 @@ import org.gestionComercio.service.InventarioService;
 import org.gestionComercio.service.VentaService;
 import org.gestionComercio.licencia.ModulosTodosHabilitados;
 import org.gestionComercio.mercadopago.ClienteMercadoPago;
+import org.gestionComercio.precio.PreciosVigentes;
 import org.gestionComercio.service.DevolucionService;
 import org.gestionComercio.service.impl.arca.ConfiguracionArcaVigente;
 import org.gestionComercio.service.impl.arca.EmisionComprobantesArca;
@@ -149,6 +150,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         ComprobanteArcaMapperImpl.class,
         EmpresaMapperImpl.class,
         VentaValidator.class,
+        PreciosVigentes.class,
         VentaMapperImpl.class,
         DetalleVentaMapperImpl.class,
         ProductoMapperImpl.class,

@@ -5,6 +5,7 @@ import org.gestionComercio.dto.venta.DetalleVentaDto;
 import org.gestionComercio.dto.venta.EtiquetaBalanzaDto;
 import org.gestionComercio.entity.DetalleVenta;
 import org.gestionComercio.enums.Redondeo;
+import org.gestionComercio.precio.PreciosLista;
 import org.gestionComercio.promocion.ImporteRenglon;
 import org.gestionComercio.promocion.ImporteRenglon.ProductoVendido;
 import org.gestionComercio.promocion.ReglaPromocion;
@@ -24,7 +25,8 @@ import java.util.Set;
  * subtotales y el total. No depende de JavaFX, así que se puede probar sin
  * abrir ventanas.
  *
- * <p>Los precios y el stock son los del producto al agregarlo; el precio
+ * <p>Los precios (con la lista del cliente, si tiene) y el stock son los del
+ * producto al agregarlo; el precio
  * definitivo y el control de stock los hace {@code VentaService} al confirmar.
  * Agregar un producto que ya está en el carrito suma la cantidad a su renglón,
  * salvo las etiquetas de balanza con importe: cada una es un renglón, que vale
@@ -64,14 +66,14 @@ class CarritoVenta {
         }
 
         BigDecimal getPrecioUnitario() {
-            return Objects.requireNonNullElse(producto.getPrecioVenta(), BigDecimal.ZERO);
+            return precioDe(producto);
         }
 
-        /** Lo que vale con la promoción que le corresponde, como lo calcula el servicio. */
+        /** Lo que vale con la lista del cliente y la promoción que le corresponde, como lo calcula el servicio. */
         ImporteRenglon importe() {
-            return ImporteRenglon.calcular(promociones, new ProductoVendido(producto.getId(),
+            return ImporteRenglon.calcular(promociones, precios, new ProductoVendido(producto.getId(),
                             producto.getCategoriaId(), producto.getMarcaId(), producto.getUnidadMedida()),
-                    cantidad, getPrecioUnitario(), importeEtiqueta);
+                    cantidad, precioVenta(producto), importeEtiqueta);
         }
 
         /** Lo que se cobra: cantidad × precio o el importe de la etiqueta, menos la promoción. */
@@ -99,9 +101,29 @@ class CarritoVenta {
 
     private List<ReglaPromocion> promociones = List.of();
 
+    private PreciosLista precios = PreciosLista.SIN_LISTA;
+
     /** Las promociones vigentes: se aplican también a los renglones ya cargados. */
     void setPromociones(List<ReglaPromocion> promociones) {
         this.promociones = List.copyOf(promociones);
+    }
+
+    /** Los precios del cliente elegido: se aplican también a los renglones ya cargados. */
+    void setPrecios(PreciosLista precios) {
+        this.precios = precios;
+    }
+
+    PreciosLista getPrecios() {
+        return precios;
+    }
+
+    /** Lo que se le cobra al cliente elegido por el producto. */
+    BigDecimal precioDe(ProductoDto producto) {
+        return precios.precio(producto.getId(), precioVenta(producto));
+    }
+
+    private static BigDecimal precioVenta(ProductoDto producto) {
+        return Objects.requireNonNullElse(producto.getPrecioVenta(), BigDecimal.ZERO);
     }
 
     List<Renglon> getRenglones() {
@@ -232,14 +254,15 @@ class CarritoVenta {
     }
 
     /**
-     * Renglones para {@code VentaService}: producto, cantidad, lo que se mostró
-     * que descuenta la promoción y el importe si lo fija una etiqueta de balanza.
+     * Renglones para {@code VentaService}: producto, cantidad, el precio y lo
+     * que descuenta la promoción que se mostraron y el importe si lo fija una etiqueta de balanza.
      */
     List<DetalleVentaDto> toDetalles() {
         return renglones.stream()
                 .<DetalleVentaDto>map(r -> DetalleVentaDto.builder()
                         .productoId(r.producto.getId())
                         .cantidad(r.cantidad)
+                        .precioUnitario(r.getPrecioUnitario())
                         .importeEtiqueta(r.importeEtiqueta)
                         .descuentoPromocion(r.importe().descuento())
                         .build())
@@ -310,6 +333,11 @@ class CarritoVenta {
      * valida con {@link #errorCantidad}.
      */
     static CantidadLeida leerCantidad(ProductoDto producto, String texto) {
+        return leerCantidad(producto, texto, precioVenta(producto));
+    }
+
+    /** @param precio el que se le cobra al cliente, para el subtotal */
+    static CantidadLeida leerCantidad(ProductoDto producto, String texto, BigDecimal precio) {
 
         BigDecimal cantidad;
 
@@ -325,7 +353,6 @@ class CarritoVenta {
             return new CantidadLeida(null, null, error);
         }
 
-        BigDecimal precio = Objects.requireNonNullElse(producto.getPrecioVenta(), BigDecimal.ZERO);
         return new CantidadLeida(cantidad, DetalleVenta.calcularSubtotal(cantidad, precio), null);
     }
 

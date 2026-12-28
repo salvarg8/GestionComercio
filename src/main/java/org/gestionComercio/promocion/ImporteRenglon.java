@@ -3,23 +3,26 @@ package org.gestionComercio.promocion;
 import org.gestionComercio.entity.DetalleVenta;
 import org.gestionComercio.entity.Producto;
 import org.gestionComercio.enums.UnidadMedida;
+import org.gestionComercio.precio.PreciosLista;
 import org.gestionComercio.util.CantidadUtils;
 
 import java.math.BigDecimal;
 import java.util.List;
 
 /**
- * Lo que vale un renglón de una venta con la promoción que le corresponde.
+ * Lo que vale un renglón de una venta con la lista de precios del cliente y la
+ * promoción que le corresponde (que se calcula sobre el precio de la lista).
  *
  * <p>Se aplica una sola: la que más descuenta (a igual descuento, la más
  * antigua). Las de unidades (2x1, segunda unidad) cuentan las del mismo
  * producto y no valen para lo que se vende por peso, volumen o largo.
  *
+ * @param precio    el unitario que se cobra: el de la lista o el de venta
  * @param bruto     sin la promoción
  * @param descuento lo que descuenta la promoción; cero si no se aplica ninguna
  * @param promocion su nombre; null si no se aplica ninguna
  */
-public record ImporteRenglon(BigDecimal bruto, BigDecimal descuento, String promocion) {
+public record ImporteRenglon(BigDecimal precio, BigDecimal bruto, BigDecimal descuento, String promocion) {
 
     /** Lo que se necesita saber del producto. */
     public record ProductoVendido(Long id, Long categoriaId, Long marcaId, UnidadMedida unidad) {
@@ -41,12 +44,20 @@ public record ImporteRenglon(BigDecimal bruto, BigDecimal descuento, String prom
         return bruto.subtract(descuento);
     }
 
-    /** @param importeEtiqueta el de la etiqueta de balanza; null si vale cantidad × precio */
-    public static ImporteRenglon calcular(List<ReglaPromocion> promociones, ProductoVendido producto,
-                                          BigDecimal cantidad, BigDecimal precio, BigDecimal importeEtiqueta) {
+    /**
+     * @param precioVenta    el del producto
+     * @param importeEtiqueta el de la etiqueta de balanza; null si vale cantidad × precio. La balanza
+     *                        imprime con el precio de venta: si la lista tiene otro, no se usa.
+     */
+    public static ImporteRenglon calcular(List<ReglaPromocion> promociones, PreciosLista lista,
+                                          ProductoVendido producto, BigDecimal cantidad, BigDecimal precioVenta,
+                                          BigDecimal importeEtiqueta) {
 
-        BigDecimal bruto = DetalleVenta.calcularSubtotal(cantidad, precio, importeEtiqueta);
-        BigDecimal unidades = producto.seCuenta() && importeEtiqueta == null && CantidadUtils.esEntera(cantidad)
+        BigDecimal precio = lista.precio(producto.id(), precioVenta);
+        BigDecimal importeFijo = importeEtiqueta != null && precio.compareTo(precioVenta) == 0
+                ? importeEtiqueta : null;
+        BigDecimal bruto = DetalleVenta.calcularSubtotal(cantidad, precio, importeFijo);
+        BigDecimal unidades = producto.seCuenta() && importeFijo == null && CantidadUtils.esEntera(cantidad)
                 ? cantidad : null;
 
         ReglaPromocion mejor = null;
@@ -67,7 +78,7 @@ public record ImporteRenglon(BigDecimal bruto, BigDecimal descuento, String prom
             }
         }
 
-        return new ImporteRenglon(bruto, mayor, mejor == null ? null : mejor.nombre());
+        return new ImporteRenglon(precio, bruto, mayor, mejor == null ? null : mejor.nombre());
     }
 
 }

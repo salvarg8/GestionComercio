@@ -53,6 +53,7 @@ import org.gestionComercio.mapper.VentaMapperImpl;
 import org.gestionComercio.mercadopago.ClienteMercadoPagoSimulado;
 import org.gestionComercio.mercadopago.CredencialMercadoPago;
 import org.gestionComercio.mercadopago.PedidoOrder;
+import org.gestionComercio.precio.PreciosVigentes;
 import org.gestionComercio.repository.MovimientoCajaRepository;
 import org.gestionComercio.repository.NumeradorComprobanteRepository;
 import org.gestionComercio.security.SesionUsuario;
@@ -124,6 +125,7 @@ import static org.mockito.Mockito.when;
         ComprobanteVentaServiceImpl.class,
         EmpresaMapperImpl.class,
         VentaValidator.class,
+        PreciosVigentes.class,
         EmisionComprobantesArca.class,
         ConfiguracionArcaVigente.class,
         ModulosTodosHabilitados.class,

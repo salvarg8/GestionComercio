@@ -25,6 +25,7 @@ public interface ClienteRepository extends JpaRepository<Cliente, Long> {
      */
     @Query("""
             select c from Cliente c
+              left join fetch c.listaPrecio
             where (:estado is null or c.estadoRegistro = :estado)
               and (lower(concat(coalesce(c.apellido, ''), ' ', c.nombre))
                        like lower(concat('%', :texto, '%'))

@@ -18,6 +18,7 @@ import javafx.scene.control.TableRow;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
 import javafx.scene.input.KeyCode;
+import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import lombok.RequiredArgsConstructor;
 import org.gestionComercio.controller.base.AbstractController;
@@ -25,6 +26,7 @@ import org.gestionComercio.dto.etiqueta.EtiquetasGeneradas;
 import org.gestionComercio.dto.etiqueta.FormatoEtiquetaDto;
 import org.gestionComercio.dto.etiqueta.PropuestaEtiquetas;
 import org.gestionComercio.dto.etiqueta.SolicitudEtiquetas;
+import org.gestionComercio.dto.listaprecio.OpcionListaPrecio;
 import org.gestionComercio.dto.producto.ProductoDto;
 import org.gestionComercio.enums.CodigoFaltante;
 import org.gestionComercio.etiqueta.CodigoBarras;
@@ -35,9 +37,11 @@ import org.gestionComercio.impresion.SalidaPdf;
 import org.gestionComercio.navigation.AppView;
 import org.gestionComercio.navigation.DataReceiver;
 import org.gestionComercio.navigation.Navigator;
+import org.gestionComercio.precio.PreciosLista;
 import org.gestionComercio.service.CategoriaService;
 import org.gestionComercio.service.EtiquetaService;
 import org.gestionComercio.service.FormatoEtiquetaService;
+import org.gestionComercio.service.ListaPrecioService;
 import org.gestionComercio.service.MarcaService;
 import org.gestionComercio.service.ProveedorService;
 import org.gestionComercio.util.CurrencyUtils;
@@ -88,6 +92,7 @@ public class EtiquetasController extends AbstractController implements DataRecei
 
     private final EtiquetaService etiquetaService;
     private final FormatoEtiquetaService formatoService;
+    private final ListaPrecioService listaPrecioService;
     private final CategoriaService categoriaService;
     private final MarcaService marcaService;
     private final ProveedorService proveedorService;
@@ -140,6 +145,13 @@ public class EtiquetasController extends AbstractController implements DataRecei
 
     @FXML
     private Button btnAgregar;
+
+    /** Oculto si no hay listas de precios. */
+    @FXML
+    private HBox boxListaPrecio;
+
+    @FXML
+    private ComboBox<OpcionListaPrecio> cmbListaPrecio;
 
     @FXML
     private VBox boxOrigen;
@@ -206,6 +218,9 @@ public class EtiquetasController extends AbstractController implements DataRecei
     /** De dónde salió la lista (compra o actualización de precios); null si se armó a mano. */
     private String origen;
 
+    /** Los precios que se imprimen: los de la lista elegida o el de venta. */
+    private PreciosLista precios = PreciosLista.SIN_LISTA;
+
     @Override
     protected void initializeComponents() {
 
@@ -220,6 +235,7 @@ public class EtiquetasController extends AbstractController implements DataRecei
 
         configurarTablas();
         configurarFormatos();
+        configurarListas();
         cargarFiltros();
         mostrarImpresora();
 
@@ -316,6 +332,7 @@ public class EtiquetasController extends AbstractController implements DataRecei
         });
 
         cmbFormato.valueProperty().addListener((obs, o, n) -> mostrarFormato());
+        cmbListaPrecio.valueProperty().addListener((obs, anterior, elegida) -> cambiarLista(elegida));
         cmbCodigoFaltante.valueProperty().addListener((obs, o, n) -> {
             mostrarCodigoFaltante();
             tblPedido.refresh();
@@ -396,11 +413,12 @@ public class EtiquetasController extends AbstractController implements DataRecei
         columna(colProducto, ProductoDto::getNombre);
         columna(colCategoria, ProductoDto::getCategoriaNombre);
         columna(colCodigoBarras, p -> p.getCodigoBarras() == null ? "—" : p.getCodigoBarras());
-        columna(colPrecio, p -> CurrencyUtils.format(p.getPrecioVenta()));
+        columna(colPrecio, p -> CurrencyUtils.format(precios.precio(p.getId(), p.getPrecioVenta())));
 
         columna(colPedProducto, r -> r.producto().getNombre());
         columna(colPedCodigo, this::codigoQueSeImprime);
-        columna(colPedPrecio, r -> CurrencyUtils.format(r.producto().getPrecioVenta()));
+        columna(colPedPrecio, r -> CurrencyUtils.format(
+                precios.precio(r.producto().getId(), r.producto().getPrecioVenta())));
 
         colPedCantidad.setCellFactory(columna -> new CantidadCell());
         colPedQuitar.setCellFactory(columna -> new ActionTableCell<>(null, pedido::quitar));
@@ -488,6 +506,29 @@ public class EtiquetasController extends AbstractController implements DataRecei
     // ------------------------------------------------------------------
     // Formato, código faltante e impresora
     // ------------------------------------------------------------------
+
+    private void configurarListas() {
+
+        OpcionListaPrecio precioDeVenta = new OpcionListaPrecio(null, "Precio de venta");
+
+        cmbListaPrecio.getItems().setAll(precioDeVenta);
+        cmbListaPrecio.setValue(precioDeVenta);
+        execute(() -> cmbListaPrecio.getItems().addAll(listaPrecioService.opciones()));
+
+        mostrar(boxListaPrecio, cmbListaPrecio.getItems().size() > 1);
+    }
+
+    /** Muestra en las dos tablas el precio que se va a imprimir. */
+    private void cambiarLista(OpcionListaPrecio elegida) {
+
+        execute(() -> {
+            precios = listaPrecioService.precios(elegida.id());
+            colPrecio.setText(elegida.nombre());
+            colPedPrecio.setText(elegida.nombre());
+            tblProductos.refresh();
+            tblPedido.refresh();
+        });
+    }
 
     private void configurarFormatos() {
 
@@ -592,7 +633,7 @@ public class EtiquetasController extends AbstractController implements DataRecei
         SpinnerEntero.confirmar(spnPosicion);
 
         SolicitudEtiquetas solicitud = new SolicitudEtiquetas(formato.getId(), pedido.items(), codigoFaltante,
-                formato.esTermico() ? 1 : spnPosicion.getValue());
+                formato.esTermico() ? 1 : spnPosicion.getValue(), cmbListaPrecio.getValue().id());
 
         Optional<String> impresora = imprimir ? impresoraLocal.leerEtiquetas() : Optional.empty();
 

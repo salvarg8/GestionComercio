@@ -51,6 +51,7 @@ import org.gestionComercio.entity.Promocion;
 import org.gestionComercio.enums.AmbienteMercadoPago;
 import org.gestionComercio.enums.EstadoRegistro;
 import org.gestionComercio.enums.TipoPromocion;
+import org.gestionComercio.precio.PreciosVigentes;
 import org.gestionComercio.repository.CobroQrRepository;
 import org.gestionComercio.repository.EmpresaRepository;
 import org.gestionComercio.security.SesionUsuario;
@@ -114,6 +115,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         AlmacenClaveTokenEnMemoria.class,
         AlmacenCajaMercadoPagoEnMemoria.class,
         VentaValidator.class,
+        PreciosVigentes.class,
         ConfiguracionServiceImpl.class,
         ConfiguracionMapperImpl.class,
         ControlEfectivoCaja.class,

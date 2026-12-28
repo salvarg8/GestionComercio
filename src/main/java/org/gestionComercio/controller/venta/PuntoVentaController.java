@@ -44,6 +44,7 @@ import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.navigation.AppView;
 import org.gestionComercio.navigation.DataReceiver;
 import org.gestionComercio.navigation.Navigator;
+import org.gestionComercio.precio.PreciosLista;
 import org.gestionComercio.promocion.ImporteRenglon;
 import org.gestionComercio.service.CobroQrService;
 import org.gestionComercio.service.ConfiguracionService;
@@ -173,6 +174,10 @@ public class PuntoVentaController extends AbstractController implements DataRece
     @FXML
     private ComboBox<ClienteDto> cmbCliente;
 
+    /** La lista de precios del cliente; oculta si paga el precio de venta. */
+    @FXML
+    private Label lblListaPrecios;
+
     @FXML
     private ComboBox<OpcionPago> cmbFormaPago;
 
@@ -288,7 +293,7 @@ public class PuntoVentaController extends AbstractController implements DataRece
 
         sugerencias = new SugerenciasProducto(txtBuscar, lstSugerencias,
                 texto -> ventaService.sugerirProductos(texto, SugerenciasProducto.MAXIMO),
-                this::agregarSugerido);
+                carrito::precioDe, this::agregarSugerido);
 
         // Enter agrega la sugerencia marcada con las flechas; si no hay
         // ninguna marcada, busca lo escrito (código de barras, código o nombre).
@@ -322,8 +327,8 @@ public class PuntoVentaController extends AbstractController implements DataRece
 
         tblCarrito.setOnKeyPressed(this::teclaEnTabla);
 
-        // Cuenta corriente exige cliente: el botón de confirmar depende del cliente elegido.
-        clienteYComprobante.escuchar(this::actualizarTotales);
+        // Del cliente dependen los precios y el botón de confirmar (cuenta corriente exige cliente).
+        clienteYComprobante.escuchar(this::cambiarCliente);
 
         // Enter en "paga con" confirma la venta (pide confirmación antes de registrar).
         cobro.escuchar(this::actualizarTotales, this::confirmar);
@@ -470,7 +475,7 @@ public class PuntoVentaController extends AbstractController implements DataRece
 
         @Override
         public void cobroNoCreado() {
-            execute(() -> carrito.setPromociones(ventaService.promocionesVigentes()));
+            execute(PuntoVentaController.this::ponerPreciosAlDia);
             refrescarCarrito();
             verificarCaja();
         }
@@ -660,7 +665,7 @@ public class PuntoVentaController extends AbstractController implements DataRece
 
                 producto = coincidencias.size() == 1
                         ? Optional.of(coincidencias.get(0))
-                        : new SeleccionProductoDialog(coincidencias, texto, "Precio", ProductoDto::getPrecioVenta).mostrar();
+                        : new SeleccionProductoDialog(coincidencias, texto, "Precio", carrito::precioDe).mostrar();
             }
 
             if (producto.isEmpty()) {
@@ -729,7 +734,7 @@ public class PuntoVentaController extends AbstractController implements DataRece
     private void agregarElegido(ProductoDto elegido) {
 
         if (!cantidadEscrita && CarritoVenta.pideCantidad(elegido)) {
-            new CantidadFraccionadaDialog(elegido).mostrar().ifPresentOrElse(
+            new CantidadFraccionadaDialog(elegido, carrito.precioDe(elegido)).mostrar().ifPresentOrElse(
                     cantidad -> agregar(elegido, cantidad),
                     this::enfocarBusqueda);
             return;
@@ -777,7 +782,7 @@ public class PuntoVentaController extends AbstractController implements DataRece
 
         // Al empezar cada venta: la pantalla puede quedar abierta de un día para el otro.
         if (carrito.getRenglones().size() == 1) {
-            carrito.setPromociones(ventaService.promocionesVigentes());
+            ponerPreciosAlDia();
         }
 
         refrescarCarrito();
@@ -788,6 +793,38 @@ public class PuntoVentaController extends AbstractController implements DataRece
         txtBuscar.clear();
         reiniciarCantidad();
         enfocarBusqueda();
+    }
+
+    /** Las promociones vigentes y los precios del cliente elegido. */
+    private void ponerPreciosAlDia() {
+        carrito.setPromociones(ventaService.promocionesVigentes());
+        cargarPrecios();
+    }
+
+    private void cargarPrecios() {
+
+        Long clienteId = clienteYComprobante.clienteId();
+
+        carrito.setPrecios(clienteId == null
+                ? PreciosLista.SIN_LISTA : ventaService.preciosDelCliente(clienteId));
+        mostrarLista();
+    }
+
+    /** Recalcula lo ya cargado con los precios del cliente elegido. */
+    private void cambiarCliente() {
+
+        // Si no se pueden leer, no quedan los del cliente anterior.
+        carrito.setPrecios(PreciosLista.SIN_LISTA);
+        mostrarLista();
+
+        execute(this::cargarPrecios);
+        refrescarCarrito();
+    }
+
+    private void mostrarLista() {
+        PreciosLista precios = carrito.getPrecios();
+        mostrar(lblListaPrecios, precios.esLista());
+        lblListaPrecios.setText(precios.esLista() ? "Lista de precios: " + precios.nombre() : "");
     }
 
     private void cambiarCantidad(Renglon renglon, String texto) {
@@ -1056,6 +1093,7 @@ public class PuntoVentaController extends AbstractController implements DataRece
         return VentaDto.builder()
                 .tipoComprobante(clienteYComprobante.comprobante())
                 .clienteId(clienteYComprobante.clienteId())
+                .listaPrecios(carrito.getPrecios().nombre())
                 .descuento(importes.descuento())
                 .detalles(new ArrayList<>(carrito.toDetalles()))
                 .build();
@@ -1064,9 +1102,9 @@ public class PuntoVentaController extends AbstractController implements DataRece
     private void despuesDeCobrar(boolean registrada) {
 
         // Si se cerró la caja (o se bloqueó por exceso de efectivo) mientras tanto, la pantalla lo muestra.
-        // Y si no se registró porque cambió una promoción, los importes quedan al día.
+        // Y si no se registró porque cambió una promoción o la lista de precios, los importes quedan al día.
         if (!registrada) {
-            execute(() -> carrito.setPromociones(ventaService.promocionesVigentes()));
+            execute(this::ponerPreciosAlDia);
             refrescarCarrito();
             verificarCaja();
             return;
@@ -1106,6 +1144,8 @@ public class PuntoVentaController extends AbstractController implements DataRece
         StringBuilder texto = new StringBuilder()
                 .append("Comprobante: ").append(clienteYComprobante.comprobante()).append('\n')
                 .append("Cliente: ").append(clienteYComprobante.nombreCliente()).append('\n')
+                .append(carrito.getPrecios().esLista()
+                        ? "Lista de precios: " + carrito.getPrecios().nombre() + '\n' : "")
                 .append("Forma de pago: ").append(cobro.opcion()).append('\n')
                 .append("Productos: ").append(carrito.getRenglones().size()).append('\n');
 

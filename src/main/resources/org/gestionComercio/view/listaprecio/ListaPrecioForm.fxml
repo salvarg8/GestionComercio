@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.ComboBox?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ScrollPane?>
+<?import javafx.scene.control.TableColumn?>
+<?import javafx.scene.control.TableView?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.VBox?>
+
+<ScrollPane xmlns="http://javafx.com/javafx/21"
+            xmlns:fx="http://javafx.com/fxml/1"
+            fx:controller="org.gestionComercio.controller.listaprecio.ListaPrecioFormController"
+            fitToWidth="true"
+            styleClass="form-scroll">
+
+    <VBox spacing="15.0" maxWidth="860">
+
+        <padding>
+            <Insets top="30" right="30" bottom="30" left="30"/>
+        </padding>
+
+        <Label fx:id="lblTitulo"
+               text="Nueva lista de precios"
+               style="-fx-font-size: 22px; -fx-font-weight: bold;"/>
+
+        <HBox spacing="20">
+            <VBox spacing="5.0" HBox.hgrow="ALWAYS">
+                <Label text="Nombre *"/>
+                <TextField fx:id="txtNombre" promptText="Ej.: Mayorista"/>
+                <Label fx:id="lblErrorNombre" styleClass="field-error-label" wrapText="true" visible="false" managed="false"/>
+            </VBox>
+            <VBox spacing="5.0" prefWidth="260" minWidth="260">
+                <Label text="Porcentaje sobre el precio de venta *"/>
+                <TextField fx:id="txtPorcentaje" promptText="Ej.: -15 (rebaja) o 10 (aumento)"/>
+                <Label fx:id="lblErrorPorcentaje" styleClass="field-error-label" wrapText="true" visible="false" managed="false"/>
+            </VBox>
+        </HBox>
+
+        <Label fx:id="lblAyudaPorcentaje" styleClass="form-hint" wrapText="true"/>
+
+        <Label text="Precios fijos" style="-fx-font-size: 16px; -fx-font-weight: bold;"/>
+
+        <Label text="Opcional: para los productos que no siguen el porcentaje. Un precio fijo no cambia solo cuando cambia el precio de venta."
+               styleClass="form-hint"
+               wrapText="true"/>
+
+        <HBox spacing="8" alignment="CENTER_LEFT">
+            <ComboBox fx:id="cmbProducto" maxWidth="Infinity" promptText="Escriba para buscar un producto" HBox.hgrow="ALWAYS"/>
+            <TextField fx:id="txtPrecio" prefColumnCount="9" promptText="Precio fijo"/>
+            <Button fx:id="btnAgregar" styleClass="btn-secondary" minWidth="-Infinity" text="Agregar"/>
+        </HBox>
+
+        <TableView fx:id="tblFijos" prefHeight="260" editable="true">
+            <columnResizePolicy>
+                <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
+            </columnResizePolicy>
+            <placeholder>
+                <Label text="Todos los productos siguen el porcentaje."/>
+            </placeholder>
+            <columns>
+                <TableColumn fx:id="colCodigo" text="Código" prefWidth="100"/>
+                <TableColumn fx:id="colProducto" text="Producto" prefWidth="260"/>
+                <TableColumn fx:id="colPrecioVenta" text="Precio de venta" prefWidth="120"/>
+                <TableColumn fx:id="colCalculado" text="Con el porcentaje" prefWidth="130"/>
+                <TableColumn fx:id="colPrecio" text="Precio fijo" prefWidth="120"/>
+                <TableColumn fx:id="colQuitar" text="" prefWidth="60" sortable="false"/>
+            </columns>
+        </TableView>
+
+        <Label fx:id="lblErrorFijos" styleClass="field-error-label" wrapText="true" visible="false" managed="false"/>
+
+        <Label text="La lista se asigna en los datos de cada cliente. Las ventas ya registradas no cambian."
+               styleClass="form-hint"
+               wrapText="true"/>
+
+        <HBox spacing="10" alignment="CENTER_RIGHT">
+            <Button fx:id="btnCancelar" styleClass="btn-secondary" cancelButton="true" text="Cancelar"/>
+            <Button fx:id="btnGuardar" styleClass="btn-primary" defaultButton="true" text="Guardar"/>
+        </HBox>
+
+    </VBox>
+
+</ScrollPane>

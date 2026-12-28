@@ -51,6 +51,11 @@ public enum PermisoCodigo {
     PROMOCION_VER("Promociones", "Ver promociones"),
     PROMOCION_GESTIONAR("Promociones", "Crear, editar, dar de baja y volver a habilitar promociones"),
 
+    // Listas de precios
+    LISTA_PRECIO_VER("Listas de precios", "Ver listas de precios"),
+    LISTA_PRECIO_GESTIONAR("Listas de precios",
+            "Crear, editar, dar de baja y volver a habilitar listas de precios, y asignarlas a los clientes"),
+
     // Etiquetas (los formatos se administran con CONFIGURACION_EDITAR)
     ETIQUETA_GENERAR("Etiquetas",
             "Generar e imprimir etiquetas de productos con código de barras, y asignar un código "

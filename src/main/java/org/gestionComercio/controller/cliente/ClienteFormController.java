@@ -5,10 +5,12 @@ import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
+import javafx.scene.layout.VBox;
 import lombok.RequiredArgsConstructor;
 import org.gestionComercio.controller.base.AbstractController;
 import org.gestionComercio.controller.base.ErroresPorCampo;
 import org.gestionComercio.dto.cliente.ClienteDto;
+import org.gestionComercio.dto.listaprecio.OpcionListaPrecio;
 import org.gestionComercio.enums.CondicionIVA;
 import org.gestionComercio.enums.PermisoCodigo;
 import org.gestionComercio.enums.TipoDocumento;
@@ -18,11 +20,13 @@ import org.gestionComercio.navigation.DataReceiver;
 import org.gestionComercio.navigation.Navigator;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.ClienteService;
+import org.gestionComercio.service.ListaPrecioService;
 import org.gestionComercio.util.NumberUtils;
 import org.springframework.context.annotation.Scope;
 import org.springframework.stereotype.Controller;
 
 import java.math.BigDecimal;
+import java.util.Objects;
 
 @Controller
 @RequiredArgsConstructor
@@ -30,6 +34,7 @@ import java.math.BigDecimal;
 public class ClienteFormController extends AbstractController implements DataReceiver<ClienteDto> {
 
     private final ClienteService clienteService;
+    private final ListaPrecioService listaPrecioService;
     private final Navigator navigator;
     private final SesionUsuario sesionUsuario;
 
@@ -99,11 +104,23 @@ public class ClienteFormController extends AbstractController implements DataRec
     @FXML
     private Label lblAyudaLimiteCredito;
 
+    /** Oculto si no hay listas de precios. */
+    @FXML
+    private VBox boxListaPrecio;
+
+    @FXML
+    private ComboBox<OpcionListaPrecio> cmbListaPrecio;
+
+    @FXML
+    private Label lblAyudaListaPrecio;
+
     @FXML
     private Button btnGuardar;
 
     @FXML
     private Button btnCancelar;
+
+    private static final OpcionListaPrecio PRECIO_DE_VENTA = new OpcionListaPrecio(null, "Precio de venta");
 
     /** null = alta; distinto de null = edición. */
     private ClienteDto clienteActual;
@@ -143,6 +160,8 @@ public class ClienteFormController extends AbstractController implements DataRec
                 : "Cuánto puede deber en cuenta corriente (vacío: sin límite). Para cambiarlo hace falta "
                 + "permiso para autorizar el límite de crédito.");
 
+        configurarListas();
+
         lblTitulo.setText("Nuevo cliente");
         actualizarSegunTipoDocumento(cmbTipoDocumento.getValue());
         txtNumeroDocumento.requestFocus();
@@ -178,6 +197,7 @@ public class ClienteFormController extends AbstractController implements DataRec
         txtEmail.setText(cliente.getEmail());
         txtDireccion.setText(cliente.getDireccion());
         txtLimiteCredito.setText(NumberUtils.formatDecimalEditable(cliente.getLimiteCredito()));
+        elegirLista(cliente);
 
         errores.limpiar();
     }
@@ -252,7 +272,47 @@ public class ClienteFormController extends AbstractController implements DataRec
                 .email(txtEmail.getText())
                 .direccion(txtDireccion.getText())
                 .limiteCredito(limiteCredito)
+                .listaPrecioId(cmbListaPrecio.getValue().id())
                 .build();
+    }
+
+    private void configurarListas() {
+
+        cmbListaPrecio.getItems().setAll(PRECIO_DE_VENTA);
+        cmbListaPrecio.setValue(PRECIO_DE_VENTA);
+        execute(() -> cmbListaPrecio.getItems().addAll(listaPrecioService.opciones()));
+
+        boolean puedeCambiarla = sesionUsuario.tienePermiso(PermisoCodigo.LISTA_PRECIO_GESTIONAR);
+        cmbListaPrecio.setDisable(!puedeCambiarla);
+        lblAyudaListaPrecio.setText(puedeCambiarla
+                ? "Los precios que se usan al venderle."
+                : "Los precios que se usan al venderle. Para cambiarla hace falta permiso para gestionar las "
+                + "listas de precios.");
+
+        mostrarListas();
+    }
+
+    /** La que tenía se sigue viendo aunque se haya dado de baja. */
+    private void elegirLista(ClienteDto cliente) {
+
+        OpcionListaPrecio elegida = cmbListaPrecio.getItems().stream()
+                .filter(o -> Objects.equals(o.id(), cliente.getListaPrecioId()))
+                .findFirst()
+                .orElseGet(() -> {
+                    OpcionListaPrecio deBaja = new OpcionListaPrecio(cliente.getListaPrecioId(),
+                            cliente.getListaPrecioNombre() + " (dada de baja: paga el precio de venta)");
+                    cmbListaPrecio.getItems().add(deBaja);
+                    return deBaja;
+                });
+
+        cmbListaPrecio.setValue(elegida);
+        mostrarListas();
+    }
+
+    private void mostrarListas() {
+        boolean hay = cmbListaPrecio.getItems().size() > 1;
+        boxListaPrecio.setVisible(hay);
+        boxListaPrecio.setManaged(hay);
     }
 
     private void volver() {

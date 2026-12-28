@@ -17,7 +17,10 @@ import lombok.Setter;
 
 import java.math.BigDecimal;
 
-/** Precios de un producto antes y después de una actualización masiva. */
+/**
+ * Precios de un producto antes y después de una actualización masiva. Con
+ * {@link #listaPrecios}, los de venta son los del precio fijo en esa lista.
+ */
 @Getter
 @Setter
 @NoArgsConstructor
@@ -38,6 +41,10 @@ public class ActualizacionPrecioDetalle {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "producto_id", nullable = false)
     private Producto producto;
+
+    /** Nombre de la lista del precio fijo actualizado; null en los precios del producto. */
+    @Column(length = 80)
+    private String listaPrecios;
 
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal precioCompraAnterior;

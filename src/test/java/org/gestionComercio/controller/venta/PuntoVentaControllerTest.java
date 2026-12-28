@@ -32,6 +32,7 @@ import org.gestionComercio.enums.UnidadMedida;
 import org.gestionComercio.exception.BusinessException;
 import org.gestionComercio.navigation.AppView;
 import org.gestionComercio.navigation.Navigator;
+import org.gestionComercio.precio.PreciosLista;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.CobroQrService;
 import org.gestionComercio.service.ConfiguracionService;
@@ -115,6 +116,7 @@ class PuntoVentaControllerTest {
         when(ventas.tieneCajaAbierta()).thenReturn(true);
         when(ventas.estadoEfectivoCaja()).thenReturn(Optional.empty());
         when(ventas.listarClientes()).thenReturn(List.of(ANA));
+        when(ventas.preciosDelCliente(any())).thenReturn(PreciosLista.SIN_LISTA);
         when(ventas.verificarStock(any())).thenReturn(List.of());
         when(ventas.buscarProductoPorCodigo("P1")).thenReturn(Optional.of(ProductoDto.builder()
                 .id(1L).codigo("P1").nombre("Yerba").unidadMedida(UnidadMedida.UNIDAD).manejaStock(true)
@@ -335,6 +337,28 @@ class PuntoVentaControllerTest {
             assertThat(carrito().getItems()).isEmpty();
             assertThat(texto("txtDescuento").getText()).isEmpty();
             assertThat(cliente().getValue().getNombre()).isEqualTo(VentaDto.CONSUMIDOR_FINAL);
+        });
+    }
+
+    @Test
+    @DisplayName("Al elegir un cliente con lista de precios se recalcula el carrito y se muestra la lista")
+    void clienteConLista() throws Exception {
+        when(ventas.preciosDelCliente(7L)).thenReturn(
+                new PreciosLista("Mayorista", new BigDecimal("-20"), null, Map.of()));
+        abrir();
+        agregarProducto();
+
+        enFx(() -> {
+            assertThat(etiqueta("lblListaPrecios").isVisible()).isFalse();
+
+            cliente().setValue(ANA);
+            assertThat(etiqueta("lblTotal").getText()).isEqualTo(VentaFormato.importe(new BigDecimal("80")));
+            assertThat(etiqueta("lblListaPrecios").getText()).isEqualTo("Lista de precios: Mayorista");
+            assertThat(etiqueta("lblListaPrecios").isVisible()).isTrue();
+
+            cliente().setValue(cliente().getItems().get(0));
+            assertThat(etiqueta("lblTotal").getText()).isEqualTo(VentaFormato.importe(new BigDecimal("100")));
+            assertThat(etiqueta("lblListaPrecios").isVisible()).isFalse();
         });
     }
 

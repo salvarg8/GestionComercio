@@ -121,6 +121,13 @@
 
                 <Label text="Etiquetas a imprimir" style="-fx-font-size: 16px; -fx-font-weight: bold;"/>
 
+                <HBox fx:id="boxListaPrecio" spacing="10" alignment="CENTER_LEFT">
+                    <children>
+                        <Label text="Precio que se imprime:"/>
+                        <ComboBox fx:id="cmbListaPrecio" minWidth="220"/>
+                    </children>
+                </HBox>
+
                 <VBox fx:id="boxOrigen" visible="false" managed="false">
                     <children>
                         <Label fx:id="lblOrigen" styleClass="form-hint" wrapText="true"/>

@@ -182,7 +182,8 @@ class VentaDetalleDialog {
 
         grid.addRow(0, new Label("Fecha:"), new Label(DateUtils.format(venta.getFecha())),
                 new Label("Forma de pago:"), new Label(VentaFormato.formaPago(venta)));
-        grid.addRow(1, new Label("Cliente:"), new Label(Objects.toString(venta.getClienteNombre(), "")),
+        grid.addRow(1, new Label("Cliente:"), new Label(Objects.toString(venta.getClienteNombre(), "")
+                        + (venta.getListaPrecios() == null ? "" : " (lista " + venta.getListaPrecios() + ")")),
                 new Label("Estado:"), VentaFormato.badgeEstado(venta));
         grid.addRow(2, new Label("Vendedor:"),
                 new Label(VentaFormato.usuario(venta.getUsuarioNombreCompleto(), venta.getUsuarioNombre())));

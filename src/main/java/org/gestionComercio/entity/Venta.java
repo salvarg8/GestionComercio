@@ -80,6 +80,10 @@ public class Venta extends BaseEntity {
     @JoinColumn(name = "cliente_id")
     private Cliente cliente;
 
+    /** Nombre de la lista de precios con que se calculó; null si se usó el precio de venta. */
+    @Column(length = 80)
+    private String listaPrecios;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "usuario_id", nullable = false)
     private Usuario usuario;

@@ -9,6 +9,8 @@ import org.gestionComercio.enums.EstadoRegistro;
 import org.gestionComercio.enums.FormaPago;
 import org.gestionComercio.enums.TipoComprobante;
 import org.gestionComercio.enums.UnidadMedida;
+import org.gestionComercio.precio.PreciosLista;
+import org.gestionComercio.precio.PreciosVigentes;
 import org.gestionComercio.repository.ClienteRepository;
 import org.gestionComercio.repository.ProductoRepository;
 import org.gestionComercio.repository.PromocionRepository;
@@ -45,6 +47,9 @@ class VentaValidatorTest {
     @Mock
     private PromocionRepository promocionRepository;
 
+    @Mock
+    private PreciosVigentes preciosVigentes;
+
     @InjectMocks
     private VentaValidator validator;
 
@@ -55,6 +60,8 @@ class VentaValidatorTest {
         productos.put(1L, producto(1L, "Gaseosa", "1500.00", UnidadMedida.UNIDAD, EstadoRegistro.ACTIVO));
         productos.put(2L, producto(2L, "Queso", "8000.00", UnidadMedida.KILOGRAMO, EstadoRegistro.ACTIVO));
         productos.put(3L, producto(3L, "Discontinuado", "100.00", UnidadMedida.UNIDAD, EstadoRegistro.INACTIVO));
+
+        lenient().when(preciosVigentes.deCliente(any())).thenReturn(PreciosLista.SIN_LISTA);
 
         lenient().when(productoRepository.findAllById(any())).thenAnswer(inv -> {
             Collection<Long> ids = inv.getArgument(0);
@@ -96,6 +103,26 @@ class VentaValidatorTest {
         ValidationResult result = validator.validate(venta(renglon(1L, "2"), renglon(2L, "0.750")));
 
         assertThat(result.isValid()).isTrue();
+    }
+
+    @Test
+    @DisplayName("Con lista de precios, el precio mostrado tiene que ser el que se cobra")
+    void precioDeLista() {
+        when(preciosVigentes.deCliente(null)).thenReturn(
+                new PreciosLista("Mayorista", new BigDecimal("-10"), null, Map.of()));
+        DetalleVentaDto alDia = renglon(1L, "1");
+        alDia.setPrecioUnitario(new BigDecimal("1350"));
+        DetalleVentaDto viejo = renglon(2L, "1");
+        viejo.setPrecioUnitario(new BigDecimal("8000"));
+
+        assertThat(campos(validator.validate(venta(alDia, viejo)))).containsExactly("detalles[1].precioUnitario");
+
+        // Se mostró con lista y ya no la tiene.
+        when(preciosVigentes.deCliente(null)).thenReturn(PreciosLista.SIN_LISTA);
+        VentaDto dto = venta(alDia);
+        assertThat(validator.validate(dto).isValid()).isTrue();
+        dto.setListaPrecios("Mayorista");
+        assertThat(campos(validator.validate(dto))).containsExactly("detalles[0].precioUnitario");
     }
 
     @Test

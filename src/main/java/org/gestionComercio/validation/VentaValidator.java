@@ -9,6 +9,8 @@ import org.gestionComercio.entity.Producto;
 import org.gestionComercio.enums.EstadoRegistro;
 import org.gestionComercio.enums.FormaPago;
 import org.gestionComercio.enums.TipoComprobante;
+import org.gestionComercio.precio.PreciosLista;
+import org.gestionComercio.precio.PreciosVigentes;
 import org.gestionComercio.promocion.ImporteRenglon;
 import org.gestionComercio.promocion.ImporteRenglon.ProductoVendido;
 import org.gestionComercio.promocion.ReglaPromocion;
@@ -47,6 +49,7 @@ public class VentaValidator implements Validator<VentaDto> {
     private final ProductoRepository productoRepository;
     private final ClienteRepository clienteRepository;
     private final PromocionRepository promocionRepository;
+    private final PreciosVigentes preciosVigentes;
 
     @Override
     public ValidationResult validate(VentaDto dto) {
@@ -58,7 +61,7 @@ public class VentaValidator implements Validator<VentaDto> {
         validarPagos(dto.getPagos(), result);
 
         boolean descuentoValido = validarDescuento(dto.getDescuento(), result);
-        BigDecimal subtotal = validarDetalles(dto.getDetalles(), result);
+        BigDecimal subtotal = validarDetalles(dto, result);
 
         if (subtotal != null) {
             validarTotales(subtotal, descuentoValido ? dto.getDescuento() : null, result);
@@ -178,7 +181,9 @@ public class VentaValidator implements Validator<VentaDto> {
      *
      * @return el subtotal de la venta, o null si algún renglón tiene errores
      */
-    private BigDecimal validarDetalles(List<DetalleVentaDto> detalles, ValidationResult result) {
+    private BigDecimal validarDetalles(VentaDto dto, ValidationResult result) {
+
+        List<DetalleVentaDto> detalles = dto.getDetalles();
 
         if (detalles == null || detalles.isEmpty()) {
             result.addError("detalles", "La venta debe tener al menos un producto.");
@@ -196,6 +201,8 @@ public class VentaValidator implements Validator<VentaDto> {
                 .collect(Collectors.toMap(Producto::getId, Function.identity()));
 
         List<ReglaPromocion> promociones = promocionRepository.reglasDeHoy();
+        PreciosLista precios = preciosVigentes.deCliente(dto.getClienteId());
+        boolean conLista = precios.esLista() || dto.getListaPrecios() != null;
         boolean conErrores = false;
         BigDecimal subtotal = BigDecimal.ZERO;
 
@@ -234,10 +241,19 @@ public class VentaValidator implements Validator<VentaDto> {
                 continue;
             }
 
-            ImporteRenglon importe = ImporteRenglon.calcular(promociones, ProductoVendido.de(producto),
+            ImporteRenglon importe = ImporteRenglon.calcular(promociones, precios, ProductoVendido.de(producto),
                     detalle.getCantidad(), producto.getPrecioVenta(), detalle.getImporteEtiqueta());
 
             // Lo que se le mostró al cliente tiene que ser lo que se cobra.
+            if (conLista && detalle.getPrecioUnitario() != null
+                    && detalle.getPrecioUnitario().compareTo(importe.precio()) != 0) {
+                result.addError(campo + ".precioUnitario", renglon + "cambió la lista de precios del cliente o el "
+                        + "precio de \"" + producto.getNombre() + "\". Revise el total y vuelva a confirmar; si el "
+                        + "aviso se repite, quite el renglón y vuelva a agregarlo.");
+                conErrores = true;
+                continue;
+            }
+
             if (detalle.getDescuentoPromocion() != null
                     && detalle.getDescuentoPromocion().compareTo(importe.descuento()) != 0) {
                 result.addError(campo + ".descuentoPromocion", renglon + "cambió la promoción o el precio de \""

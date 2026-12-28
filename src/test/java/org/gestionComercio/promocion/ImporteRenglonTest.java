@@ -2,6 +2,7 @@ package org.gestionComercio.promocion;
 
 import org.gestionComercio.enums.TipoPromocion;
 import org.gestionComercio.enums.UnidadMedida;
+import org.gestionComercio.precio.PreciosLista;
 import org.gestionComercio.promocion.ImporteRenglon.ProductoVendido;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -10,6 +11,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -26,7 +28,7 @@ class ImporteRenglonTest {
     }
 
     private static ImporteRenglon calcular(UnidadMedida unidad, String cantidad, ReglaPromocion... promociones) {
-        return ImporteRenglon.calcular(List.of(promociones), new ProductoVendido(1L, 10L, 20L, unidad),
+        return ImporteRenglon.calcular(List.of(promociones), PreciosLista.SIN_LISTA, new ProductoVendido(1L, 10L, 20L, unidad),
                 new BigDecimal(cantidad), CIEN, null);
     }
 
@@ -57,11 +59,30 @@ class ImporteRenglonTest {
     void conEtiqueta() {
         ImporteRenglon importe = ImporteRenglon.calcular(
                 List.of(porcentaje(1, TipoPromocion.PORCENTAJE, "15")),
-                new ProductoVendido(1L, null, null, UnidadMedida.KILOGRAMO),
+                PreciosLista.SIN_LISTA, new ProductoVendido(1L, null, null, UnidadMedida.KILOGRAMO),
                 new BigDecimal("0.137"), new BigDecimal("8990"), new BigDecimal("1234.50"));
 
         assertThat(importe.descuento()).isEqualTo(new BigDecimal("185.18"));
         assertThat(importe.subtotal()).isEqualTo(new BigDecimal("1049.32"));
+    }
+
+    @Test
+    @DisplayName("La promoción se calcula sobre el precio de la lista, que deja sin efecto el importe de la etiqueta")
+    void conLista() {
+        ProductoVendido queso = new ProductoVendido(1L, null, null, UnidadMedida.KILOGRAMO);
+        List<ReglaPromocion> diez = List.of(porcentaje(1, TipoPromocion.PORCENTAJE, "10"));
+        PreciosLista mitad = new PreciosLista("Mitad", new BigDecimal("-50"), null, Map.of());
+
+        ImporteRenglon importe = ImporteRenglon.calcular(diez, mitad, queso,
+                new BigDecimal("0.500"), new BigDecimal("8000"), new BigDecimal("4001"));
+        assertThat(importe.precio()).isEqualByComparingTo("4000");
+        assertThat(importe.bruto()).isEqualByComparingTo("2000");
+        assertThat(importe.subtotal()).isEqualByComparingTo("1800");
+
+        // Con el mismo precio, la etiqueta vale.
+        PreciosLista igual = new PreciosLista("Igual", BigDecimal.ZERO, null, Map.of());
+        assertThat(ImporteRenglon.calcular(List.of(), igual, queso, new BigDecimal("0.500"),
+                new BigDecimal("8000"), new BigDecimal("4001")).subtotal()).isEqualByComparingTo("4001");
     }
 
     @Test

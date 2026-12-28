@@ -45,6 +45,8 @@ import org.gestionComercio.mapper.ClienteMapper;
 import org.gestionComercio.mapper.ComprobanteArcaMapper;
 import org.gestionComercio.mapper.ProductoMapper;
 import org.gestionComercio.mapper.VentaMapper;
+import org.gestionComercio.precio.PreciosLista;
+import org.gestionComercio.precio.PreciosVigentes;
 import org.gestionComercio.promocion.ImporteRenglon;
 import org.gestionComercio.promocion.ImporteRenglon.ProductoVendido;
 import org.gestionComercio.promocion.ReglaPromocion;
@@ -118,6 +120,7 @@ public class VentaServiceImpl implements VentaService {
     private final AutorizadorEncargado autorizadorEncargado;
     private final DevolucionRepository devolucionRepository;
     private final PromocionRepository promocionRepository;
+    private final PreciosVigentes preciosVigentes;
     private final ComprobanteArcaMapper comprobanteArcaMapper;
 
     @Override
@@ -552,6 +555,13 @@ public class VentaServiceImpl implements VentaService {
 
     @Transactional(readOnly = true)
     @Override
+    public PreciosLista preciosDelCliente(Long clienteId) {
+        sesionUsuario.requerirPermiso(PermisoCodigo.VENTA_CREAR);
+        return preciosVigentes.deCliente(clienteId);
+    }
+
+    @Transactional(readOnly = true)
+    @Override
     public List<ProductoDto> buscarProductos(String texto) {
 
         sesionUsuario.requerirPermiso(PermisoCodigo.VENTA_CREAR);
@@ -760,8 +770,8 @@ public class VentaServiceImpl implements VentaService {
     }
 
     /**
-     * Arma la venta ya validada con el precio actual de cada producto y calcula
-     * los totales. El total se redondea hacia abajo según la configuración y
+     * Arma la venta ya validada con el precio actual de cada producto (el de la
+     * lista del cliente, si tiene) y calcula los totales. El total se redondea hacia abajo según la configuración y
      * la diferencia se suma al descuento.
      *
      * @param caja null si se vende sin caja
@@ -787,6 +797,9 @@ public class VentaServiceImpl implements VentaService {
                 .caja(caja)
                 .build();
 
+        PreciosLista precios = preciosVigentes.deCliente(dto.getClienteId());
+        venta.setListaPrecios(precios.nombre());
+
         List<ReglaPromocion> promociones = promocionRepository.reglasDeHoy();
         BigDecimal subtotal = BigDecimal.ZERO.setScale(2);
 
@@ -794,15 +807,14 @@ public class VentaServiceImpl implements VentaService {
 
             Producto producto = productos.get(renglon.getProductoId());
             BigDecimal cantidad = CantidadUtils.normalizar(renglon.getCantidad());
-            BigDecimal precio = producto.getPrecioVenta().setScale(2);
-            ImporteRenglon importe = ImporteRenglon.calcular(promociones, ProductoVendido.de(producto),
-                    cantidad, precio, renglon.getImporteEtiqueta());
+            ImporteRenglon importe = ImporteRenglon.calcular(promociones, precios, ProductoVendido.de(producto),
+                    cantidad, producto.getPrecioVenta().setScale(2), renglon.getImporteEtiqueta());
 
             venta.getDetalles().add(DetalleVenta.builder()
                     .venta(venta)
                     .producto(producto)
                     .cantidad(cantidad)
-                    .precioUnitario(precio)
+                    .precioUnitario(importe.precio())
                     .costoUnitario(DetalleVenta.costoDe(producto))
                     .subtotal(importe.subtotal())
                     .promocion(importe.promocion())
@@ -923,6 +935,7 @@ public class VentaServiceImpl implements VentaService {
                 .tipoComprobante(cobro.getTipoComprobante())
                 .formaPago(FormaPago.MERCADO_PAGO)
                 .cliente(cobro.getCliente())
+                .listaPrecios(cobro.getListaPrecios())
                 .usuario(cobro.getUsuario())
                 .caja(caja)
                 .estadoVenta(EstadoVenta.PAGADA)
