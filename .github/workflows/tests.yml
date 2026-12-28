@@ -1,0 +1,58 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Un push nuevo a la misma rama cancela la corrida anterior; en main se completan todas.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    name: mvn verify
+    # Linux: los tests de integración levantan PostgreSQL en Docker (Testcontainers).
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      # Compila, corre Checkstyle y todos los tests. JavaFX necesita una pantalla: xvfb da una virtual.
+      - name: mvn verify
+        run: xvfb-run --auto-servernum mvn --batch-mode --no-transfer-progress verify
+
+      # Un test omitido (por ejemplo, por no poder iniciar JavaFX) no debe pasar por aprobado.
+      - name: Ningún test omitido
+        run: |
+          if grep -l '<skipped' target/surefire-reports/TEST-*.xml; then
+            echo "::error::Hay tests omitidos en las clases de arriba."
+            exit 1
+          fi
+
+      - name: Publicar reportes de tests
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reportes-tests
+          path: target/surefire-reports/
+          if-no-files-found: warn
+
+      - name: Publicar cobertura (JaCoCo)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cobertura-jacoco
+          path: target/site/jacoco/
+          if-no-files-found: warn
