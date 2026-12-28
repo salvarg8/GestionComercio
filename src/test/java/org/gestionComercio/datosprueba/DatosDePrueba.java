@@ -344,6 +344,14 @@ final class DatosDePrueba {
                     .password(PASSWORD)
                     .build());
         }
+
+        // Para probar se usan con la contraseña documentada, sin el cambio obligatorio.
+        UsuarioRepository repositorio = ctx.getBean(UsuarioRepository.class);
+        for (UsuarioPrueba u : USUARIOS) {
+            Usuario usuario = repositorio.findByUsuario(u.usuario()).orElseThrow();
+            usuario.setDebeCambiarPassword(false);
+            repositorio.save(usuario);
+        }
     }
 
     private static RolDto rol(String nombre, String descripcion, Map<PermisoCodigo, Long> ids, Set<PermisoCodigo> codigos) {

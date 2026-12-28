@@ -125,14 +125,15 @@ public class UsuarioFormController extends AbstractController implements DataRec
                 .ifPresent(cmbRol::setValue);
 
         lblPassword.setText("Nueva contraseña");
-        lblPasswordAyuda.setText("Dejar en blanco para mantener la contraseña actual.");
+        lblPasswordAyuda.setText("Dejar en blanco para mantener la contraseña actual. Si asigna una nueva a otro "
+                + "usuario, se le pedirá cambiarla al ingresar.");
     }
 
     private void modoAlta() {
 
         lblTitulo.setText("Nuevo usuario");
         lblPassword.setText("Contraseña *");
-        lblPasswordAyuda.setText("Mínimo 6 caracteres.");
+        lblPasswordAyuda.setText("Mínimo 6 caracteres. Al ingresar, se le pedirá que elija otra.");
     }
 
     private void configurarComboRoles() {

@@ -577,7 +577,7 @@ class CajaServiceImplTest {
         loguearSin(PermisoCodigo.CAJA_CONFIRMAR_RETIRO);
         Usuario cajero = sesionUsuario.getUsuario();
         Usuario encargado = encargado("encargado", PermisoCodigo.CAJA_CONFIRMAR_RETIRO);
-        when(authenticationService.authenticate("encargado", "clave")).thenReturn(encargado);
+        when(authenticationService.authenticateEncargado("encargado", "clave")).thenReturn(encargado);
 
         cajaService.registrarMovimiento(
                 TipoMovimientoCaja.RETIRO, new BigDecimal("200"), "Retiro", " encargado ", "clave");
@@ -595,7 +595,7 @@ class CajaServiceImplTest {
         conCajaAbierta("1000");
         retiroRequiereConfirmacion(true);
         loguearSin(PermisoCodigo.CAJA_CONFIRMAR_RETIRO);
-        when(authenticationService.authenticate("encargado", "mal"))
+        when(authenticationService.authenticateEncargado("encargado", "mal"))
                 .thenThrow(new AuthenticationException("Usuario o contraseña incorrectos."));
 
         assertThrows(AuthenticationException.class, () -> cajaService.registrarMovimiento(
@@ -610,7 +610,7 @@ class CajaServiceImplTest {
         conCajaAbierta("1000");
         retiroRequiereConfirmacion(true);
         loguearSin(PermisoCodigo.CAJA_CONFIRMAR_RETIRO);
-        when(authenticationService.authenticate("otro", "clave"))
+        when(authenticationService.authenticateEncargado("otro", "clave"))
                 .thenReturn(encargado("otro", PermisoCodigo.CAJA_VER));
 
         AuthorizationException ex = assertThrows(AuthorizationException.class, () -> cajaService

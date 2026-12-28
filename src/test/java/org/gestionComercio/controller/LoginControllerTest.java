@@ -20,9 +20,11 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDate;
+import java.util.Optional;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -95,6 +97,44 @@ class LoginControllerTest {
         // Verificamos que no hubo interacciones de éxito
         verify(sesionUsuario, never()).iniciarSesion(any(), any());
         verify(navigator, never()).navigate(any(AppView.class));
+    }
+
+    /** El login con la respuesta de la ventana del cambio obligatorio. */
+    private LoginController loginQueResponde(Optional<Usuario> respuesta) {
+        return new LoginController(authenticationService, sesionUsuario, navigator, licenciaService) {
+            @Override
+            Optional<Usuario> pedirPasswordNueva(String username, String password) {
+                return respuesta;
+            }
+        };
+    }
+
+    @Test
+    @DisplayName("si cancela el cambio obligatorio de contraseña no se inicia la sesión")
+    void cambioObligatorioCancelado() {
+        Usuario usuario = new Usuario();
+        when(authenticationService.authenticate("u", "p")).thenReturn(usuario);
+        when(authenticationService.debeCambiarPassword(usuario, "p")).thenReturn(true);
+
+        assertTrue(loginQueResponde(Optional.empty()).performLogin("u", "p").isEmpty());
+
+        verify(sesionUsuario, never()).iniciarSesion(any(), any());
+        verify(navigator, never()).navigate(any(AppView.class));
+    }
+
+    @Test
+    @DisplayName("al completar el cambio obligatorio ingresa con el usuario actualizado")
+    void cambioObligatorioCompletado() {
+        Usuario usuario = new Usuario();
+        Usuario actualizado = usuarioConPermisos(PermisoCodigo.VENTA_VER);
+        when(authenticationService.authenticate("u", "p")).thenReturn(usuario);
+        when(authenticationService.debeCambiarPassword(usuario, "p")).thenReturn(true);
+        when(licenciaService.verificarAlIniciarSesion()).thenReturn(estado(SituacionLicencia.ACTIVA));
+
+        assertTrue(loginQueResponde(Optional.of(actualizado)).performLogin("u", "p").isPresent());
+
+        verify(sesionUsuario).iniciarSesion(actualizado, Set.of(PermisoCodigo.VENTA_VER));
+        verify(navigator).navigate(AppView.DASHBOARD);
     }
 
     private static EstadoLicencia estado(SituacionLicencia situacion) {

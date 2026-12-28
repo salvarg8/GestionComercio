@@ -32,6 +32,10 @@ public class Usuario extends BaseEntity {
     @Column(nullable = false)
     private String password;
 
+    /** La contraseña no la eligió el usuario (inicial o asignada): se le pide una nueva al ingresar. */
+    @Column(nullable = false)
+    private boolean debeCambiarPassword;
+
     @Column(nullable = false, length = 100)
     private String nombre;
 

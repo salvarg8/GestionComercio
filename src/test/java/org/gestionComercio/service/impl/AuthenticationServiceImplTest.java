@@ -3,6 +3,8 @@ package org.gestionComercio.service.impl;
 import org.gestionComercio.entity.Usuario;
 import org.gestionComercio.enums.EstadoUsuario;
 import org.gestionComercio.exception.AuthenticationException;
+import org.gestionComercio.exception.BusinessException;
+import org.gestionComercio.exception.ValidationException;
 import org.gestionComercio.repository.UsuarioRepository;
 import org.gestionComercio.service.PasswordService;
 import org.junit.jupiter.api.DisplayName;
@@ -15,6 +17,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -109,5 +112,66 @@ class AuthenticationServiceImplTest {
         // Assert
         assertNotNull(result);
         assertEquals(username, result.getUsuario());
+    }
+
+    private Usuario usuarioActivo(boolean debeCambiar) {
+        Usuario usuario = new Usuario();
+        usuario.setUsuario("u");
+        usuario.setPassword("HASH");
+        usuario.setEstadoUsuario(EstadoUsuario.ACTIVO);
+        usuario.setDebeCambiarPassword(debeCambiar);
+        lenient().when(usuarioRepository.findByUsuario("u")).thenReturn(Optional.of(usuario));
+        lenient().when(passwordService.matches("actual1", "HASH")).thenReturn(true);
+        lenient().when(passwordService.matches("admin123", "HASH")).thenReturn(true);
+        lenient().when(passwordService.encode("nueva123")).thenReturn("HASH_NUEVO");
+        lenient().when(usuarioRepository.save(usuario)).thenReturn(usuario);
+        return usuario;
+    }
+
+    @Test
+    @DisplayName("debe cambiar la contraseña quien tiene la marca o sigue usando la inicial")
+    void debeCambiarPassword() {
+        assertTrue(authenticationService.debeCambiarPassword(usuarioActivo(true), "actual1"));
+        assertTrue(authenticationService.debeCambiarPassword(usuarioActivo(false), "admin123"));
+        assertFalse(authenticationService.debeCambiarPassword(usuarioActivo(false), "actual1"));
+    }
+
+    @Test
+    @DisplayName("al cambiarla se borra la marca y no se vuelve a pedir")
+    void cambiarPasswordPendiente() {
+        Usuario usuario = usuarioActivo(true);
+
+        assertSame(usuario, authenticationService.cambiarPasswordPendiente("u", "actual1", "nueva123"));
+
+        assertEquals("HASH_NUEVO", usuario.getPassword());
+        assertFalse(usuario.isDebeCambiarPassword());
+        assertFalse(authenticationService.debeCambiarPassword(usuario, "nueva123"));
+    }
+
+    @Test
+    @DisplayName("la nueva cumple la política y es distinta de la actual y de la inicial")
+    void cambiarPasswordPendienteInvalida() {
+        Usuario usuario = usuarioActivo(true);
+
+        for (String nueva : new String[]{null, "", "123", "actual1", "admin123"}) {
+            assertThrows(ValidationException.class,
+                    () -> authenticationService.cambiarPasswordPendiente("u", "actual1", nueva));
+        }
+        assertThrows(AuthenticationException.class,
+                () -> authenticationService.cambiarPasswordPendiente("u", "otra", "nueva123"));
+
+        assertEquals("HASH", usuario.getPassword());
+        assertTrue(usuario.isDebeCambiarPassword());
+    }
+
+    @Test
+    @DisplayName("un encargado con el cambio pendiente no puede autorizar")
+    void encargadoConCambioPendiente() {
+        usuarioActivo(true);
+        assertThrows(BusinessException.class, () -> authenticationService.authenticateEncargado("u", "actual1"));
+
+        Usuario alDia = usuarioActivo(false);
+        assertSame(alDia, authenticationService.authenticateEncargado("u", "actual1"));
+        assertThrows(BusinessException.class, () -> authenticationService.authenticateEncargado("u", "admin123"));
     }
 }

@@ -30,6 +30,7 @@ import java.util.EnumSet;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -151,6 +152,7 @@ class UsuarioServiceImplTest {
 
         assertEquals("jperez", dto.getUsuario());
         assertEquals("HASH_NUEVO", nuevo.getPassword());
+        assertTrue(nuevo.isDebeCambiarPassword());
         assertEquals(rolAdmin, nuevo.getRol());
         assertEquals(usuarioActual.getEmpresa(), nuevo.getEmpresa());
     }
@@ -168,7 +170,31 @@ class UsuarioServiceImplTest {
         usuarioService.update(dto(ID_OTRO));
 
         assertEquals("HASH_OTRO", otro.getPassword());
+        assertFalse(otro.isDebeCambiarPassword());
         verify(passwordService, never()).encode(anyString());
+    }
+
+    @Test
+    @DisplayName("update() con contraseña: la que asigna otro es provisoria, la propia no")
+    void updateConPassword() {
+        Usuario otro = Usuario.builder().password("HASH_OTRO").rol(rolAdmin).build();
+        otro.setId(ID_OTRO);
+        usuarioActual.setDebeCambiarPassword(true);
+
+        when(usuarioRepository.findById(ID_OTRO)).thenReturn(Optional.of(otro));
+        when(usuarioRepository.findById(ID_ACTUAL)).thenReturn(Optional.of(usuarioActual));
+        when(rolRepository.findById(rolAdmin.getId())).thenReturn(Optional.of(rolAdmin));
+
+        UsuarioDto deOtro = dto(ID_OTRO);
+        deOtro.setPassword("secreta1");
+        usuarioService.update(deOtro);
+
+        UsuarioDto propio = dto(ID_ACTUAL);
+        propio.setPassword("secreta1");
+        usuarioService.update(propio);
+
+        assertTrue(otro.isDebeCambiarPassword());
+        assertFalse(usuarioActual.isDebeCambiarPassword());
     }
 
     @Test

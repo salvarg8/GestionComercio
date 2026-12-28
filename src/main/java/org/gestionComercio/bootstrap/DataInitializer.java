@@ -14,6 +14,7 @@ import org.gestionComercio.repository.PermisoRepository;
 import org.gestionComercio.repository.RolRepository;
 import org.gestionComercio.repository.UsuarioRepository;
 import org.gestionComercio.service.PasswordService;
+import org.gestionComercio.validation.PasswordPolicy;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -104,7 +105,8 @@ public class DataInitializer implements CommandLineRunner {
 
         Usuario usuario = Usuario.builder()
                 .usuario("admin")
-                .password(passwordService.encode("admin123"))
+                .password(passwordService.encode(PasswordPolicy.INICIAL))
+                .debeCambiarPassword(true)
                 .nombre("Administrador")
                 .apellido("Sistema")
                 .estadoUsuario(EstadoUsuario.ACTIVO)

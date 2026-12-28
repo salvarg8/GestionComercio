@@ -238,7 +238,7 @@ public class CajaServiceImpl implements CajaService {
                     "El retiro lo debe confirmar un encargado: ingrese su usuario y contraseña.");
         }
 
-        Usuario encargado = authenticationService.authenticate(usuarioEncargado.trim(), passwordEncargado);
+        Usuario encargado = authenticationService.authenticateEncargado(usuarioEncargado.trim(), passwordEncargado);
 
         boolean puedeConfirmar = encargado.getEstadoRegistro() == EstadoRegistro.ACTIVO
                 && encargado.getRol() != null

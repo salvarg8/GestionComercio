@@ -21,8 +21,8 @@ mvn javafx:run            # compila y abre la aplicación
 ```
 
 En el primer arranque se crean las tablas y los datos iniciales. Ingresar con
-el usuario **`admin`** y la contraseña **`admin123`**, y cambiarla desde
-el perfil (Cambiar contraseña).
+el usuario **`admin`** y la contraseña **`admin123`**: el sistema pide elegir
+una nueva antes de entrar.
 
 ## Compilar
 

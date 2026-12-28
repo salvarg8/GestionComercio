@@ -23,6 +23,7 @@ import org.springframework.context.annotation.Scope;
 import org.springframework.stereotype.Component;
 
 import java.util.Collections;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -81,7 +82,15 @@ public class LoginController extends AbstractController {
     private void ingresar() {
 
         try {
-            avisarLicencia(performLogin(txtUsuario.getText(), txtPassword.getText()));
+            Optional<EstadoLicencia> licencia = performLogin(txtUsuario.getText(), txtPassword.getText());
+
+            if (licencia.isEmpty()) {
+                // Canceló el cambio de contraseña: sigue en el login, sin sesión.
+                txtPassword.clear();
+                txtPassword.requestFocus();
+                return;
+            }
+            avisarLicencia(licencia.get());
 
         } catch (AuthenticationException e) {
 
@@ -93,11 +102,22 @@ public class LoginController extends AbstractController {
     }
 
     /**
-     * Lógica de autenticación.
+     * Lógica de autenticación. Con el cambio de contraseña pendiente no se
+     * inicia la sesión hasta completarlo.
+     *
+     * @return el estado de la licencia, o vacío si no se ingresó porque se canceló el cambio
      */
-    EstadoLicencia performLogin(String username, String password) {
+    Optional<EstadoLicencia> performLogin(String username, String password) {
 
         Usuario usuario = authenticationService.authenticate(username, password);
+
+        if (authenticationService.debeCambiarPassword(usuario, password)) {
+            Optional<Usuario> actualizado = pedirPasswordNueva(username, password);
+            if (actualizado.isEmpty()) {
+                return Optional.empty();
+            }
+            usuario = actualizado.get();
+        }
 
         // Sin una licencia que permita operar, la sesión queda con los permisos de consulta.
         EstadoLicencia licencia = licenciaService.verificarAlIniciarSesion();
@@ -106,7 +126,12 @@ public class LoginController extends AbstractController {
 
         navigator.navigate(AppView.DASHBOARD);
 
-        return licencia;
+        return Optional.of(licencia);
+    }
+
+    /** Muestra la ventana del cambio obligatorio. Vacío si se canceló. */
+    Optional<Usuario> pedirPasswordNueva(String username, String password) {
+        return new CambioPasswordObligatorioDialog(authenticationService, username, password).mostrar();
     }
 
     /** Al quedar en modo sólo consulta se avisa una vez, al entrar; los demás avisos están en Inicio. */
