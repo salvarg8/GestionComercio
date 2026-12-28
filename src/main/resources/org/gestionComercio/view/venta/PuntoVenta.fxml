@@ -43,6 +43,11 @@
 
             <Region HBox.hgrow="ALWAYS"/>
 
+            <Button fx:id="btnPresupuestos"
+                    styleClass="btn-secondary"
+                    focusTraversable="false"
+                    text="Presupuestos"/>
+
             <Button fx:id="btnHistorial"
                     styleClass="btn-secondary"
                     focusTraversable="false"
@@ -90,6 +95,10 @@
                 <Button fx:id="btnReintentar"
                         styleClass="btn-secondary"
                         text="Volver a verificar"/>
+
+                <Button fx:id="btnArmarPresupuesto"
+                        styleClass="btn-secondary"
+                        text="Armar un presupuesto"/>
 
             </VBox>
 
@@ -208,6 +217,13 @@
 
                         </StackPane>
 
+                        <Label fx:id="lblPresupuesto"
+                               styleClass="form-warning"
+                               wrapText="true"
+                               maxWidth="Infinity"
+                               visible="false"
+                               managed="false"/>
+
                         <Label fx:id="lblCredito"
                                styleClass="form-warning"
                                wrapText="true"
@@ -223,7 +239,7 @@
 
                         <Label styleClass="form-hint"
                                wrapText="true"
-                               text="F2 buscar · F3 cambiar cantidad · + / − sumar o restar · Supr quitar renglón · F4 cliente · F5 forma de pago · F6 descuento · F7 paga con · F8 vaciar · F9 comprobante · F10 combinar pagos · F12 confirmar"/>
+                               text="F2 buscar · F3 cambiar cantidad · + / − sumar o restar · Supr quitar renglón · F4 cliente · F5 forma de pago · F6 descuento · F7 paga con · F8 vaciar · F9 comprobante · F10 combinar pagos · F11 presupuesto · F12 confirmar"/>
 
                     </VBox>
 
@@ -349,6 +365,11 @@
                                 maxWidth="Infinity"
                                 style="-fx-font-size: 15px;"
                                 text="Confirmar venta  (F12)"/>
+
+                        <Button fx:id="btnGuardarPresupuesto"
+                                styleClass="btn-secondary"
+                                maxWidth="Infinity"
+                                text="Guardar presupuesto  (F11)"/>
 
                         <Button fx:id="btnVaciar"
                                 styleClass="btn-secondary"

@@ -68,6 +68,9 @@ public class VentaListController extends AbstractController {
     private Button btnCobrosQr;
 
     @FXML
+    private Button btnPresupuestos;
+
+    @FXML
     private Button btnNuevaVenta;
 
     @FXML
@@ -152,6 +155,10 @@ public class VentaListController extends AbstractController {
         btnNuevaVenta.setVisible(puedeVender);
         btnNuevaVenta.setManaged(puedeVender);
 
+        boolean vePresupuestos = navigator.puedeAcceder(AppView.PRESUPUESTO_LIST);
+        btnPresupuestos.setVisible(vePresupuestos);
+        btnPresupuestos.setManaged(vePresupuestos);
+
         actualizandoFiltros = true;
         dpDesde.setValue(LocalDate.now());
         dpHasta.setValue(LocalDate.now());
@@ -169,6 +176,7 @@ public class VentaListController extends AbstractController {
         txtCliente.textProperty().addListener((obs, o, n) -> filtrarPorCliente());
         btnLimpiar.setOnAction(e -> limpiarFiltros());
         btnNuevaVenta.setOnAction(e -> navigator.navigate(AppView.PUNTO_VENTA));
+        btnPresupuestos.setOnAction(e -> navigator.navigate(AppView.PRESUPUESTO_LIST));
         btnPendientesCae.setOnAction(e -> navigator.navigate(AppView.FACTURACION_PENDIENTES));
         btnCobrosQr.setOnAction(e -> navigator.navigate(AppView.COBROS_QR));
     }
@@ -301,7 +309,7 @@ public class VentaListController extends AbstractController {
 
     private void devolver(VentaDto venta) {
         new FlujoDevolucion(devolucionService, autorizacion, this::cargar,
-                credito -> navigator.navigate(AppView.PUNTO_VENTA, credito))
+                credito -> navigator.navigate(AppView.PUNTO_VENTA, AperturaPuntoVenta.conCredito(credito)))
                 .iniciar(venta, navigator.puedeAcceder(AppView.PUNTO_VENTA));
     }
 

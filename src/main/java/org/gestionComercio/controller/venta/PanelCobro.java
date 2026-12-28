@@ -41,7 +41,7 @@ class PanelCobro {
     /**
      * Lo que el cobro necesita saber del resto de la venta.
      *
-     * @param cajaBloqueada si la caja no admite ventas por exceso de efectivo
+     * @param cajaBloqueada si la caja no admite ventas por exceso de efectivo o hace falta abrirla
      */
     record Venta(BigDecimal subtotal, boolean vacia, boolean conCliente, boolean cajaBloqueada) {
     }
@@ -167,6 +167,12 @@ class PanelCobro {
             controles.formaPago().requestFocus();
             controles.formaPago().show();
         });
+    }
+
+    /** El del presupuesto que se convierte en venta. */
+    void ponerDescuento(BigDecimal descuento) {
+        controles.descuento().setText(descuento.signum() == 0
+                ? "" : descuento.toPlainString().replace('.', ','));
     }
 
     void enfocarDescuento() {

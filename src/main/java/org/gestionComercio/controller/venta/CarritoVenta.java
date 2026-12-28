@@ -66,7 +66,7 @@ class CarritoVenta {
         }
 
         BigDecimal getPrecioUnitario() {
-            return precioDe(producto);
+            return importe().precio();
         }
 
         /** Lo que vale con la lista del cliente y la promoción que le corresponde, como lo calcula el servicio. */

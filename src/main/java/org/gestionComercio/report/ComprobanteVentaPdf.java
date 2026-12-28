@@ -15,9 +15,11 @@ import org.gestionComercio.dto.arca.ComprobanteArcaDto;
 import org.gestionComercio.dto.arca.IvaComprobanteArcaDto;
 import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.empresa.EmpresaDto;
+import org.gestionComercio.dto.presupuesto.PresupuestoDto;
 import org.gestionComercio.dto.venta.DetalleVentaDto;
 import org.gestionComercio.dto.venta.PagoVentaDto;
 import org.gestionComercio.dto.venta.VentaDto;
+import org.gestionComercio.enums.EstadoPresupuesto;
 import org.gestionComercio.enums.EstadoVenta;
 import org.gestionComercio.enums.TipoComprobante;
 import org.gestionComercio.util.CantidadUtils;
@@ -96,8 +98,12 @@ public final class ComprobanteVentaPdf {
 
     private final OpcionesComprobante opciones;
 
+    /** El presupuesto que se imprime, con el mismo diseño; null si es el comprobante de una venta. */
+    private final PresupuestoDto presupuesto;
+
     private ComprobanteVentaPdf(VentaDto venta, EmpresaDto empresa, ClienteDto cliente,
-                                OpcionesComprobante opciones) {
+                                OpcionesComprobante opciones, PresupuestoDto presupuesto) {
+        this.presupuesto = presupuesto;
         this.venta = Objects.requireNonNull(venta, "venta");
         this.empresa = Objects.requireNonNull(empresa, "empresa");
         this.cliente = cliente;
@@ -133,10 +139,48 @@ public final class ComprobanteVentaPdf {
                 return new TicketPdf(venta, empresa, cliente, formato).generar();
             }
 
-            return new ComprobanteVentaPdf(venta, empresa, cliente, formato).generar();
+            return new ComprobanteVentaPdf(venta, empresa, cliente, formato, null).generar();
         } catch (IOException e) {
             throw new UncheckedIOException("No se pudo generar el comprobante en PDF.", e);
         }
+    }
+
+    /**
+     * Un presupuesto, siempre en A4: con su validez y sus observaciones, sin
+     * forma de pago, y con la leyenda de que no es válido como factura.
+     *
+     * @param cliente null si no se identificó
+     */
+    public static byte[] generarPresupuesto(PresupuestoDto presupuesto, EmpresaDto empresa, ClienteDto cliente,
+                                            OpcionesComprobante opciones) {
+
+        VentaDto datos = VentaDto.builder()
+                .fecha(presupuesto.fecha())
+                .clienteNombre(presupuesto.clienteNombre())
+                .usuarioNombreCompleto(presupuesto.usuario())
+                .subtotal(presupuesto.subtotal())
+                .descuento(presupuesto.descuento())
+                .total(presupuesto.total())
+                .detalles(presupuesto.detalles())
+                .estadoVenta(presupuesto.estado() == EstadoPresupuesto.ANULADO ? EstadoVenta.ANULADA : null)
+                .fechaAnulacion(presupuesto.fechaAnulacion())
+                .motivoAnulacion(presupuesto.motivoAnulacion())
+                .usuarioAnulacionNombreCompleto(presupuesto.usuarioAnulacion())
+                .build();
+
+        try {
+            return new ComprobanteVentaPdf(datos, empresa, cliente, opciones, presupuesto).generar();
+        } catch (IOException e) {
+            throw new UncheckedIOException("No se pudo generar el presupuesto en PDF.", e);
+        }
+    }
+
+    private String titulo() {
+        return presupuesto == null ? venta.getComprobante() : presupuesto.titulo();
+    }
+
+    private String anulada() {
+        return presupuesto == null ? ANULADA : "ANULADO";
     }
 
     private byte[] generar() throws IOException {
@@ -144,7 +188,7 @@ public final class ComprobanteVentaPdf {
         try (PDDocument doc = new PDDocument()) {
 
             documento = doc;
-            documento.getDocumentInformation().setTitle(venta.getComprobante());
+            documento.getDocumentInformation().setTitle(titulo());
             documento.getDocumentInformation().setAuthor(empresa.getRazonSocial());
 
             nuevaPagina();
@@ -155,6 +199,10 @@ public final class ComprobanteVentaPdf {
 
             if (factura != null) {
                 datosFiscales();
+            }
+
+            if (presupuesto != null) {
+                condiciones();
             }
 
             textoDePie();
@@ -213,7 +261,7 @@ public final class ComprobanteVentaPdf {
         float anchoDer = ANCHO_UTIL - 310;
         float yDer = arriba - 14;
 
-        String tipo = venta.getTipoComprobante() == null ? "Comprobante" : venta.getTipoComprobante().getDescripcion();
+        String tipo = presupuesto != null ? "Presupuesto" : venta.getTipoComprobante() == null ? "Comprobante" : venta.getTipoComprobante().getDescripcion();
         texto(negrita, 16, xDer, yDer, tipo.toUpperCase());
         yDer -= 16;
         texto(negrita, 11, xDer, yDer, numero());
@@ -249,8 +297,14 @@ public final class ComprobanteVentaPdf {
                 : cliente.getNombreCompleto();
 
         par("Cliente:", nombreCliente, MARGEN, 300);
-        par("Forma de pago:", venta.esPagoCombinado() ? "Combinada" : venta.getFormaPagoDescripcion(),
-                MARGEN + 310, ANCHO_UTIL - 310);
+
+        if (presupuesto != null) {
+            par("Válido hasta:", DateUtils.format(presupuesto.validoHasta()), MARGEN + 310, ANCHO_UTIL - 310);
+        } else {
+            par("Forma de pago:", venta.esPagoCombinado() ? "Combinada" : venta.getFormaPagoDescripcion(),
+                    MARGEN + 310, ANCHO_UTIL - 310);
+        }
+
         y -= 13;
 
         if (cliente != null) {
@@ -286,7 +340,7 @@ public final class ComprobanteVentaPdf {
 
             y -= 4;
             contenido.setNonStrokingColor(ROJO);
-            texto(negrita, 12, MARGEN, y, ANULADA + " el " + DateUtils.format(venta.getFechaAnulacion())
+            texto(negrita, 12, MARGEN, y, anulada() + " el " + DateUtils.format(venta.getFechaAnulacion())
                     + Objects.toString(prefijo(" por ", venta.getUsuarioAnulacionNombreCompleto()), ""));
             y -= 14;
 
@@ -458,6 +512,35 @@ public final class ComprobanteVentaPdf {
         y = abajo - 4;
     }
 
+    /** Hasta cuándo se respetan los precios, que no es una factura y las observaciones. */
+    private void condiciones() throws IOException {
+
+        List<String> lineas = new ArrayList<>(partir(normal, 9, "Precios válidos hasta el "
+                + DateUtils.format(presupuesto.validoHasta()) + ". Sujeto a disponibilidad de stock.", ANCHO_UTIL));
+
+        if (presupuesto.observaciones() != null) {
+            lineas.add("");
+            lineas.add("Observaciones:");
+            for (String linea : presupuesto.observaciones().split("\\R")) {
+                lineas.addAll(linea.isBlank() ? List.of("") : partir(normal, 9, linea, ANCHO_UTIL));
+            }
+        }
+
+        if (y < MARGEN + ALTO_PIE + 28 + lineas.size() * 12) {
+            contenido.close();
+            nuevaPagina();
+        }
+
+        y -= 12;
+        texto(negrita, 10, MARGEN, y, LEYENDA_NO_FISCAL);
+        y -= 16;
+
+        for (String linea : lineas) {
+            texto(normal, 9, MARGEN, y, linea);
+            y -= 12;
+        }
+    }
+
     /** El texto de pie de la configuración (horario, redes, políticas de cambio), centrado. */
     private void textoDePie() throws IOException {
 
@@ -519,7 +602,7 @@ public final class ComprobanteVentaPdf {
                 contenido = cs;
 
                 cs.setNonStrokingColor(GRIS);
-                texto(normal, 8, MARGEN, MARGEN - 10, limpiar(normal, venta.getComprobante() + " — "
+                texto(normal, 8, MARGEN, MARGEN - 10, limpiar(normal, titulo() + " — "
                         + leyendaPie()));
                 String pag = "Página " + (i + 1) + " de " + total;
                 texto(normal, 8, PAGINA.getWidth() - MARGEN - ancho(normal, 8, pag), MARGEN - 10, pag);
@@ -546,7 +629,7 @@ public final class ComprobanteVentaPdf {
         transparente.setNonStrokingAlphaConstant(0.18f);
 
         float tamanio = 110;
-        float largo = ancho(negrita, tamanio, ANULADA);
+        float largo = ancho(negrita, tamanio, anulada());
         double angulo = Math.toRadians(45);
         float cx = PAGINA.getWidth() / 2;
         float cy = PAGINA.getHeight() / 2;
@@ -561,7 +644,7 @@ public final class ComprobanteVentaPdf {
         cs.beginText();
         cs.setFont(negrita, tamanio);
         cs.setTextMatrix(Matrix.getRotateInstance(angulo, x, yy));
-        cs.showText(ANULADA);
+        cs.showText(anulada());
         cs.endText();
         cs.restoreGraphicsState();
     }
@@ -639,7 +722,7 @@ public final class ComprobanteVentaPdf {
     }
 
     private String numero() {
-        String comprobante = venta.getComprobante();
+        String comprobante = titulo();
         int n = comprobante.indexOf("N° ");
         return n < 0 ? comprobante : comprobante.substring(n);
     }

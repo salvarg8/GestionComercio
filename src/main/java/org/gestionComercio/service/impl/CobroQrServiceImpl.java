@@ -35,6 +35,7 @@ import org.gestionComercio.promocion.ReglaPromocion;
 import org.gestionComercio.repository.CajaRepository;
 import org.gestionComercio.repository.ClienteRepository;
 import org.gestionComercio.repository.CobroQrRepository;
+import org.gestionComercio.repository.PresupuestoRepository;
 import org.gestionComercio.repository.ProductoRepository;
 import org.gestionComercio.repository.PromocionRepository;
 import org.gestionComercio.security.SesionUsuario;
@@ -109,6 +110,7 @@ public class CobroQrServiceImpl implements CobroQrService {
     private final ClienteRepository clienteRepository;
     private final PromocionRepository promocionRepository;
     private final PreciosVigentes preciosVigentes;
+    private final PresupuestoRepository presupuestoRepository;
     private final CajaRepository cajaRepository;
     private final VentaValidator ventaValidator;
     private final ConfiguracionService configuracionService;
@@ -124,6 +126,7 @@ public class CobroQrServiceImpl implements CobroQrService {
                               ClienteRepository clienteRepository,
                               PromocionRepository promocionRepository,
                               PreciosVigentes preciosVigentes,
+                              PresupuestoRepository presupuestoRepository,
                               CajaRepository cajaRepository,
                               VentaValidator ventaValidator,
                               ConfiguracionService configuracionService,
@@ -138,6 +141,7 @@ public class CobroQrServiceImpl implements CobroQrService {
         this.clienteRepository = clienteRepository;
         this.promocionRepository = promocionRepository;
         this.preciosVigentes = preciosVigentes;
+        this.presupuestoRepository = presupuestoRepository;
         this.cajaRepository = cajaRepository;
         this.ventaValidator = ventaValidator;
         this.configuracionService = configuracionService;
@@ -517,8 +521,10 @@ public class CobroQrServiceImpl implements CobroQrService {
                 .cliente(dto.getClienteId() == null ? null : clienteRepository.getReferenceById(dto.getClienteId()))
                 .build();
 
-        PreciosLista precios = preciosVigentes.deCliente(dto.getClienteId());
+        PreciosLista precios = preciosVigentes.deVenta(dto.getClienteId(), dto.getPresupuestoId());
         cobro.setListaPrecios(precios.nombre());
+        cobro.setPresupuesto(dto.getPresupuestoId() == null
+                ? null : presupuestoRepository.getReferenceById(dto.getPresupuestoId()));
 
         List<ReglaPromocion> promociones = promocionRepository.reglasDeHoy();
         BigDecimal subtotal = BigDecimal.ZERO.setScale(2);

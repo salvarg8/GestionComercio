@@ -16,17 +16,24 @@ import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.GridPane;
 import org.gestionComercio.controller.facturacion.AutorizacionComprobantes;
+import org.gestionComercio.controller.presupuesto.GuardarPresupuestoDialog;
+import org.gestionComercio.controller.presupuesto.SalidaPresupuesto;
 import org.gestionComercio.controller.venta.EsperaCobroQrDialog.Resultado;
 import org.gestionComercio.controller.venta.EsperaCobroQrDialog.Salida;
 import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.configuracion.ConfiguracionDto;
 import org.gestionComercio.dto.mercadopago.CobroQrDto;
+import org.gestionComercio.dto.presupuesto.PresupuestoDto;
+import org.gestionComercio.dto.presupuesto.PresupuestoParaVender;
 import org.gestionComercio.dto.producto.ProductoDto;
 import org.gestionComercio.dto.venta.CreditoDevolucion;
 import org.gestionComercio.dto.venta.EtiquetaBalanzaDto;
 import org.gestionComercio.dto.venta.VentaDto;
+import org.gestionComercio.entity.Usuario;
 import org.gestionComercio.enums.EstadoCobroQr;
+import org.gestionComercio.enums.EstadoPresupuesto;
 import org.gestionComercio.enums.FormaPago;
+import org.gestionComercio.enums.PermisoCodigo;
 import org.gestionComercio.enums.TipoComprobante;
 import org.gestionComercio.enums.UnidadMedida;
 import org.gestionComercio.exception.BusinessException;
@@ -38,6 +45,7 @@ import org.gestionComercio.service.CobroQrService;
 import org.gestionComercio.service.ConfiguracionService;
 import org.gestionComercio.service.DevolucionService;
 import org.gestionComercio.service.FacturacionElectronicaService;
+import org.gestionComercio.service.PresupuestoService;
 import org.gestionComercio.service.VentaService;
 import org.gestionComercio.service.impl.mercadopago.RecuperacionCobrosQr;
 import org.gestionComercio.service.impl.mercadopago.SeguimientoCobroQr;
@@ -53,6 +61,9 @@ import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -92,6 +103,9 @@ class PuntoVentaControllerTest {
     private final ConfiguracionService configuracion = mock(ConfiguracionService.class);
     private final CobroQrService cobros = mock(CobroQrService.class);
     private final RecuperacionCobrosQr recuperacion = mock(RecuperacionCobrosQr.class);
+
+    private final PresupuestoService presupuestos = mock(PresupuestoService.class);
+    private final SesionUsuario sesion = new SesionUsuario();
 
     private MockedStatic<Dialogs> dialogos;
     private MockedStatic<TareaEnSegundoPlano> tareas;
@@ -362,6 +376,91 @@ class PuntoVentaControllerTest {
         });
     }
 
+    private PresupuestoDto presupuesto(EstadoPresupuesto estado) {
+        return new PresupuestoDto(12L, LocalDateTime.now(), LocalDate.now(), 7L, "Pérez, Ana", null, "Ana",
+                new BigDecimal("160"), new BigDecimal("10"), new BigDecimal("150"), null, estado, null, null,
+                null, null, null, List.of());
+    }
+
+    private void prepararPresupuesto(EstadoPresupuesto estado, PreciosLista precios) {
+        ProductoDto yerba = ventas.buscarProductoPorCodigo("P1").orElseThrow();
+        when(presupuestos.paraVender(12L)).thenReturn(new PresupuestoParaVender(presupuesto(estado),
+                List.of(new PresupuestoParaVender.Renglon(yerba, new BigDecimal("2"))), List.of()));
+        when(ventas.preciosDelPresupuesto(7L, 12L)).thenReturn(precios);
+    }
+
+    @Test
+    @DisplayName("Convertir un presupuesto vigente carga su cliente, precios y descuento, y la venta queda con él")
+    void convertirPresupuesto() throws Exception {
+        prepararPresupuesto(EstadoPresupuesto.PENDIENTE, PreciosLista.SIN_LISTA.conPresupuesto(Map.of(1L,
+                new PreciosLista.Presupuestado(new BigDecimal("2"), new BigDecimal("80"), new BigDecimal("160"),
+                        BigDecimal.ZERO, null))));
+        abrir();
+        enFx(() -> {
+            aceptar("Confirmar venta");
+            controlador.setData(AperturaPuntoVenta.convertir(12L));
+
+            assertThat(cliente().getValue()).isEqualTo(ANA);
+            assertThat(etiqueta("lblTotal").getText()).isEqualTo(VentaFormato.importe(new BigDecimal("150")));
+            assertThat(etiqueta("lblPresupuesto").getText()).contains("00000012", "se respetan sus precios");
+
+            presionar(KeyCode.F12);
+
+            ArgumentCaptor<VentaDto> pedido = ArgumentCaptor.forClass(VentaDto.class);
+            verify(ventas).registrar(pedido.capture());
+            assertThat(pedido.getValue().getPresupuestoId()).isEqualTo(12L);
+            assertThat(pedido.getValue().getDetalles().get(0).getPrecioUnitario()).isEqualByComparingTo("80");
+            assertThat(etiqueta("lblPresupuesto").isVisible()).isFalse();
+        });
+
+        // La venta siguiente no hereda los precios del presupuesto.
+        agregarProducto();
+        enFx(() -> assertThat(etiqueta("lblTotal").getText())
+                .isEqualTo(VentaFormato.importe(new BigDecimal("100"))));
+    }
+
+    @Test
+    @DisplayName("Un presupuesto vencido avisa y se carga con los precios actuales, sin su descuento")
+    void convertirVencido() throws Exception {
+        prepararPresupuesto(EstadoPresupuesto.VENCIDO, PreciosLista.SIN_LISTA);
+        abrir();
+        enFx(() -> {
+            controlador.setData(AperturaPuntoVenta.convertir(12L));
+
+            assertThat(etiqueta("lblTotal").getText()).isEqualTo(VentaFormato.importe(new BigDecimal("200")));
+            assertThat(etiqueta("lblPresupuesto").getText()).contains("vencido");
+            dialogos.verify(() -> Dialogs.lista(eq(Dialogs.Tipo.ADVERTENCIA), anyString(), anyString(), any()));
+        });
+    }
+
+    @Test
+    @DisplayName("Sin caja abierta se puede armar y guardar un presupuesto, pero no vender")
+    void presupuestoSinCaja() throws Exception {
+        when(ventas.tieneCajaAbierta()).thenReturn(false);
+        sesion.iniciarSesion(new Usuario(), EnumSet.of(PermisoCodigo.PRESUPUESTO_CREAR));
+        abrir();
+        enFx(() -> {
+            assertThat(((Node) vista.get("panelVenta")).isVisible()).isFalse();
+            controlador.setData(AperturaPuntoVenta.nuevoPresupuesto());
+            assertThat(((Node) vista.get("panelVenta")).isVisible()).isTrue();
+        });
+        agregarProducto();
+        enFx(() -> {
+            assertThat(confirmar().isDisabled()).isTrue();
+            presionar(KeyCode.F12);
+
+            try (MockedConstruction<GuardarPresupuestoDialog> ventana = mockConstruction(
+                    GuardarPresupuestoDialog.class, (dialogo, contexto) -> when(dialogo.mostrar())
+                            .thenReturn(Optional.of(presupuesto(EstadoPresupuesto.PENDIENTE))))) {
+                presionar(KeyCode.F11);
+                assertThat(ventana.constructed()).hasSize(1);
+            }
+
+            assertThat(carrito().getItems()).isEmpty();
+        });
+        verify(ventas, never()).registrar(any());
+    }
+
     @Test
     @DisplayName("Con otra forma de pago se oculta el efectivo; un descuento inválido impide confirmar")
     void sinEfectivo() throws Exception {
@@ -441,7 +540,7 @@ class PuntoVentaControllerTest {
 
         abrir();
         enFx(() -> {
-            controlador.setData(credito);
+            controlador.setData(AperturaPuntoVenta.conCredito(credito));
             assertThat(etiqueta("lblCredito").isVisible()).isTrue();
             assertThat(etiqueta("lblCredito").getText()).contains("devolución N° 7");
         });
@@ -615,8 +714,8 @@ class PuntoVentaControllerTest {
             FXMLLoader loader = new FXMLLoader(getClass().getResource(AppView.PUNTO_VENTA.getFxml()));
             loader.setControllerFactory(tipo -> new PuntoVentaController(ventas, navigator,
                     mock(ImpresionComprobante.class), facturacion, autorizacion, configuracion, cobros,
-                    mock(SeguimientoCobroQr.class), recuperacion, new SesionUsuario(),
-                    mock(DevolucionService.class)));
+                    mock(SeguimientoCobroQr.class), recuperacion, sesion,
+                    mock(DevolucionService.class), presupuestos, mock(SalidaPresupuesto.class)));
             raiz = loader.load();
             controlador = loader.getController();
             new Scene(raiz);

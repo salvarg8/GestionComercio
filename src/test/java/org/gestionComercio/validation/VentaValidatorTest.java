@@ -12,6 +12,7 @@ import org.gestionComercio.enums.UnidadMedida;
 import org.gestionComercio.precio.PreciosLista;
 import org.gestionComercio.precio.PreciosVigentes;
 import org.gestionComercio.repository.ClienteRepository;
+import org.gestionComercio.repository.PresupuestoRepository;
 import org.gestionComercio.repository.ProductoRepository;
 import org.gestionComercio.repository.PromocionRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,6 +51,9 @@ class VentaValidatorTest {
     @Mock
     private PreciosVigentes preciosVigentes;
 
+    @Mock
+    private PresupuestoRepository presupuestoRepository;
+
     @InjectMocks
     private VentaValidator validator;
 
@@ -61,7 +65,7 @@ class VentaValidatorTest {
         productos.put(2L, producto(2L, "Queso", "8000.00", UnidadMedida.KILOGRAMO, EstadoRegistro.ACTIVO));
         productos.put(3L, producto(3L, "Discontinuado", "100.00", UnidadMedida.UNIDAD, EstadoRegistro.INACTIVO));
 
-        lenient().when(preciosVigentes.deCliente(any())).thenReturn(PreciosLista.SIN_LISTA);
+        lenient().when(preciosVigentes.deVenta(any(), any())).thenReturn(PreciosLista.SIN_LISTA);
 
         lenient().when(productoRepository.findAllById(any())).thenAnswer(inv -> {
             Collection<Long> ids = inv.getArgument(0);
@@ -108,7 +112,7 @@ class VentaValidatorTest {
     @Test
     @DisplayName("Con lista de precios, el precio mostrado tiene que ser el que se cobra")
     void precioDeLista() {
-        when(preciosVigentes.deCliente(null)).thenReturn(
+        when(preciosVigentes.deVenta(null, null)).thenReturn(
                 new PreciosLista("Mayorista", new BigDecimal("-10"), null, Map.of()));
         DetalleVentaDto alDia = renglon(1L, "1");
         alDia.setPrecioUnitario(new BigDecimal("1350"));
@@ -118,7 +122,7 @@ class VentaValidatorTest {
         assertThat(campos(validator.validate(venta(alDia, viejo)))).containsExactly("detalles[1].precioUnitario");
 
         // Se mostró con lista y ya no la tiene.
-        when(preciosVigentes.deCliente(null)).thenReturn(PreciosLista.SIN_LISTA);
+        when(preciosVigentes.deVenta(null, null)).thenReturn(PreciosLista.SIN_LISTA);
         VentaDto dto = venta(alDia);
         assertThat(validator.validate(dto).isValid()).isTrue();
         dto.setListaPrecios("Mayorista");

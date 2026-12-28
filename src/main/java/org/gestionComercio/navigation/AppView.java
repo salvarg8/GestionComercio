@@ -118,6 +118,15 @@ public enum AppView {
             PermisoCodigo.CATEGORIA_EDITAR
     ),
 
+    PRESUPUESTO_LIST(
+            "/org/gestionComercio/view/presupuesto/PresupuestoList.fxml",
+            "Presupuestos",
+            NavigationType.CONTENT,
+            WindowMode.MAXIMIZED,
+            false,
+            PermisoCodigo.PRESUPUESTO_VER
+    ),
+
     PROMOCION_LIST(
             "/org/gestionComercio/view/promocion/PromocionList.fxml",
             "Promociones",

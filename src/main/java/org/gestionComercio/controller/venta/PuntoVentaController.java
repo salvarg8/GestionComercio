@@ -27,11 +27,15 @@ import org.gestionComercio.controller.venta.CarritoVenta.Cobro;
 import org.gestionComercio.controller.venta.CarritoVenta.Renglon;
 import org.gestionComercio.controller.facturacion.AutorizacionComprobantes;
 import org.gestionComercio.controller.facturacion.FacturaElectronicaFormato;
+import org.gestionComercio.controller.presupuesto.GuardarPresupuestoDialog;
+import org.gestionComercio.controller.presupuesto.SalidaPresupuesto;
 import org.gestionComercio.dto.arca.ComprobanteArcaDto;
 import org.gestionComercio.dto.caja.EstadoEfectivoCaja;
 import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.configuracion.ConfiguracionDto;
 import org.gestionComercio.dto.mercadopago.CobroQrDto;
+import org.gestionComercio.dto.presupuesto.PresupuestoDto;
+import org.gestionComercio.dto.presupuesto.PresupuestoParaVender;
 import org.gestionComercio.dto.producto.ProductoDto;
 import org.gestionComercio.dto.venta.CreditoDevolucion;
 import org.gestionComercio.dto.venta.EtiquetaBalanzaDto;
@@ -50,11 +54,13 @@ import org.gestionComercio.service.CobroQrService;
 import org.gestionComercio.service.ConfiguracionService;
 import org.gestionComercio.service.DevolucionService;
 import org.gestionComercio.service.FacturacionElectronicaService;
+import org.gestionComercio.service.PresupuestoService;
 import org.gestionComercio.service.VentaService;
 import org.gestionComercio.service.impl.mercadopago.RecuperacionCobrosQr;
 import org.gestionComercio.service.impl.mercadopago.SeguimientoCobroQr;
 import org.gestionComercio.util.CantidadConUnidad;
 import org.gestionComercio.util.CantidadUtils;
+import org.gestionComercio.util.DateUtils;
 import org.gestionComercio.util.dialog.Dialogs;
 import org.gestionComercio.view.component.SeleccionProductoDialog;
 import org.gestionComercio.view.component.table.RowActionsTableCell;
@@ -95,7 +101,7 @@ import java.util.stream.Collectors;
 @Controller
 @RequiredArgsConstructor
 @Scope("prototype")
-public class PuntoVentaController extends AbstractController implements DataReceiver<CreditoDevolucion> {
+public class PuntoVentaController extends AbstractController implements DataReceiver<AperturaPuntoVenta> {
 
     private static final PseudoClass SIN_STOCK = PseudoClass.getPseudoClass("sin-stock");
 
@@ -109,6 +115,9 @@ public class PuntoVentaController extends AbstractController implements DataRece
     private Button btnHistorial;
 
     @FXML
+    private Button btnPresupuestos;
+
+    @FXML
     private VBox panelSinCaja;
 
     @FXML
@@ -119,6 +128,10 @@ public class PuntoVentaController extends AbstractController implements DataRece
 
     @FXML
     private Button btnReintentar;
+
+    /** Sin caja abierta no se vende, pero se puede presupuestar. */
+    @FXML
+    private Button btnArmarPresupuesto;
 
     @FXML
     private BorderPane panelVenta;
@@ -210,6 +223,13 @@ public class PuntoVentaController extends AbstractController implements DataRece
     @FXML
     private Label lblCredito;
 
+    /** Aviso del presupuesto que se está convirtiendo en venta. */
+    @FXML
+    private Label lblPresupuesto;
+
+    @FXML
+    private Button btnGuardarPresupuesto;
+
     @FXML
     private Button btnConfirmar;
 
@@ -231,6 +251,8 @@ public class PuntoVentaController extends AbstractController implements DataRece
     private final RecuperacionCobrosQr recuperacionCobrosQr;
     private final SesionUsuario sesionUsuario;
     private final DevolucionService devolucionService;
+    private final PresupuestoService presupuestoService;
+    private final SalidaPresupuesto salidaPresupuesto;
 
     private final CarritoVenta carrito = new CarritoVenta();
 
@@ -254,14 +276,163 @@ public class PuntoVentaController extends AbstractController implements DataRece
     /** Lo que el cliente tiene a favor por un cambio, para usarlo en la venta que se está cargando; o null. */
     private CreditoDevolucion credito;
 
+    /** El presupuesto que se está convirtiendo en venta; o null. */
+    private PresupuestoDto presupuesto;
+
+    /** Si se abrió para armar un presupuesto, aunque no haya caja abierta. */
+    private boolean presupuestar;
+
+    /** Si se necesita una caja abierta y no la hay: sólo se pueden guardar presupuestos. */
+    private boolean sinCaja;
+
     /** Productos que se van sugiriendo mientras se escribe en el buscador. */
     private SugerenciasProducto sugerencias;
 
-    /** Se abre desde una devolución para un cambio, con lo que el cliente tiene a favor. */
     @Override
-    public void setData(CreditoDevolucion data) {
-        credito = data;
+    public void setData(AperturaPuntoVenta data) {
+
+        credito = data.credito();
         mostrarCredito();
+
+        if (data.presupuestar()) {
+            armarPresupuesto();
+        }
+
+        if (data.presupuestoId() != null) {
+            cargarPresupuesto(data.presupuestoId());
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Presupuestos
+    // ------------------------------------------------------------------
+
+    private void armarPresupuesto() {
+        presupuestar = true;
+        verificarCaja();
+    }
+
+    private boolean puedePresupuestar() {
+        return sesionUsuario.tienePermiso(PermisoCodigo.PRESUPUESTO_CREAR);
+    }
+
+    /**
+     * Carga el presupuesto para convertirlo en venta: se convierte al
+     * registrarla. Si venció, avisa y quedan los precios actuales.
+     */
+    private void cargarPresupuesto(Long id) {
+        execute(() -> {
+
+            PresupuestoParaVender datos = presupuestoService.paraVender(id);
+
+            nuevaVenta();
+            presupuesto = datos.presupuesto();
+
+            List<String> avisos = new ArrayList<>();
+
+            if (!clienteYComprobante.elegir(presupuesto.clienteId())) {
+                avisos.add("No se encontró el cliente del presupuesto: elíjalo antes de confirmar.");
+            }
+
+            for (PresupuestoParaVender.Renglon renglon : datos.renglones()) {
+                try {
+                    carrito.agregar(renglon.producto(), renglon.cantidad());
+                } catch (IllegalArgumentException e) {
+                    avisos.add(e.getMessage() + " No se cargó.");
+                }
+            }
+
+            datos.noDisponibles().forEach(nombre ->
+                    avisos.add("\"" + nombre + "\" se dio de baja y no se cargó. Revise el descuento."));
+
+            ponerPreciosAlDia();
+
+            if (carrito.getPrecios().esPresupuesto()) {
+                cobro.ponerDescuento(presupuesto.descuento());
+            } else {
+                avisos.add(0, "Venció el " + DateUtils.format(presupuesto.validoHasta())
+                        + ": se usan los precios actuales, sin el descuento que tenía. Se había presupuestado "
+                        + VentaFormato.importe(presupuesto.total()) + ".");
+            }
+
+            refrescarCarrito();
+
+            if (!avisos.isEmpty()) {
+                Dialogs.lista(Dialogs.Tipo.ADVERTENCIA, presupuesto.titulo(),
+                        "Revise la venta antes de confirmarla:", avisos);
+            }
+
+            enfocarBusqueda();
+        });
+    }
+
+    private void mostrarPresupuesto() {
+
+        mostrar(lblPresupuesto, presupuesto != null);
+
+        if (presupuesto != null) {
+            lblPresupuesto.setText(presupuesto.titulo() + (carrito.getPrecios().esPresupuesto()
+                    ? ": se respetan sus precios hasta el " + DateUtils.format(presupuesto.validoHasta()) + "."
+                    : ": está vencido, se usan los precios actuales."));
+        }
+    }
+
+    /** Guarda lo cargado como presupuesto y ofrece ver el PDF. */
+    private void guardarPresupuesto() {
+
+        if (!puedePresupuestar()) {
+            return;
+        }
+
+        if (carrito.estaVacio()) {
+            enfocarBusqueda();
+            return;
+        }
+
+        if (credito != null) {
+            warning("Está cargando un cambio: confirme la venta o vacíela antes de hacer un presupuesto.");
+            return;
+        }
+
+        if (carrito.getPrecios().esPresupuesto()) {
+            warning("Está vendiendo el " + presupuesto.titulo().toLowerCase()
+                    + ", que sigue vigente. Para hacer otro, vacíe la venta y cargue los productos.");
+            return;
+        }
+
+        if (!cobroConQr.resolverAnterior()) {
+            return;
+        }
+
+        Cobro importes = cobro.calcularCombinado(carrito.subtotal());
+
+        if (!importes.valido()) {
+            warning(importes.error());
+            return;
+        }
+
+        VentaDto pedido = pedido(importes);
+        String resumen = "Cliente: " + clienteYComprobante.nombreCliente()
+                + "\nTotal: " + VentaFormato.importe(importes.total());
+
+        Optional<PresupuestoDto> guardado =
+                new GuardarPresupuestoDialog(presupuestoService, pedido, resumen).mostrar();
+
+        // Si no se guardó porque cambió un precio, los importes quedan al día.
+        if (guardado.isEmpty()) {
+            execute(this::ponerPreciosAlDia);
+            refrescarCarrito();
+            return;
+        }
+
+        nuevaVenta();
+
+        if (Dialogs.confirmar("Presupuesto guardado", "Se guardó el " + guardado.get().titulo().toLowerCase()
+                + ".\n\n¿Desea ver el PDF para imprimirlo o enviarlo?", "Ver PDF", false)) {
+            execute(() -> salidaPresupuesto.abrir(guardado.get()));
+        }
+
+        enfocarBusqueda();
     }
 
     private void mostrarCredito() {
@@ -281,6 +452,9 @@ public class PuntoVentaController extends AbstractController implements DataRece
         configurarCobro();
 
         mostrar(btnHistorial, navigator.puedeAcceder(AppView.VENTA_LIST));
+        mostrar(btnPresupuestos, navigator.puedeAcceder(AppView.PRESUPUESTO_LIST));
+        mostrar(btnGuardarPresupuesto, puedePresupuestar());
+        mostrar(btnArmarPresupuesto, puedePresupuestar());
 
         verificarCaja();
         refrescarCarrito();
@@ -340,6 +514,9 @@ public class PuntoVentaController extends AbstractController implements DataRece
         btnHistorial.setOnAction(e -> navigator.navigate(AppView.VENTA_LIST));
         btnIrACaja.setOnAction(e -> navigator.navigate(AppView.CAJA));
         btnReintentar.setOnAction(e -> verificarCaja());
+        btnPresupuestos.setOnAction(e -> navigator.navigate(AppView.PRESUPUESTO_LIST));
+        btnArmarPresupuesto.setOnAction(e -> armarPresupuesto());
+        btnGuardarPresupuesto.setOnAction(e -> guardarPresupuesto());
     }
 
     // ------------------------------------------------------------------
@@ -568,11 +745,15 @@ public class PuntoVentaController extends AbstractController implements DataRece
             // Si la configuración no exige caja, se vende igual: la venta queda sin caja.
             boolean puedeVender = abierta || !configuracion.exigeCaja();
 
-            mostrar(panelVenta, puedeVender);
-            mostrar(panelSinCaja, !puedeVender);
+            sinCaja = !puedeVender;
+
+            boolean mostrarVenta = puedeVender || presupuestar;
+
+            mostrar(panelVenta, mostrarVenta);
+            mostrar(panelSinCaja, !mostrarVenta);
 
             lblCaja.setText(abierta ? "Caja abierta" : puedeVender ? "Sin caja: las ventas no se suman a una caja"
-                    : "Sin caja abierta");
+                    : presupuestar ? "Sin caja abierta: sólo presupuestos" : "Sin caja abierta");
             lblCaja.getStyleClass().setAll("label", "estado-badge", abierta ? "estado-activo" : "estado-inactivo");
 
             boolean accesoCaja = navigator.puedeAcceder(AppView.CAJA);
@@ -581,7 +762,7 @@ public class PuntoVentaController extends AbstractController implements DataRece
 
             actualizarEfectivo(false);
 
-            if (puedeVender) {
+            if (mostrarVenta) {
                 enfocarBusqueda();
             }
         });
@@ -805,9 +986,10 @@ public class PuntoVentaController extends AbstractController implements DataRece
 
         Long clienteId = clienteYComprobante.clienteId();
 
-        carrito.setPrecios(clienteId == null
-                ? PreciosLista.SIN_LISTA : ventaService.preciosDelCliente(clienteId));
+        carrito.setPrecios(presupuesto != null ? ventaService.preciosDelPresupuesto(clienteId, presupuesto.id())
+                : clienteId == null ? PreciosLista.SIN_LISTA : ventaService.preciosDelCliente(clienteId));
         mostrarLista();
+        mostrarPresupuesto();
     }
 
     /** Recalcula lo ya cargado con los precios del cliente elegido. */
@@ -898,7 +1080,7 @@ public class PuntoVentaController extends AbstractController implements DataRece
         lblAhorro.setText("Ahorra " + VentaFormato.importe(ahorro) + " por promociones");
 
         cobro.actualizar(new PanelCobro.Venta(carrito.subtotal(), carrito.estaVacio(),
-                clienteYComprobante.clienteId() != null, cajaBloqueada()));
+                clienteYComprobante.clienteId() != null, cajaBloqueada() || sinCaja));
     }
 
     /**
@@ -910,6 +1092,11 @@ public class PuntoVentaController extends AbstractController implements DataRece
 
         if (carrito.estaVacio()) {
             enfocarBusqueda();
+            return false;
+        }
+
+        if (sinCaja) {
+            warning("Abra la caja para vender. Sin caja abierta sólo se pueden guardar presupuestos.");
             return false;
         }
 
@@ -1094,6 +1281,7 @@ public class PuntoVentaController extends AbstractController implements DataRece
                 .tipoComprobante(clienteYComprobante.comprobante())
                 .clienteId(clienteYComprobante.clienteId())
                 .listaPrecios(carrito.getPrecios().nombre())
+                .presupuestoId(presupuesto == null ? null : presupuesto.id())
                 .descuento(importes.descuento())
                 .detalles(new ArrayList<>(carrito.toDetalles()))
                 .build();
@@ -1146,6 +1334,7 @@ public class PuntoVentaController extends AbstractController implements DataRece
                 .append("Cliente: ").append(clienteYComprobante.nombreCliente()).append('\n')
                 .append(carrito.getPrecios().esLista()
                         ? "Lista de precios: " + carrito.getPrecios().nombre() + '\n' : "")
+                .append(presupuesto != null ? presupuesto.titulo() + '\n' : "")
                 .append("Forma de pago: ").append(cobro.opcion()).append('\n')
                 .append("Productos: ").append(carrito.getRenglones().size()).append('\n');
 
@@ -1197,11 +1386,18 @@ public class PuntoVentaController extends AbstractController implements DataRece
         credito = null;
         mostrarCredito();
 
+        presupuesto = null;
+        mostrarPresupuesto();
+
         carrito.vaciar();
         txtBuscar.clear();
         reiniciarCantidad();
         cobro.reiniciar();
         clienteYComprobante.reiniciar();
+
+        // La venta siguiente empieza sin cliente: no quedan los precios del presupuesto.
+        carrito.setPrecios(PreciosLista.SIN_LISTA);
+        mostrarLista();
 
         refrescarCarrito();
     }
@@ -1213,7 +1409,7 @@ public class PuntoVentaController extends AbstractController implements DataRece
     /**
      * Atajos de la pantalla: F2 buscar, F3 cambiar cantidad, F4 cliente,
      * F5 forma de pago, F6 descuento, F7 paga con, F8 vaciar, F9 comprobante,
-     * F10 combinar formas de pago, F12 confirmar.
+     * F10 combinar formas de pago, F11 guardar presupuesto, F12 confirmar.
      */
     private void atajo(KeyEvent e) {
 
@@ -1238,6 +1434,7 @@ public class PuntoVentaController extends AbstractController implements DataRece
             case F8 -> vaciar();
             case F9 -> clienteYComprobante.elegirComprobante();
             case F10 -> combinarPagos();
+            case F11 -> guardarPresupuesto();
             case F12 -> confirmar();
             default -> {
                 return;

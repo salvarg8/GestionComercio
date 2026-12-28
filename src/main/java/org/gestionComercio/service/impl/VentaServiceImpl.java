@@ -1,6 +1,7 @@
 package org.gestionComercio.service.impl;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.gestionComercio.balanza.FormatoEtiquetaBalanza;
 import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.caja.EstadoEfectivoCaja;
@@ -57,6 +58,7 @@ import org.gestionComercio.repository.DevolucionRepository;
 import org.gestionComercio.repository.MovimientoCajaRepository;
 import org.gestionComercio.repository.MovimientoCuentaCorrienteRepository;
 import org.gestionComercio.repository.NumeradorComprobanteRepository;
+import org.gestionComercio.repository.PresupuestoRepository;
 import org.gestionComercio.repository.ProductoRepository;
 import org.gestionComercio.repository.PromocionRepository;
 import org.gestionComercio.repository.VentaRepository;
@@ -94,6 +96,7 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 @Transactional(rollbackFor = Exception.class)
+@Slf4j
 public class VentaServiceImpl implements VentaService {
 
     /** Largo de las columnas de texto (motivos y descripciones). */
@@ -121,6 +124,7 @@ public class VentaServiceImpl implements VentaService {
     private final DevolucionRepository devolucionRepository;
     private final PromocionRepository promocionRepository;
     private final PreciosVigentes preciosVigentes;
+    private final PresupuestoRepository presupuestoRepository;
     private final ComprobanteArcaMapper comprobanteArcaMapper;
 
     @Override
@@ -167,7 +171,20 @@ public class VentaServiceImpl implements VentaService {
 
         venta.setUsuarioAutorizacionCredito(controlarLimiteCredito(venta, autorizacion));
 
-        return ventaMapper.toDto(guardar(venta));
+        // Antes de convertir el presupuesto: esa actualización vacía el contexto de persistencia.
+        VentaDto guardada = ventaMapper.toDto(guardar(venta));
+
+        if (dto.getPresupuestoId() != null) {
+
+            // Si otra venta lo convirtió a la vez, ésta se revierte entera.
+            if (presupuestoRepository.convertir(dto.getPresupuestoId(), guardada.getId(), usuario.getId()) == 0) {
+                throw new BusinessException("El presupuesto ya se convirtió en otra venta o fue anulado.");
+            }
+
+            guardada.setPresupuestoId(dto.getPresupuestoId());
+        }
+
+        return guardada;
     }
 
     /**
@@ -231,6 +248,8 @@ public class VentaServiceImpl implements VentaService {
         // No se controla el efectivo de la caja: un cobro con QR no le suma efectivo.
         Venta venta = guardar(armarVenta(cobro, cajaDeLaVenta(cobro)));
 
+        Long presupuestoId = cobro.getPresupuesto() == null ? null : cobro.getPresupuesto().getId();
+
         // Antes de asignar la venta al cobro: esa actualización vacía el contexto de persistencia.
         VentaDto guardada = ventaMapper.toDto(venta);
 
@@ -238,6 +257,18 @@ public class VentaServiceImpl implements VentaService {
         if (cobroQrRepository.asignarVenta(cobro.getId(), venta.getId()) == 0) {
             throw new BusinessException("El cobro con QR " + cobro.getReferencia()
                     + " no está acreditado o ya tiene una venta registrada.");
+        }
+
+        if (presupuestoId != null) {
+
+            // El cliente ya pagó: si mientras tanto se convirtió en otra venta o se anuló, ésta queda sin presupuesto.
+            if (presupuestoRepository.convertir(presupuestoId, guardada.getId(),
+                    sesionUsuario.getUsuario().getId()) == 1) {
+                guardada.setPresupuestoId(presupuestoId);
+            } else {
+                log.warn("La venta {} se cobró con el presupuesto {}, que ya no estaba pendiente.",
+                        guardada.getId(), presupuestoId);
+            }
         }
 
         return guardada;
@@ -432,6 +463,8 @@ public class VentaServiceImpl implements VentaService {
                 .map(c -> CobroQrServiceImpl.toDto(c, false))
                 .orElse(null));
 
+        venta.setPresupuestoId(presupuestoRepository.findIdPorVenta(id).orElse(null));
+
         venta.setDevoluciones(devolucionRepository.findByVentaIdOrderByIdAsc(id).stream()
                 .map(d -> DevolucionServiceImpl.toDto(d, comprobanteArcaMapper))
                 .collect(Collectors.toCollection(ArrayList::new)));
@@ -558,6 +591,13 @@ public class VentaServiceImpl implements VentaService {
     public PreciosLista preciosDelCliente(Long clienteId) {
         sesionUsuario.requerirPermiso(PermisoCodigo.VENTA_CREAR);
         return preciosVigentes.deCliente(clienteId);
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public PreciosLista preciosDelPresupuesto(Long clienteId, Long presupuestoId) {
+        sesionUsuario.requerirPermiso(PermisoCodigo.VENTA_CREAR);
+        return preciosVigentes.deVenta(clienteId, presupuestoId);
     }
 
     @Transactional(readOnly = true)
@@ -797,7 +837,7 @@ public class VentaServiceImpl implements VentaService {
                 .caja(caja)
                 .build();
 
-        PreciosLista precios = preciosVigentes.deCliente(dto.getClienteId());
+        PreciosLista precios = preciosVigentes.deVenta(dto.getClienteId(), dto.getPresupuestoId());
         venta.setListaPrecios(precios.nombre());
 
         List<ReglaPromocion> promociones = promocionRepository.reglasDeHoy();

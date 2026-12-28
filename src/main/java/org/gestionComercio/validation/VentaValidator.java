@@ -5,6 +5,7 @@ import org.gestionComercio.balanza.FormatoEtiquetaBalanza;
 import org.gestionComercio.dto.venta.DetalleVentaDto;
 import org.gestionComercio.dto.venta.PagoVentaDto;
 import org.gestionComercio.dto.venta.VentaDto;
+import org.gestionComercio.entity.Presupuesto;
 import org.gestionComercio.entity.Producto;
 import org.gestionComercio.enums.EstadoRegistro;
 import org.gestionComercio.enums.FormaPago;
@@ -15,6 +16,7 @@ import org.gestionComercio.promocion.ImporteRenglon;
 import org.gestionComercio.promocion.ImporteRenglon.ProductoVendido;
 import org.gestionComercio.promocion.ReglaPromocion;
 import org.gestionComercio.repository.ClienteRepository;
+import org.gestionComercio.repository.PresupuestoRepository;
 import org.gestionComercio.repository.ProductoRepository;
 import org.gestionComercio.repository.PromocionRepository;
 import org.gestionComercio.util.CurrencyUtils;
@@ -50,6 +52,7 @@ public class VentaValidator implements Validator<VentaDto> {
     private final ClienteRepository clienteRepository;
     private final PromocionRepository promocionRepository;
     private final PreciosVigentes preciosVigentes;
+    private final PresupuestoRepository presupuestoRepository;
 
     @Override
     public ValidationResult validate(VentaDto dto) {
@@ -57,8 +60,27 @@ public class VentaValidator implements Validator<VentaDto> {
         ValidationResult result = new ValidationResult();
 
         validarTipoComprobante(dto.getTipoComprobante(), result);
-        validarFormaPagoYCliente(dto, result);
+        validarFormaPago(dto, result);
+        validarCliente(dto.getClienteId(), result);
         validarPagos(dto.getPagos(), result);
+        validarPresupuesto(dto, result);
+        validarImportes(dto, result);
+
+        return result;
+    }
+
+    /** Valida lo que tiene un presupuesto nuevo: cliente, descuento y renglones, sin forma de pago ni comprobante. */
+    public ValidationResult validarParaPresupuestar(VentaDto dto) {
+
+        ValidationResult result = new ValidationResult();
+
+        validarCliente(dto.getClienteId(), result);
+        validarImportes(dto, result);
+
+        return result;
+    }
+
+    private void validarImportes(VentaDto dto, ValidationResult result) {
 
         boolean descuentoValido = validarDescuento(dto.getDescuento(), result);
         BigDecimal subtotal = validarDetalles(dto, result);
@@ -66,8 +88,36 @@ public class VentaValidator implements Validator<VentaDto> {
         if (subtotal != null) {
             validarTotales(subtotal, descuentoValido ? dto.getDescuento() : null, result);
         }
+    }
 
-        return result;
+    /**
+     * Que el presupuesto se pueda convertir y sea del cliente elegido. Uno
+     * vencido se puede convertir, pero con los precios actuales.
+     */
+    private void validarPresupuesto(VentaDto dto, ValidationResult result) {
+
+        if (dto.getPresupuestoId() == null) {
+            return;
+        }
+
+        Presupuesto presupuesto = presupuestoRepository.findById(dto.getPresupuestoId()).orElse(null);
+
+        if (presupuesto == null) {
+            result.addError("presupuestoId", "El presupuesto no existe.");
+            return;
+        }
+
+        if (!presupuesto.getEstado().abierto()) {
+            result.addError("presupuestoId", "El presupuesto ya está "
+                    + presupuesto.getEstado().getDescripcion().toLowerCase() + ": no se puede convertir en venta.");
+        }
+
+        // Sus precios son los que se le ofrecieron a ese cliente.
+        if (presupuesto.getCliente() != null
+                && !presupuesto.getCliente().getId().equals(dto.getClienteId())) {
+            result.addError("clienteId", "El presupuesto es de otro cliente. Elija el cliente del presupuesto o "
+                    + "vacíe la venta y cárguela sin él.");
+        }
     }
 
     /**
@@ -88,7 +138,7 @@ public class VentaValidator implements Validator<VentaDto> {
         }
     }
 
-    private void validarFormaPagoYCliente(VentaDto dto, ValidationResult result) {
+    private static void validarFormaPago(VentaDto dto, ValidationResult result) {
 
         if (dto.getPagos() == null || dto.getPagos().isEmpty()) {
             ValidationUtils.notNull(dto.getFormaPago(), "formaPago", "Debe seleccionar la forma de pago.", result);
@@ -98,17 +148,16 @@ public class VentaValidator implements Validator<VentaDto> {
             }
         }
 
-        if (dto.getClienteId() == null) {
-
-            if (dto.getFormaPago() == FormaPago.CUENTA_CORRIENTE) {
-                result.addError("clienteId",
-                        "Para vender en cuenta corriente debe seleccionar un cliente.");
-            }
-
-            return;
+        if (dto.getClienteId() == null && dto.getFormaPago() == FormaPago.CUENTA_CORRIENTE) {
+            result.addError("clienteId",
+                    "Para vender en cuenta corriente debe seleccionar un cliente.");
         }
+    }
 
-        if (clienteRepository.findByIdAndEstadoRegistro(dto.getClienteId(), EstadoRegistro.ACTIVO).isEmpty()) {
+    private void validarCliente(Long clienteId, ValidationResult result) {
+
+        if (clienteId != null
+                && clienteRepository.findByIdAndEstadoRegistro(clienteId, EstadoRegistro.ACTIVO).isEmpty()) {
             result.addError("clienteId", "El cliente seleccionado no existe o fue dado de baja.");
         }
     }
@@ -201,8 +250,8 @@ public class VentaValidator implements Validator<VentaDto> {
                 .collect(Collectors.toMap(Producto::getId, Function.identity()));
 
         List<ReglaPromocion> promociones = promocionRepository.reglasDeHoy();
-        PreciosLista precios = preciosVigentes.deCliente(dto.getClienteId());
-        boolean conLista = precios.esLista() || dto.getListaPrecios() != null;
+        PreciosLista precios = preciosVigentes.deVenta(dto.getClienteId(), dto.getPresupuestoId());
+        boolean controlarPrecio = precios.esLista() || dto.getListaPrecios() != null || dto.getPresupuestoId() != null;
         boolean conErrores = false;
         BigDecimal subtotal = BigDecimal.ZERO;
 
@@ -245,10 +294,10 @@ public class VentaValidator implements Validator<VentaDto> {
                     detalle.getCantidad(), producto.getPrecioVenta(), detalle.getImporteEtiqueta());
 
             // Lo que se le mostró al cliente tiene que ser lo que se cobra.
-            if (conLista && detalle.getPrecioUnitario() != null
+            if (controlarPrecio && detalle.getPrecioUnitario() != null
                     && detalle.getPrecioUnitario().compareTo(importe.precio()) != 0) {
                 result.addError(campo + ".precioUnitario", renglon + "cambió la lista de precios del cliente o el "
-                        + "precio de \"" + producto.getNombre() + "\". Revise el total y vuelva a confirmar; si el "
+                        + (dto.getPresupuestoId() == null ? "" : "presupuesto venció, o cambió el ") + "precio de \"" + producto.getNombre() + "\". Revise el total y vuelva a confirmar; si el "
                         + "aviso se repite, quite el renglón y vuelva a agregarlo.");
                 conErrores = true;
                 continue;

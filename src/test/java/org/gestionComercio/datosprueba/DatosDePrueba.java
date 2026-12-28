@@ -385,6 +385,7 @@ final class DatosDePrueba {
                 PermisoCodigo.PROMOCION_VER, PermisoCodigo.PROMOCION_GESTIONAR,
                 PermisoCodigo.LISTA_PRECIO_VER, PermisoCodigo.LISTA_PRECIO_GESTIONAR,
                 PermisoCodigo.VENTA_ANULAR, PermisoCodigo.VENTA_DEVOLVER,
+                PermisoCodigo.PRESUPUESTO_VER, PermisoCodigo.PRESUPUESTO_CREAR, PermisoCodigo.PRESUPUESTO_ANULAR,
                 PermisoCodigo.CAJA_VER_ABIERTAS_TODAS, PermisoCodigo.CAJA_VER_CERRADAS_TODAS,
                 PermisoCodigo.CAJA_ABRIR_OTRO_USUARIO, PermisoCodigo.CAJA_CERRAR_OTRO_USUARIO,
                 PermisoCodigo.CAJA_CONFIRMAR_RETIRO,

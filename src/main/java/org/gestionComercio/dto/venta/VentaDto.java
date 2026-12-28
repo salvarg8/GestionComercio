@@ -69,6 +69,13 @@ public class VentaDto extends BaseDto {
      */
     private String listaPrecios;
 
+    /**
+     * El presupuesto del que sale la venta; null si no sale de uno. Al
+     * registrarla, el presupuesto queda convertido y, si no venció, se
+     * respetan sus precios. No se informa en los listados.
+     */
+    private Long presupuestoId;
+
     /** La forma de pago de toda la venta; null si se combinaron varias (ver {@link #pagos}). */
     private FormaPago formaPago;
 

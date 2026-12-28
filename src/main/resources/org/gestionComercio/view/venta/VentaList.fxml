@@ -37,6 +37,10 @@
 
                 <Region HBox.hgrow="ALWAYS"/>
 
+                <Button fx:id="btnPresupuestos"
+                        styleClass="btn-secondary"
+                        text="Presupuestos"/>
+
                 <Button fx:id="btnCobrosQr"
                         styleClass="btn-secondary"
                         text="Cobros con QR"

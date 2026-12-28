@@ -18,6 +18,7 @@ import org.gestionComercio.controller.facturacion.FacturaElectronicaFormato;
 import org.gestionComercio.controller.mercadopago.CobroQrFormato;
 import org.gestionComercio.dto.arca.ComprobanteArcaDto;
 import org.gestionComercio.dto.mercadopago.CobroQrDto;
+import org.gestionComercio.dto.presupuesto.PresupuestoDto;
 import org.gestionComercio.dto.venta.DetalleVentaDto;
 import org.gestionComercio.dto.venta.DevolucionDto;
 import org.gestionComercio.dto.venta.VentaDto;
@@ -187,6 +188,11 @@ class VentaDetalleDialog {
                 new Label("Estado:"), VentaFormato.badgeEstado(venta));
         grid.addRow(2, new Label("Vendedor:"),
                 new Label(VentaFormato.usuario(venta.getUsuarioNombreCompleto(), venta.getUsuarioNombre())));
+
+        if (venta.getPresupuestoId() != null) {
+            grid.add(new Label("Presupuesto:"), 0, 5);
+            grid.add(new Label(PresupuestoDto.titulo(venta.getPresupuestoId())), 1, 5, 3, 1);
+        }
 
         // Venta en cuenta corriente que superó el límite de crédito del cliente.
         if (venta.getUsuarioAutorizacionCreditoNombreCompleto() != null) {

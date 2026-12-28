@@ -32,6 +32,8 @@ class ClienteYComprobante {
     /** Si se ofrecen facturas electrónicas. */
     private boolean facturacionHabilitada;
 
+    private List<ClienteDto> clientes = List.of();
+
     private ComprobantePorDefecto preferido = ComprobantePorDefecto.FACTURA;
 
     ClienteYComprobante(ComboBox<ClienteDto> cmbCliente, ComboBox<TipoComprobante> cmbTipoComprobante,
@@ -44,6 +46,8 @@ class ClienteYComprobante {
 
     /** Combo con búsqueda por nombre o documento; "Consumidor final" queda siempre visible. */
     void configurarClientes(List<ClienteDto> clientes) {
+
+        this.clientes = List.copyOf(clientes);
 
         List<ClienteDto> lista = new ArrayList<>();
         lista.add(CONSUMIDOR_FINAL);
@@ -93,6 +97,25 @@ class ClienteYComprobante {
     Long clienteId() {
         ClienteDto cliente = cmbCliente.getValue();
         return cliente == null || cliente == CONSUMIDOR_FINAL ? null : cliente.getId();
+    }
+
+    /**
+     * @param clienteId null para consumidor final
+     * @return false si no está en la lista (no cambia nada)
+     */
+    boolean elegir(Long clienteId) {
+
+        ClienteDto cliente = clienteId == null ? CONSUMIDOR_FINAL : clientes.stream()
+                .filter(c -> clienteId.equals(c.getId()))
+                .findFirst()
+                .orElse(null);
+
+        if (cliente == null) {
+            return false;
+        }
+
+        cmbCliente.setValue(cliente);
+        return true;
     }
 
     String nombreCliente() {

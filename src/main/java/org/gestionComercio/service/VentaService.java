@@ -230,6 +230,14 @@ public interface VentaService {
     PreciosLista preciosDelCliente(Long clienteId);
 
     /**
+     * Los precios para vender un presupuesto: los que se ofrecieron en él, si no
+     * venció, y los del cliente para lo demás. Requiere VENTA_CREAR.
+     *
+     * @param clienteId null para consumidor final
+     */
+    PreciosLista preciosDelPresupuesto(Long clienteId, Long presupuestoId);
+
+    /**
      * Controla el stock actual de los renglones sin registrar nada (los
      * renglones del mismo producto se suman). Los productos que no manejan
      * stock o permiten stock negativo nunca faltan.

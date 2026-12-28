@@ -4,6 +4,7 @@ import org.gestionComercio.entity.DetalleVenta;
 import org.gestionComercio.entity.Producto;
 import org.gestionComercio.enums.UnidadMedida;
 import org.gestionComercio.precio.PreciosLista;
+import org.gestionComercio.precio.PreciosLista.Presupuestado;
 import org.gestionComercio.util.CantidadUtils;
 
 import java.math.BigDecimal;
@@ -16,6 +17,10 @@ import java.util.List;
  * <p>Se aplica una sola: la que más descuenta (a igual descuento, la más
  * antigua). Las de unidades (2x1, segunda unidad) cuentan las del mismo
  * producto y no valen para lo que se vende por peso, volumen o largo.
+ *
+ * <p>Con un presupuesto vigente, sus productos valen lo que se ofreció, también
+ * la promoción. Si se cambia la cantidad se mantiene el precio unitario y se
+ * aplican las promociones de hoy.
  *
  * @param precio    el unitario que se cobra: el de la lista o el de venta
  * @param bruto     sin la promoción
@@ -53,7 +58,15 @@ public record ImporteRenglon(BigDecimal precio, BigDecimal bruto, BigDecimal des
                                           ProductoVendido producto, BigDecimal cantidad, BigDecimal precioVenta,
                                           BigDecimal importeEtiqueta) {
 
-        BigDecimal precio = lista.precio(producto.id(), precioVenta);
+        // Lo de una etiqueta de balanza con importe se pesó ahora: no es lo presupuestado.
+        Presupuestado ofrecido = importeEtiqueta == null ? lista.presupuestado(producto.id()) : null;
+
+        if (ofrecido != null && ofrecido.cantidad().compareTo(cantidad) == 0) {
+            return new ImporteRenglon(ofrecido.precio(), ofrecido.bruto(), ofrecido.descuento(),
+                    ofrecido.promocion());
+        }
+
+        BigDecimal precio = ofrecido != null ? ofrecido.precio() : lista.precioDeLista(producto.id(), precioVenta);
         BigDecimal importeFijo = importeEtiqueta != null && precio.compareTo(precioVenta) == 0
                 ? importeEtiqueta : null;
         BigDecimal bruto = DetalleVenta.calcularSubtotal(cantidad, precio, importeFijo);

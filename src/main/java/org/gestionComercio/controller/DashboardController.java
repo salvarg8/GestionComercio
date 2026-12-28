@@ -335,7 +335,11 @@ public class DashboardController extends AbstractController {
         if (navigator.puedeAcceder(AppView.PUNTO_VENTA)) {
             return AppView.PUNTO_VENTA;
         }
-        return navigator.puedeAcceder(AppView.VENTA_LIST) ? AppView.VENTA_LIST : AppView.FACTURACION_PENDIENTES;
+        if (navigator.puedeAcceder(AppView.VENTA_LIST)) {
+            return AppView.VENTA_LIST;
+        }
+        return navigator.puedeAcceder(AppView.PRESUPUESTO_LIST)
+                ? AppView.PRESUPUESTO_LIST : AppView.FACTURACION_PENDIENTES;
     }
 
     /** "Compras" abre el listado; quien sólo puede registrar compras va al formulario. */
@@ -422,7 +426,7 @@ public class DashboardController extends AbstractController {
             case PROVEEDOR_LIST, PROVEEDOR_FORM -> AppView.PROVEEDOR_LIST;
             case CLIENTE_LIST, CLIENTE_FORM -> AppView.CLIENTE_LIST;
             case CAJA, CAJA_HISTORIAL -> AppView.CAJA;
-            case PUNTO_VENTA, VENTA_LIST, COBROS_QR, FACTURACION_PENDIENTES -> AppView.PUNTO_VENTA;
+            case PUNTO_VENTA, VENTA_LIST, PRESUPUESTO_LIST, COBROS_QR, FACTURACION_PENDIENTES -> AppView.PUNTO_VENTA;
             case COMPRA_LIST, COMPRA_FORM -> AppView.COMPRA_LIST;
             case ROL_LIST, ROL_FORM, USUARIO_LIST, USUARIO_FORM, EMPRESA_CONFIG, CONFIGURACION_SISTEMA,
                  ETIQUETAS_CONFIG, FACTURACION_CONFIG, MERCADO_PAGO_CONFIG, LICENCIA, BACKUP -> AppView.CONFIGURACION;

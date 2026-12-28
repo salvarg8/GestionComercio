@@ -47,6 +47,8 @@ import org.gestionComercio.mercadopago.VerificadorMercadoPago;
 import org.gestionComercio.mercadopago.VerificadorMercadoPagoSimulado;
 import org.gestionComercio.dto.mercadopago.PruebaConexionMercadoPago;
 import org.gestionComercio.dto.mercadopago.PruebaConexionMercadoPago.Resultado;
+import org.gestionComercio.entity.DetallePresupuesto;
+import org.gestionComercio.entity.Presupuesto;
 import org.gestionComercio.entity.Promocion;
 import org.gestionComercio.enums.AmbienteMercadoPago;
 import org.gestionComercio.enums.EstadoRegistro;
@@ -281,6 +283,32 @@ class CobrosQrIntegrationTest {
                 .detalles(new java.util.ArrayList<>(List.of(DetalleVentaDto.builder()
                         .productoId(productoId).cantidad(new BigDecimal(cantidad)).build())))
                 .build();
+    }
+
+    @Test
+    @DisplayName("Al cobrar un presupuesto con QR se piden sus precios y queda guardado en el cobro")
+    void cobrarPresupuesto() {
+        Long productoId = crearProducto("1000");
+        Long presupuestoId = transaccion.execute(status -> {
+            Presupuesto presupuesto = Presupuesto.builder()
+                    .fecha(LocalDateTime.now()).validoHasta(LocalDate.now()).usuario(entityManager.merge(usuario))
+                    .subtotal(new BigDecimal("1600.00")).descuento(BigDecimal.ZERO).total(new BigDecimal("1600.00"))
+                    .build();
+            presupuesto.getDetalles().add(DetallePresupuesto.builder()
+                    .presupuesto(presupuesto).producto(entityManager.find(Producto.class, productoId))
+                    .cantidad(new BigDecimal("2")).precioUnitario(new BigDecimal("800.00"))
+                    .subtotal(new BigDecimal("1600.00")).build());
+            entityManager.persist(presupuesto);
+            return presupuesto.getId();
+        });
+        VentaDto venta = venta(productoId, "2", null);
+        venta.setPresupuestoId(presupuestoId);
+
+        CobroQrDto cobro = cobros.iniciar(venta);
+
+        assertThat(cobro.getImporte()).isEqualByComparingTo("1600");
+        assertThat(jdbc.queryForObject("select presupuesto_id from cobros_qr where id = ?", Long.class,
+                cobro.getId())).isEqualTo(presupuestoId);
     }
 
     private CobroQrDto cobroEsperandoPago() {
