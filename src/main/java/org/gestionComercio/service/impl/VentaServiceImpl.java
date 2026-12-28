@@ -9,6 +9,7 @@ import org.gestionComercio.dto.mercadopago.CobroQrDto;
 import org.gestionComercio.dto.producto.ProductoDto;
 import org.gestionComercio.dto.venta.AutorizacionCredito;
 import org.gestionComercio.dto.venta.DetalleVentaDto;
+import org.gestionComercio.dto.venta.PagoVentaDto;
 import org.gestionComercio.dto.venta.ResumenVentas;
 import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.dto.venta.VentasPorCaja;
@@ -228,7 +229,7 @@ public class VentaServiceImpl implements VentaService {
 
     /**
      * Numera (salvo las facturas), guarda la venta, registra su factura, la
-     * salida de stock y, si es en efectivo con caja, el ingreso en la caja. Una
+     * salida de stock y, con caja, el ingreso de lo cobrado en efectivo. Una
      * venta en cuenta corriente no mueve caja: suma su total a la cuenta del
      * cliente (y queda PAGADA si el saldo a favor del cliente la cubre).
      *
@@ -253,14 +254,15 @@ public class VentaServiceImpl implements VentaService {
                 OrigenMovimientoInventario.VENTA, venta.getId(), lineasDeInventario(venta), referencia);
 
         Caja caja = venta.getCaja();
+        BigDecimal efectivo = venta.pagadoCon(FormaPago.EFECTIVO);
 
-        if (caja != null && venta.getFormaPago() == FormaPago.EFECTIVO && venta.getTotal().signum() > 0) {
+        if (caja != null && efectivo.signum() > 0) {
 
             movimientoCajaRepository.save(MovimientoCaja.builder()
                     .fecha(venta.getFecha())
                     .tipo(TipoMovimientoCaja.VENTA)
                     .descripcion(referencia)
-                    .importe(venta.getTotal())
+                    .importe(efectivo)
                     .caja(caja)
                     .usuario(venta.getUsuario())
                     .build());
@@ -318,9 +320,10 @@ public class VentaServiceImpl implements VentaService {
 
         // Primero la caja: si no se puede devolver el efectivo, no se toca nada.
         // Una venta registrada sin caja no ingresó efectivo a ninguna, así que no se devuelve de una.
-        boolean devuelveEfectivo = venta.getCaja() != null
-                && venta.getFormaPago() == FormaPago.EFECTIVO && venta.getTotal().signum() > 0;
-        Caja caja = devuelveEfectivo ? cajaParaDevolucion(venta, usuario) : null;
+        // De un pago combinado, por la caja vuelve sólo la parte en efectivo.
+        BigDecimal efectivo = venta.pagadoCon(FormaPago.EFECTIVO);
+        boolean devuelveEfectivo = venta.getCaja() != null && efectivo.signum() > 0;
+        Caja caja = devuelveEfectivo ? cajaParaDevolucion(venta, efectivo, usuario) : null;
 
         inventarioComprobanteService.revertir(OrigenMovimientoInventario.VENTA, venta.getId(),
                 recortar("Anulación de " + referencia + ": " + motivoAnulacion));
@@ -333,7 +336,7 @@ public class VentaServiceImpl implements VentaService {
                     .fecha(ahora)
                     .tipo(TipoMovimientoCaja.ANULACION_VENTA)
                     .descripcion("Anulación de " + referencia)
-                    .importe(venta.getTotal())
+                    .importe(efectivo)
                     .caja(caja)
                     .usuario(usuario)
                     .build());
@@ -618,7 +621,7 @@ public class VentaServiceImpl implements VentaService {
      * la de la venta si sigue abierta, o la caja abierta del usuario que anula.
      * Controla que el efectivo de esa caja alcance para devolver el total.
      */
-    private Caja cajaParaDevolucion(Venta venta, Usuario usuario) {
+    private Caja cajaParaDevolucion(Venta venta, BigDecimal efectivo, Usuario usuario) {
 
         Caja caja = venta.getCaja().getEstadoCaja() == EstadoCaja.ABIERTA
                 ? venta.getCaja()
@@ -631,16 +634,20 @@ public class VentaServiceImpl implements VentaService {
                 .map(m -> m.getImporte().multiply(BigDecimal.valueOf(m.getTipo().getSigno())))
                 .reduce(caja.getSaldoInicial(), BigDecimal::add);
 
-        if (venta.getTotal().compareTo(saldo) > 0) {
-            throw new BusinessException("No hay efectivo suficiente en caja para devolver la venta: total "
-                    + CurrencyUtils.format(venta.getTotal()) + ", saldo en caja "
+        if (efectivo.compareTo(saldo) > 0) {
+            throw new BusinessException("No hay efectivo suficiente en caja para devolver la venta: "
+                    + (venta.getFormaPago() == null ? "parte en efectivo " : "total ")
+                    + CurrencyUtils.format(efectivo) + ", saldo en caja "
                     + CurrencyUtils.format(saldo) + ".");
         }
 
         return caja;
     }
 
-    /** Sin tipo = ticket; descuento vacío = sin descuento; lista de renglones nunca nula. */
+    /**
+     * Sin tipo = ticket; descuento vacío = sin descuento; listas nunca nulas.
+     * Con pagos, la forma de pago de la venta sale de ellos.
+     */
     private void normalizar(VentaDto dto) {
 
         if (dto.getTipoComprobante() == null) {
@@ -653,6 +660,15 @@ public class VentaServiceImpl implements VentaService {
 
         if (dto.getDetalles() == null) {
             dto.setDetalles(new ArrayList<>());
+        }
+
+        if (dto.getPagos() == null) {
+            dto.setPagos(new ArrayList<>());
+        }
+
+        if (!dto.getPagos().isEmpty()) {
+            PagoVentaDto unico = dto.getPagos().size() == 1 ? dto.getPagos().get(0) : null;
+            dto.setFormaPago(unico == null ? null : unico.formaPago());
         }
     }
 
@@ -718,7 +734,32 @@ public class VentaServiceImpl implements VentaService {
                 ? EstadoVenta.PENDIENTE
                 : EstadoVenta.PAGADA);
 
+        agregarPagos(venta, dto.getPagos());
+
         return venta;
+    }
+
+    /**
+     * Sin pagos indicados, uno por el total con la forma de pago de la venta. Si
+     * se indicaron, tienen que sumar exactamente el total: no lo hacen, por
+     * ejemplo, si cambió un precio mientras se cobraba.
+     */
+    private static void agregarPagos(Venta venta, List<PagoVentaDto> pagos) {
+
+        if (pagos.isEmpty()) {
+            venta.agregarPago(venta.getFormaPago(), venta.getTotal());
+            return;
+        }
+
+        BigDecimal suma = pagos.stream().map(PagoVentaDto::importe).reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        if (suma.compareTo(venta.getTotal()) != 0) {
+            throw new BusinessException("Los pagos suman " + CurrencyUtils.format(suma)
+                    + " y el total de la venta es " + CurrencyUtils.format(venta.getTotal())
+                    + ". Si cambió algún precio, vuelva a cargar los productos.");
+        }
+
+        pagos.forEach(p -> venta.agregarPago(p.formaPago(), p.importe().setScale(2)));
     }
 
     /**
@@ -769,6 +810,8 @@ public class VentaServiceImpl implements VentaService {
                 .descuento(cobro.getDescuento())
                 .total(cobro.getImporte())
                 .build();
+
+        venta.agregarPago(FormaPago.MERCADO_PAGO, cobro.getImporte());
 
         for (DetalleCobroQr renglon : cobro.getDetalles()) {
             venta.getDetalles().add(DetalleVenta.builder()

@@ -200,7 +200,7 @@ public class VentaListController extends AbstractController {
         colCliente.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getClienteNombre()));
         colVendedor.setCellValueFactory(c -> new SimpleStringProperty(
                 VentaFormato.usuario(c.getValue().getUsuarioNombreCompleto(), c.getValue().getUsuarioNombre())));
-        colFormaPago.setCellValueFactory(c -> new SimpleStringProperty(Objects.toString(c.getValue().getFormaPago(), "")));
+        colFormaPago.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getFormaPagoDescripcion()));
         colTotal.setCellValueFactory(c -> new SimpleStringProperty(VentaFormato.importe(c.getValue().getTotal())));
 
         colEstado.setCellValueFactory(c -> new SimpleObjectProperty<>(c.getValue().getEstadoVenta()));

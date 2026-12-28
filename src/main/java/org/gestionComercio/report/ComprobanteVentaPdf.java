@@ -16,6 +16,7 @@ import org.gestionComercio.dto.arca.IvaComprobanteArcaDto;
 import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.empresa.EmpresaDto;
 import org.gestionComercio.dto.venta.DetalleVentaDto;
+import org.gestionComercio.dto.venta.PagoVentaDto;
 import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.enums.EstadoVenta;
 import org.gestionComercio.enums.TipoComprobante;
@@ -248,7 +249,8 @@ public final class ComprobanteVentaPdf {
                 : cliente.getNombreCompleto();
 
         par("Cliente:", nombreCliente, MARGEN, 300);
-        par("Forma de pago:", Objects.toString(venta.getFormaPago(), ""), MARGEN + 310, ANCHO_UTIL - 310);
+        par("Forma de pago:", venta.esPagoCombinado() ? "Combinada" : venta.getFormaPagoDescripcion(),
+                MARGEN + 310, ANCHO_UTIL - 310);
         y -= 13;
 
         if (cliente != null) {
@@ -271,6 +273,14 @@ public final class ComprobanteVentaPdf {
                 ? venta.getUsuarioNombre() : venta.getUsuarioNombreCompleto();
         par("Vendedor:", Objects.toString(vendedor, ""), MARGEN, 300);
         y -= 13;
+
+        if (venta.esPagoCombinado()) {
+            for (PagoVentaDto pago : venta.getPagos()) {
+                par("Pago:", pago.formaPago().getDescripcion() + " " + CurrencyUtils.format(pago.importe()),
+                        MARGEN, ANCHO_UTIL);
+                y -= 13;
+            }
+        }
 
         if (venta.getEstadoVenta() == EstadoVenta.ANULADA) {
 

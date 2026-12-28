@@ -153,7 +153,8 @@ public class ReporteServiceImpl implements ReporteService {
 
         List<VentasPorFormaPago> formas = ventaRepository.totalizarPorFormaPago(desde, hasta);
 
-        long cantidad = formas.stream().mapToLong(VentasPorFormaPago::cantidad).sum();
+        // Una venta con pago combinado está en varias filas: en el total se cuenta una sola vez.
+        long cantidad = ventaRepository.totalizarPorDia(desde, hasta).stream().mapToLong(VentasPorDia::cantidad).sum();
         BigDecimal total = formas.stream().map(VentasPorFormaPago::total).reduce(BigDecimal.ZERO, BigDecimal::add);
 
         List<List<Object>> filas = new ArrayList<>();

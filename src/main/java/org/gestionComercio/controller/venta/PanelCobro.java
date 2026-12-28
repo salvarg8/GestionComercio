@@ -11,6 +11,7 @@ import org.gestionComercio.dto.configuracion.ConfiguracionDto;
 import org.gestionComercio.enums.FormaPago;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 /**
  * El cobro en el punto de venta: forma de pago, descuento, "paga con" y los
@@ -33,7 +34,8 @@ class PanelCobro {
             Label total,
             Label vuelto,
             Label error,
-            Button confirmar) {
+            Button confirmar,
+            Button combinar) {
     }
 
     /**
@@ -105,6 +107,12 @@ class PanelCobro {
                 formaPago() == FormaPago.EFECTIVO, controles.pagaCon().getText(), configuracion.getRedondeo());
     }
 
+    /** El total a cubrir entre varias formas de pago: no cuenta lo escrito en "paga con". */
+    Cobro calcularCombinado(BigDecimal subtotal) {
+        return CarritoVenta.cobrar(subtotal, controles.descuento().getText(), false, null,
+                configuracion.getRedondeo());
+    }
+
     /** Muestra los totales y habilita o no la confirmación. */
     void actualizar(Venta venta) {
 
@@ -127,6 +135,10 @@ class PanelCobro {
         controles.confirmar().setText(accion() + (sinFormaPago ? "  (F5)" : "  (F12)"));
         controles.confirmar().setDisable(venta.vacia() || !cobro.valido() || sinFormaPago || sinCliente
                 || venta.cajaBloqueada());
+
+        Cobro combinado = calcularCombinado(venta.subtotal());
+        controles.combinar().setDisable(venta.vacia() || !combinado.valido() || combinado.total().signum() == 0
+                || venta.cajaBloqueada());
     }
 
     /** Para la venta siguiente: sin importes escritos y con la forma de pago por defecto. */
@@ -134,6 +146,14 @@ class PanelCobro {
         controles.descuento().clear();
         controles.pagaCon().clear();
         controles.formaPago().setValue(formaPagoPorDefecto());
+    }
+
+    /** Las que se pueden combinar: ni el cobro con QR ni la cuenta corriente. */
+    List<FormaPago> combinables() {
+        return controles.formaPago().getItems().stream()
+                .filter(o -> !o.conQr() && !o.cuentaCorriente())
+                .map(OpcionPago::formaPago)
+                .toList();
     }
 
     /** Sin ninguna elegida, para que se elija a sabiendas. */

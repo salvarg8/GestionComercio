@@ -13,6 +13,7 @@ import org.apache.pdfbox.util.Matrix;
 import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.empresa.EmpresaDto;
 import org.gestionComercio.dto.venta.DetalleVentaDto;
+import org.gestionComercio.dto.venta.PagoVentaDto;
 import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.enums.EstadoVenta;
 import org.gestionComercio.util.CantidadUtils;
@@ -200,7 +201,14 @@ final class TicketPdf {
             }
         }
 
-        izquierda(normal, NORMAL, "Forma de pago: " + Objects.toString(venta.getFormaPago(), ""));
+        if (venta.esPagoCombinado()) {
+            izquierda(normal, NORMAL, "Forma de pago: combinada");
+            for (PagoVentaDto pago : venta.getPagos()) {
+                importe(normal, NORMAL, "  " + pago.formaPago().getDescripcion(), pago.importe());
+            }
+        } else {
+            izquierda(normal, NORMAL, "Forma de pago: " + venta.getFormaPagoDescripcion());
+        }
 
         String vendedor = venta.getUsuarioNombreCompleto() == null || venta.getUsuarioNombreCompleto().isBlank()
                 ? venta.getUsuarioNombre() : venta.getUsuarioNombreCompleto();

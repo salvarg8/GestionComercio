@@ -17,6 +17,8 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 /**
  * Una venta con sus renglones.
@@ -52,7 +54,15 @@ public class VentaDto extends BaseDto {
     /** "Apellido, Nombre" del cliente, o "Consumidor final" si no tiene. */
     private String clienteNombre;
 
+    /** La forma de pago de toda la venta; null si se combinaron varias (ver {@link #pagos}). */
     private FormaPago formaPago;
+
+    /**
+     * Cuánto se pagó con cada forma de pago. Al registrar se completa sólo para
+     * combinar varias, y tienen que sumar el total de la venta.
+     */
+    @Builder.Default
+    private List<PagoVentaDto> pagos = new ArrayList<>();
 
     /** Suma de los subtotales de los renglones. */
     private BigDecimal subtotal;
@@ -102,6 +112,24 @@ public class VentaDto extends BaseDto {
      * con QR y en los listados.
      */
     private CobroQrDto cobroQr;
+
+    /** @return true si se combinaron varias formas de pago */
+    public boolean esPagoCombinado() {
+        return formaPago == null && pagos != null && pagos.size() > 1;
+    }
+
+    /** "Efectivo", o "Efectivo + Transferencia" si se combinaron; vacío si no tiene. */
+    public String getFormaPagoDescripcion() {
+
+        if (!esPagoCombinado()) {
+            return Objects.toString(formaPago, "");
+        }
+
+        return pagos.stream()
+                .map(p -> p.formaPago().getDescripcion())
+                .distinct()
+                .collect(Collectors.joining(" + "));
+    }
 
     /**
      * "Ticket N° 00000012", "Factura B N° 0003-00000123" o "Factura B

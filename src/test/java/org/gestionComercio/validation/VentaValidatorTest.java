@@ -1,6 +1,7 @@
 package org.gestionComercio.validation;
 
 import org.gestionComercio.dto.venta.DetalleVentaDto;
+import org.gestionComercio.dto.venta.PagoVentaDto;
 import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.entity.Cliente;
 import org.gestionComercio.entity.Producto;
@@ -100,6 +101,23 @@ class VentaValidatorTest {
         dto.setTipoComprobante(TipoComprobante.REMITO);
 
         assertThat(validator.validate(dto).isValid()).isTrue();
+    }
+
+    @Test
+    @DisplayName("Con pagos no hace falta la forma de pago; cada uno necesita la suya y un importe")
+    void pagosCombinados() {
+        VentaDto dto = venta(renglon(1L, "1"));
+        dto.setFormaPago(null);
+        dto.setPagos(List.of(new PagoVentaDto(FormaPago.EFECTIVO, new BigDecimal("10")),
+                new PagoVentaDto(FormaPago.TRANSFERENCIA, new BigDecimal("5.50"))));
+        assertThat(validator.validate(dto).isValid()).isTrue();
+
+        dto.setPagos(List.of(new PagoVentaDto(null, BigDecimal.TEN),
+                new PagoVentaDto(FormaPago.EFECTIVO, BigDecimal.ZERO),
+                new PagoVentaDto(FormaPago.EFECTIVO, new BigDecimal("1.005")),
+                new PagoVentaDto(FormaPago.CUENTA_CORRIENTE, BigDecimal.TEN)));
+        assertThat(campos(validator.validate(dto))).containsExactly(
+                "pagos[0].formaPago", "pagos[1].importe", "pagos[2].importe", "pagos[3].formaPago");
     }
 
     @Test

@@ -342,6 +342,44 @@ class PuntoVentaControllerTest {
         verify(ventas, never()).registrar(any());
     }
 
+    @Test
+    @DisplayName("F10 combina formas de pago: registra los pagos cargados y cancelar no registra nada")
+    void pagoCombinado() throws Exception {
+        abrir();
+        agregarProducto();
+
+        PagosCombinados pagos = new PagosCombinados(new BigDecimal("100"));
+        pagos.agregar(FormaPago.EFECTIVO, "40");
+        pagos.agregar(FormaPago.TRANSFERENCIA, "");
+        pagos.recibir("50");
+
+        combinar(Optional.empty());
+        verify(ventas, never()).registrar(any());
+        enFx(() -> assertThat(carrito().getItems()).hasSize(1));
+
+        combinar(Optional.of(pagos));
+
+        ArgumentCaptor<VentaDto> pedido = ArgumentCaptor.forClass(VentaDto.class);
+        verify(ventas).registrar(pedido.capture());
+        assertThat(pedido.getValue().getFormaPago()).isNull();
+        assertThat(pedido.getValue().getPagos()).isEqualTo(pagos.pagos());
+        enFx(() -> {
+            assertThat(carrito().getItems()).isEmpty();
+            dialogos.verify(() -> Dialogs.confirmar(eq("Venta registrada"),
+                    contains("Vuelto: " + VentaFormato.importe(BigDecimal.TEN)), eq("Imprimir"), eq(false)));
+        });
+    }
+
+    private void combinar(Optional<PagosCombinados> pagos) throws Exception {
+        enFx(() -> {
+            try (MockedConstruction<PagoCombinadoDialog> ventana = mockConstruction(PagoCombinadoDialog.class,
+                    (dialogo, contexto) -> when(dialogo.mostrar()).thenReturn(pagos))) {
+                presionar(KeyCode.F10);
+                assertThat(ventana.constructed()).hasSize(1);
+            }
+        });
+    }
+
     // ------------------------------------------------------------------
     // Cobro con QR
     // ------------------------------------------------------------------

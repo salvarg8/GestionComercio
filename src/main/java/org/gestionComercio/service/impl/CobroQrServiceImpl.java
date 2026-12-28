@@ -460,6 +460,10 @@ public class CobroQrServiceImpl implements CobroQrService {
             throw new BusinessException("El cobro con QR es sólo para ventas con forma de pago Mercado Pago.");
         }
 
+        if (dto.getPagos() != null && !dto.getPagos().isEmpty()) {
+            throw new BusinessException("El cobro con QR no se puede combinar con otras formas de pago.");
+        }
+
         dto.setFormaPago(FormaPago.MERCADO_PAGO);
 
         if (dto.getTipoComprobante() == null) {

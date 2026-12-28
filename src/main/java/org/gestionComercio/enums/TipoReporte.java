@@ -20,7 +20,9 @@ public enum TipoReporte implements Descriptible {
 
     VENTAS_POR_FORMA_PAGO(
             "Ventas por forma de pago",
-            "Ventas del período agrupadas por forma de pago. No incluye las anuladas ni las canceladas.",
+            "Lo cobrado en el período con cada forma de pago. Una venta con pago combinado cuenta en cada forma "
+                    + "de pago que usó, por la parte que le corresponde; en el total de ventas se cuenta una sola "
+                    + "vez. No incluye las anuladas ni las canceladas.",
             PermisoCodigo.REPORTE_VENTAS, true),
 
     VENTAS_POR_USUARIO(

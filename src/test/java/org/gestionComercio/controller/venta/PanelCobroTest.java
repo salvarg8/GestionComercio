@@ -38,7 +38,7 @@ class PanelCobroTest {
     @BeforeEach
     void crear() {
         controles = new Controles(new ComboBox<>(), new GridPane(), new TextField(), new TextField(),
-                new Label(), new Label(), new Label(), new Label(), new Button());
+                new Label(), new Label(), new Label(), new Label(), new Button(), new Button());
         panel = new PanelCobro(controles);
         panel.configurar(ConfiguracionDto.porDefecto(), false);
     }
@@ -105,6 +105,27 @@ class PanelCobroTest {
         elegir(FormaPago.TRANSFERENCIA);
         panel.actualizar(venta(false, false));
         assertThat(controles.vuelto().getText()).isEqualTo("—");
+    }
+
+    @Test
+    @DisplayName("Se combinan formas de pago con un total a cobrar, sin importar lo escrito en paga con")
+    void combinar() {
+        panel.configurar(ConfiguracionDto.porDefecto(), true);
+        assertThat(panel.combinables()).doesNotContain(FormaPago.CUENTA_CORRIENTE)
+                .contains(FormaPago.EFECTIVO).containsOnlyOnce(FormaPago.MERCADO_PAGO);
+
+        controles.pagaCon().setText("1");
+        panel.actualizar(venta(false, false));
+        assertThat(controles.combinar().isDisable()).isFalse();
+        assertThat(panel.calcularCombinado(CIEN).valido()).isTrue();
+
+        controles.descuento().setText("100");
+        panel.actualizar(venta(false, false));
+        assertThat(controles.combinar().isDisable()).isTrue();
+
+        controles.descuento().clear();
+        panel.actualizar(venta(false, true));
+        assertThat(controles.combinar().isDisable()).isTrue();
     }
 
     @Test

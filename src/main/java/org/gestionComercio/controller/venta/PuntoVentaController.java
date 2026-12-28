@@ -195,6 +195,9 @@ public class PuntoVentaController extends AbstractController {
     private Button btnConfirmar;
 
     @FXML
+    private Button btnCombinar;
+
+    @FXML
     private Button btnVaciar;
 
     private final VentaService ventaService;
@@ -294,6 +297,7 @@ public class PuntoVentaController extends AbstractController {
         cobro.escuchar(this::actualizarTotales, this::confirmar);
 
         btnConfirmar.setOnAction(e -> confirmar());
+        btnCombinar.setOnAction(e -> combinarPagos());
         btnVaciar.setOnAction(e -> vaciar());
 
         btnHistorial.setOnAction(e -> navigator.navigate(AppView.VENTA_LIST));
@@ -382,7 +386,7 @@ public class PuntoVentaController extends AbstractController {
     private void configurarCobro() {
 
         cobro = new PanelCobro(new PanelCobro.Controles(cmbFormaPago, panelEfectivo, txtDescuento, txtPagaCon,
-                lblSubtotal, lblTotal, lblVuelto, lblError, btnConfirmar));
+                lblSubtotal, lblTotal, lblVuelto, lblError, btnConfirmar, btnCombinar));
 
         boolean[] qrDisponible = {false};
         execute(() -> qrDisponible[0] = cobroQrService.disponible());
@@ -466,12 +470,12 @@ public class PuntoVentaController extends AbstractController {
         });
     }
 
-    private static String totales(VentaDto guardada, Cobro cobro) {
+    private static String totales(VentaDto guardada, BigDecimal vuelto) {
 
         String cuentaCorriente = VentaFormato.cargaCuentaCorriente(guardada);
 
         return "Total: " + VentaFormato.importe(guardada.getTotal())
-                + (cobro.vuelto() == null ? "" : "\nVuelto: " + VentaFormato.importe(cobro.vuelto()))
+                + (vuelto == null ? "" : "\nVuelto: " + VentaFormato.importe(vuelto))
                 + (cuentaCorriente == null ? "" : "\n" + cuentaCorriente);
     }
 
@@ -742,16 +746,21 @@ public class PuntoVentaController extends AbstractController {
                 clienteYComprobante.clienteId() != null, cajaBloqueada()));
     }
 
-    private void confirmar() {
+    /**
+     * Lo que se controla antes de cobrar, sea con una forma de pago o con varias.
+     *
+     * @return false si no se puede cobrar ahora (ya se avisó por qué)
+     */
+    private boolean puedeCobrar() {
 
         if (carrito.estaVacio()) {
             enfocarBusqueda();
-            return;
+            return false;
         }
 
         // Antes de volver a cobrar, el cobro con QR anterior se retoma o se deja de lado a sabiendas.
         if (!cobroConQr.resolverAnterior()) {
-            return;
+            return false;
         }
 
         // Con la caja bloqueada se vuelve a consultar: pudo haberse retirado dinero desde otra pantalla.
@@ -761,8 +770,17 @@ public class PuntoVentaController extends AbstractController {
 
             if (cajaBloqueada()) {
                 warning(estadoEfectivo.mensaje());
-                return;
+                return false;
             }
+        }
+
+        return true;
+    }
+
+    private void confirmar() {
+
+        if (!puedeCobrar()) {
+            return;
         }
 
         // Después de un cobro con QR sin pago no queda ninguna elegida: se elige a sabiendas.
@@ -792,13 +810,7 @@ public class PuntoVentaController extends AbstractController {
 
         execute(() -> {
 
-            // Se vuelve a controlar contra el stock actual: pudo cambiar desde que se agregó el producto.
-            List<String> faltantes = ventaService.verificarStock(carrito.toDetalles());
-
-            if (!faltantes.isEmpty()) {
-                Dialogs.lista(Dialogs.Tipo.ADVERTENCIA, "Stock insuficiente",
-                        "No se puede confirmar la venta. Corrija las cantidades o quite estos productos:",
-                        faltantes);
+            if (faltaStock()) {
                 return;
             }
 
@@ -812,13 +824,8 @@ public class PuntoVentaController extends AbstractController {
                 return;
             }
 
-            VentaDto pedido = VentaDto.builder()
-                    .tipoComprobante(clienteYComprobante.comprobante())
-                    .clienteId(clienteYComprobante.clienteId())
-                    .formaPago(cobro.formaPago())
-                    .descuento(importes.descuento())
-                    .detalles(new ArrayList<>(carrito.toDetalles()))
-                    .build();
+            VentaDto pedido = pedido(importes);
+            pedido.setFormaPago(cobro.formaPago());
 
             if (conQr) {
                 cobrando[0] = true;
@@ -847,16 +854,92 @@ public class PuntoVentaController extends AbstractController {
 
             nuevaVenta();
 
-            mostrarRegistrada(guardada, "", totales(guardada, importes));
+            mostrarRegistrada(guardada, "", totales(guardada, importes.vuelto()));
         });
 
         // El cobro con QR sigue en segundo plano: él se ocupa de lo que viene después.
-        if (cobrando[0]) {
+        if (!cobrando[0]) {
+            despuesDeCobrar(registrada[0]);
+        }
+    }
+
+    /** Cobra la venta entre varias formas de pago: se cargan en una ventana y al completar el total se registra. */
+    private void combinarPagos() {
+
+        if (!puedeCobrar()) {
             return;
         }
 
+        Cobro importes = cobro.calcularCombinado(carrito.subtotal());
+
+        if (!importes.valido()) {
+            warning(importes.error());
+            return;
+        }
+
+        if (importes.total().signum() == 0) {
+            warning("El total es cero: no hay nada para repartir entre formas de pago.");
+            return;
+        }
+
+        boolean[] registrada = {false};
+
+        execute(() -> {
+
+            if (faltaStock()) {
+                return;
+            }
+
+            Optional<PagosCombinados> pagos =
+                    new PagoCombinadoDialog(importes.total(), cobro.combinables()).mostrar();
+
+            if (pagos.isEmpty()) {
+                return;
+            }
+
+            VentaDto pedido = pedido(importes);
+            pedido.setPagos(pagos.get().pagos());
+
+            VentaDto guardada = ventaService.registrar(pedido);
+
+            registrada[0] = true;
+
+            nuevaVenta();
+
+            mostrarRegistrada(guardada, "", totales(guardada, pagos.get().vuelto()));
+        });
+
+        despuesDeCobrar(registrada[0]);
+    }
+
+    /** Vuelve a controlar contra el stock actual: pudo cambiar desde que se agregó el producto. */
+    private boolean faltaStock() {
+
+        List<String> faltantes = ventaService.verificarStock(carrito.toDetalles());
+
+        if (faltantes.isEmpty()) {
+            return false;
+        }
+
+        Dialogs.lista(Dialogs.Tipo.ADVERTENCIA, "Stock insuficiente",
+                "No se puede confirmar la venta. Corrija las cantidades o quite estos productos:", faltantes);
+        return true;
+    }
+
+    /** La venta cargada en la pantalla, todavía sin su forma de pago. */
+    private VentaDto pedido(Cobro importes) {
+        return VentaDto.builder()
+                .tipoComprobante(clienteYComprobante.comprobante())
+                .clienteId(clienteYComprobante.clienteId())
+                .descuento(importes.descuento())
+                .detalles(new ArrayList<>(carrito.toDetalles()))
+                .build();
+    }
+
+    private void despuesDeCobrar(boolean registrada) {
+
         // Si se cerró la caja (o se bloqueó por exceso de efectivo) mientras tanto, la pantalla lo muestra.
-        if (!registrada[0]) {
+        if (!registrada) {
             verificarCaja();
             return;
         }
@@ -956,7 +1039,7 @@ public class PuntoVentaController extends AbstractController {
     /**
      * Atajos de la pantalla: F2 buscar, F3 cambiar cantidad, F4 cliente,
      * F5 forma de pago, F6 descuento, F7 paga con, F8 vaciar, F9 comprobante,
-     * F12 confirmar.
+     * F10 combinar formas de pago, F12 confirmar.
      */
     private void atajo(KeyEvent e) {
 
@@ -980,6 +1063,7 @@ public class PuntoVentaController extends AbstractController {
             case F7 -> cobro.enfocarPagaCon();
             case F8 -> vaciar();
             case F9 -> clienteYComprobante.elegirComprobante();
+            case F10 -> combinarPagos();
             case F12 -> confirmar();
             default -> {
                 return;

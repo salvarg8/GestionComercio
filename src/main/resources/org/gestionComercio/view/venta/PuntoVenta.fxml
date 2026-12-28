@@ -216,7 +216,7 @@
 
                         <Label styleClass="form-hint"
                                wrapText="true"
-                               text="F2 buscar · F3 cambiar cantidad · + / − sumar o restar · Supr quitar renglón · F4 cliente · F5 forma de pago · F6 descuento · F7 paga con · F8 vaciar · F12 confirmar"/>
+                               text="F2 buscar · F3 cambiar cantidad · + / − sumar o restar · Supr quitar renglón · F4 cliente · F5 forma de pago · F6 descuento · F7 paga con · F8 vaciar · F9 comprobante · F10 combinar pagos · F12 confirmar"/>
 
                     </VBox>
 
@@ -254,6 +254,11 @@
 
                         <ComboBox fx:id="cmbFormaPago"
                                   maxWidth="Infinity"/>
+
+                        <Button fx:id="btnCombinar"
+                                styleClass="btn-secondary"
+                                maxWidth="Infinity"
+                                text="Combinar formas de pago  (F10)"/>
 
                         <Separator/>
 

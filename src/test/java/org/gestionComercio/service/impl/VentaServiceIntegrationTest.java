@@ -51,6 +51,7 @@ import org.gestionComercio.exception.ValidationException;
 import org.gestionComercio.arca.AlmacenClaveEnMemoria;
 import org.gestionComercio.arca.ArcaConfig;
 import org.gestionComercio.arca.ClaveCertificadoArca;
+import org.gestionComercio.dto.venta.PagoVentaDto;
 import org.gestionComercio.mapper.ClienteMapperImpl;
 import org.gestionComercio.mapper.ComprobanteArcaMapperImpl;
 import org.gestionComercio.mapper.ConfiguracionMapperImpl;
@@ -359,6 +360,82 @@ class VentaServiceIntegrationTest {
         assertThat(guardada.getCajaId()).isEqualTo(cajaId);
         assertThat(movimientosDeCaja(cajaId)).isEmpty();
         assertThat(stockDe(gaseosa)).isEqualByComparingTo("9");
+    }
+
+    private static VentaDto ventaCombinada(List<PagoVentaDto> pagos, DetalleVentaDto... renglones) {
+        VentaDto venta = venta(null, renglones);
+        venta.setPagos(pagos);
+        return venta;
+    }
+
+    private static PagoVentaDto pago(FormaPago formaPago, String importe) {
+        return new PagoVentaDto(formaPago, new BigDecimal(importe));
+    }
+
+    @Test
+    @DisplayName("Con pago combinado, a la caja entra sólo el efectivo; al anular vuelve sólo esa parte")
+    void pagoCombinado() {
+        Long cajaId = abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+
+        VentaDto guardada = ventaService.registrar(ventaCombinada(
+                List.of(pago(FormaPago.EFECTIVO, "1000"), pago(FormaPago.TARJETA_DEBITO, "2000")),
+                renglon(gaseosa, "2")));
+
+        VentaDto leida = ventaService.obtener(guardada.getId());
+        assertThat(leida.getFormaPago()).isNull();
+        assertThat(leida.getEstadoVenta()).isEqualTo(EstadoVenta.PAGADA);
+        assertThat(leida.esPagoCombinado()).isTrue();
+        assertThat(leida.getFormaPagoDescripcion()).isEqualTo("Efectivo + "
+                + FormaPago.TARJETA_DEBITO.getDescripcion());
+        assertThat(leida.getPagos()).extracting(PagoVentaDto::formaPago)
+                .containsExactly(FormaPago.EFECTIVO, FormaPago.TARJETA_DEBITO);
+
+        ventaService.anular(guardada.getId(), "Error en la carga");
+
+        List<MovimientoCaja> movimientos = movimientosDeCaja(cajaId);
+        assertThat(movimientos).extracting(MovimientoCaja::getTipo)
+                .containsExactly(TipoMovimientoCaja.VENTA, TipoMovimientoCaja.ANULACION_VENTA);
+        assertThat(movimientos).allSatisfy(m -> assertThat(m.getImporte()).isEqualByComparingTo("1000"));
+        assertThat(stockDe(gaseosa)).isEqualByComparingTo("10");
+    }
+
+    @Test
+    @DisplayName("Un pago combinado que no suma el total se rechaza y no guarda nada")
+    void pagoCombinadoIncompleto() {
+        Long cajaId = abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+
+        for (String resto : List.of("1999.99", "2000.01")) {
+            VentaDto venta = ventaCombinada(
+                    List.of(pago(FormaPago.EFECTIVO, "1000"), pago(FormaPago.TARJETA_DEBITO, resto)),
+                    renglon(gaseosa, "2"));
+
+            assertThatThrownBy(() -> ventaService.registrar(venta))
+                    .isInstanceOf(BusinessException.class)
+                    .hasMessageContaining("Los pagos suman");
+        }
+
+        assertThat(stockDe(gaseosa)).isEqualByComparingTo("10");
+        assertThat(movimientosDeCaja(cajaId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Una venta con una sola forma de pago guarda un pago por el total")
+    void pagoUnico() {
+        abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+
+        VentaDto directa = ventaService.registrar(venta(FormaPago.TRANSFERENCIA, renglon(gaseosa, "2")));
+        VentaDto conUnPago = ventaService.registrar(ventaCombinada(
+                List.of(pago(FormaPago.TRANSFERENCIA, "3000")), renglon(gaseosa, "2")));
+
+        for (VentaDto venta : List.of(directa, conUnPago)) {
+            assertThat(venta.getFormaPago()).isEqualTo(FormaPago.TRANSFERENCIA);
+            assertThat(venta.esPagoCombinado()).isFalse();
+            assertThat(venta.getPagos()).singleElement()
+                    .satisfies(p -> assertThat(p.importe()).isEqualByComparingTo("3000"));
+        }
     }
 
     @Test

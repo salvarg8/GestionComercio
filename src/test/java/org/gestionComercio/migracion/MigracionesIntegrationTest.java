@@ -508,6 +508,34 @@ class MigracionesIntegrationTest {
                 () -> jdbc.update("update productos set precio_venta = -1 where id = ?", id));
     }
 
+    @Test
+    @DisplayName("V23 crea a cada venta existente su pago por el total, incluidas las de total cero")
+    void pagosDeVentasExistentes() {
+        String esquema = "prueba_v23";
+
+        try {
+            flyway(esquema).target("22").load().migrate();
+
+            // Sin controles de claves foráneas: sólo interesan las ventas.
+            String columnas = " (estado_registro, fecha_creacion, fecha_modificacion, fecha, subtotal, descuento, "
+                    + "total, forma_pago, estado_venta, usuario_id, tipo_comprobante, numero_comprobante) values ";
+            jdbc.execute("set session_replication_role = replica; "
+                    + "insert into " + esquema + ".ventas" + columnas
+                    + "('ACTIVO', now(), now(), now(), 100, 10, 90, 'EFECTIVO', 'PAGADA', 1, 'TICKET', 1), "
+                    + "('ACTIVO', now(), now(), now(), 50, 0, 50, 'CUENTA_CORRIENTE', 'PENDIENTE', 1, 'TICKET', 2), "
+                    + "('ACTIVO', now(), now(), now(), 50, 50, 0, 'TARJETA_DEBITO', 'PAGADA', 1, 'TICKET', 3); "
+                    + "set session_replication_role = origin");
+
+            flyway(esquema).load().migrate();
+
+            assertEquals(List.of("EFECTIVO 90.00", "CUENTA_CORRIENTE 50.00", "TARJETA_DEBITO 0.00"),
+                    jdbc.queryForList("select forma_pago || ' ' || importe from " + esquema
+                            + ".pagos_venta order by venta_id", String.class));
+        } finally {
+            jdbc.execute("drop schema if exists " + esquema + " cascade");
+        }
+    }
+
     // ------------------------------------------------------------------
     // Migración fallida
     // ------------------------------------------------------------------

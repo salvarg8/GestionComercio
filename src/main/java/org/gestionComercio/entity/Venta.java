@@ -59,9 +59,20 @@ public class Venta extends BaseEntity {
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal total;
 
+    /** La forma de pago de toda la venta; null si se combinaron varias (ver {@link #pagos}). */
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
     private FormaPago formaPago;
+
+    /** Con qué se pagó: suman el total. Toda venta tiene al menos uno. */
+    @Builder.Default
+    @OneToMany(
+            mappedBy = "venta",
+            cascade = CascadeType.ALL,
+            orphanRemoval = true
+    )
+    @OrderBy("id")
+    @BatchSize(size = 50)
+    private List<PagoVenta> pagos = new ArrayList<>();
 
     /** Null si la venta es a consumidor final (sin cliente identificado). */
     @ManyToOne(fetch = FetchType.LAZY)
@@ -114,6 +125,18 @@ public class Venta extends BaseEntity {
     @OrderBy("id")
     @BatchSize(size = 50)
     private List<ComprobanteArca> comprobantesArca = new ArrayList<>();
+
+    public void agregarPago(FormaPago forma, BigDecimal importe) {
+        pagos.add(PagoVenta.builder().venta(this).formaPago(forma).importe(importe).build());
+    }
+
+    /** Lo que se cobró con esa forma de pago; cero si no se usó. */
+    public BigDecimal pagadoCon(FormaPago forma) {
+        return pagos.stream()
+                .filter(p -> p.getFormaPago() == forma)
+                .map(PagoVenta::getImporte)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
 
     /** La factura electrónica de la venta; null si no es una factura. */
     public ComprobanteArca getFacturaArca() {

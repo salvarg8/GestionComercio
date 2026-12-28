@@ -2,6 +2,7 @@ package org.gestionComercio.validation;
 
 import lombok.RequiredArgsConstructor;
 import org.gestionComercio.dto.venta.DetalleVentaDto;
+import org.gestionComercio.dto.venta.PagoVentaDto;
 import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.entity.DetalleVenta;
 import org.gestionComercio.entity.Producto;
@@ -49,6 +50,7 @@ public class VentaValidator implements Validator<VentaDto> {
 
         validarTipoComprobante(dto.getTipoComprobante(), result);
         validarFormaPagoYCliente(dto, result);
+        validarPagos(dto.getPagos(), result);
 
         boolean descuentoValido = validarDescuento(dto.getDescuento(), result);
         BigDecimal subtotal = validarDetalles(dto.getDetalles(), result);
@@ -80,7 +82,9 @@ public class VentaValidator implements Validator<VentaDto> {
 
     private void validarFormaPagoYCliente(VentaDto dto, ValidationResult result) {
 
-        ValidationUtils.notNull(dto.getFormaPago(), "formaPago", "Debe seleccionar la forma de pago.", result);
+        if (dto.getPagos() == null || dto.getPagos().isEmpty()) {
+            ValidationUtils.notNull(dto.getFormaPago(), "formaPago", "Debe seleccionar la forma de pago.", result);
+        }
 
         if (dto.getClienteId() == null) {
 
@@ -94,6 +98,42 @@ public class VentaValidator implements Validator<VentaDto> {
 
         if (clienteRepository.findByIdAndEstadoRegistro(dto.getClienteId(), EstadoRegistro.ACTIVO).isEmpty()) {
             result.addError("clienteId", "El cliente seleccionado no existe o fue dado de baja.");
+        }
+    }
+
+    /**
+     * Los pagos de una venta que combina formas de pago. Que sumen el total lo
+     * controla el servicio de ventas, que es quien lo calcula. La cuenta
+     * corriente no se combina, porque la venta entera queda a cuenta del
+     * cliente.
+     */
+    private static void validarPagos(List<PagoVentaDto> pagos, ValidationResult result) {
+
+        if (pagos == null) {
+            return;
+        }
+
+        for (int i = 0; i < pagos.size(); i++) {
+
+            PagoVentaDto pago = pagos.get(i);
+            String campo = "pagos[" + i + "]";
+
+            if (pago == null || pago.formaPago() == null) {
+                result.addError(campo + ".formaPago", "Pago " + (i + 1) + ": debe seleccionar la forma de pago.");
+                continue;
+            }
+
+            if (pago.formaPago() == FormaPago.CUENTA_CORRIENTE) {
+                result.addError(campo + ".formaPago",
+                        "La cuenta corriente no se puede combinar con otras formas de pago.");
+            }
+
+            if (pago.importe() == null || pago.importe().signum() <= 0) {
+                result.addError(campo + ".importe", "Pago " + (i + 1) + ": el importe debe ser mayor que cero.");
+            } else if (pago.importe().stripTrailingZeros().scale() > IMPORTE_DECIMALES_MAX) {
+                result.addError(campo + ".importe", "Pago " + (i + 1) + ": el importe no puede tener más de "
+                        + IMPORTE_DECIMALES_MAX + " decimales.");
+            }
         }
     }
 

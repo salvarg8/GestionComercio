@@ -10,6 +10,7 @@ import org.apache.pdfbox.text.PDFTextStripper;
 import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.empresa.EmpresaDto;
 import org.gestionComercio.dto.venta.DetalleVentaDto;
+import org.gestionComercio.dto.venta.PagoVentaDto;
 import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.enums.CondicionIVA;
 import org.gestionComercio.enums.EstadoVenta;
@@ -108,6 +109,26 @@ class ComprobanteVentaPdfTest {
                 .contains("Ana Pérez")
                 .contains(ComprobanteVentaPdf.LEYENDA_NO_FISCAL)
                 .doesNotContain(ComprobanteVentaPdf.ANULADA);
+    }
+
+    @Test
+    @DisplayName("Con pago combinado, el A4 y el ticket muestran cada forma de pago con su importe")
+    void pagoCombinado() throws IOException {
+        VentaDto venta = venta(List.of(renglon("Yerba", "1", "4500.00")));
+        venta.setFormaPago(null);
+        venta.setPagos(List.of(new PagoVentaDto(FormaPago.EFECTIVO, new BigDecimal("1500")),
+                new PagoVentaDto(FormaPago.TARJETA_CREDITO, new BigDecimal("2500"))));
+
+        byte[] a4 = ComprobanteVentaPdf.generar(venta, empresa(), null);
+        venta.setTipoComprobante(TipoComprobante.TICKET);
+        byte[] ticket = ComprobanteVentaPdf.generar(venta, empresa(), null, formato(FormatoTicket.TERMICO_58));
+
+        for (byte[] pdf : List.of(a4, ticket)) {
+            assertThat(texto(pdf))
+                    .containsIgnoringCase("Forma de pago: combinada")
+                    .contains("Efectivo").contains("1.500,00")
+                    .contains(FormaPago.TARJETA_CREDITO.getDescripcion()).contains("2.500,00");
+        }
     }
 
     @Test

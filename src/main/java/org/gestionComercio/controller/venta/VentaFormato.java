@@ -2,6 +2,7 @@ package org.gestionComercio.controller.venta;
 
 import javafx.scene.control.Label;
 import org.gestionComercio.dto.mercadopago.CobroQrDto;
+import org.gestionComercio.dto.venta.PagoVentaDto;
 import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.enums.EstadoCobroQr;
 import org.gestionComercio.enums.EstadoVenta;
@@ -12,7 +13,9 @@ import org.gestionComercio.util.CurrencyUtils;
 import org.gestionComercio.util.NumberUtils;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 /**
  * Formato y validaciones que comparten las pantallas de ventas. Las funciones
@@ -137,6 +140,38 @@ final class VentaFormato {
         }
 
         return stock + sinCaja;
+    }
+
+    /** La forma de pago; si se combinaron varias, una por renglón con su importe. */
+    static String formaPago(VentaDto venta) {
+
+        if (!venta.esPagoCombinado()) {
+            return venta.getFormaPagoDescripcion();
+        }
+
+        return venta.getPagos().stream()
+                .map(p -> p.formaPago().getDescripcion() + ": " + importe(p.importe()))
+                .collect(Collectors.joining("\n"));
+    }
+
+    /** Qué pasa al anular una venta con pago combinado: cada parte se devuelve según su forma de pago. */
+    static String efectosAnulacionCombinada(List<PagoVentaDto> pagos) {
+
+        BigDecimal efectivo = pagos.stream()
+                .filter(p -> p.formaPago() == FormaPago.EFECTIVO)
+                .map(PagoVentaDto::importe)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        String resto = pagos.stream()
+                .filter(p -> p.formaPago() != FormaPago.EFECTIVO)
+                .map(p -> importe(p.importe()) + " (" + p.formaPago().getDescripcion().toLowerCase() + ")")
+                .collect(Collectors.joining(" y "));
+
+        return "Los productos vendidos vuelven al stock."
+                + (efectivo.signum() > 0
+                        ? " Se registrará un egreso de " + importe(efectivo) + " en caja para devolver el efectivo."
+                        : " No se registra ningún movimiento de caja.")
+                + (resto.isEmpty() ? "" : " Si corresponde devolver " + resto + ", hágalo por fuera del sistema.");
     }
 
     /**

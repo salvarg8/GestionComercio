@@ -84,7 +84,7 @@ class VentaDetalleDialog {
         GridPane grid = grilla();
 
         grid.addRow(0, new Label("Fecha:"), new Label(DateUtils.format(venta.getFecha())),
-                new Label("Forma de pago:"), new Label(Objects.toString(venta.getFormaPago(), "")));
+                new Label("Forma de pago:"), new Label(VentaFormato.formaPago(venta)));
         grid.addRow(1, new Label("Cliente:"), new Label(Objects.toString(venta.getClienteNombre(), "")),
                 new Label("Estado:"), VentaFormato.badgeEstado(venta.getEstadoVenta()));
         grid.addRow(2, new Label("Vendedor:"),

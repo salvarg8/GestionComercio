@@ -209,19 +209,23 @@ public interface VentaRepository extends JpaRepository<Venta, Long> {
             @Param("desde") LocalDateTime desde,
             @Param("hasta") LocalDateTime hasta);
 
-    /** Ventas de cada forma de pago usada, de mayor a menor importe. */
+    /**
+     * Lo cobrado con cada forma de pago usada, de mayor a menor importe. Una
+     * venta con pago combinado cuenta en cada una de las que usó.
+     */
     @Query("""
             select new org.gestionComercio.dto.reporte.VentasPorFormaPago(
-                     v.formaPago,
-                     count(v),
-                     sum(v.total))
-            from Venta v
+                     p.formaPago,
+                     count(distinct v),
+                     sum(p.importe))
+            from PagoVenta p
+              join p.venta v
             where (cast(:desde as LocalDateTime) is null or v.fecha >= :desde)
               and (cast(:hasta as LocalDateTime) is null or v.fecha <= :hasta)
               and v.estadoVenta not in (org.gestionComercio.enums.EstadoVenta.ANULADA,
                                         org.gestionComercio.enums.EstadoVenta.CANCELADA)
-            group by v.formaPago
-            order by sum(v.total) desc, v.formaPago
+            group by p.formaPago
+            order by sum(p.importe) desc, p.formaPago
             """)
     List<VentasPorFormaPago> totalizarPorFormaPago(
             @Param("desde") LocalDateTime desde,

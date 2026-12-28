@@ -195,6 +195,26 @@ class ReporteServiceIntegrationTest {
     }
 
     @Test
+    @DisplayName("Ventas por forma de pago: una venta combinada reparte su importe y en el total cuenta una vez")
+    void ventasPorFormaPagoCombinada() {
+        Producto yerba = producto("Yerba", "100", "150", "0", true);
+        venta(ana, dia1.atTime(10, 0), FormaPago.EFECTIVO, "0", EstadoVenta.PAGADA, renglon(yerba, "1", "200"));
+        venta(ana, dia1.atTime(11, 0), null, "0", EstadoVenta.PAGADA, renglon(yerba, "3", "200"));
+        flush();
+
+        Reporte reporte = reporteService.generar(TipoReporte.VENTAS_POR_FORMA_PAGO, dia1, dia2);
+
+        assertThat(reporte.filas()).hasSize(2);
+        assertThat(reporte.filas().get(0).subList(0, 2))
+                .containsExactly(FormaPago.TARJETA_DEBITO.getDescripcion(), 1L);
+        assertImporte(reporte.filas().get(0).get(2), "500");
+        assertThat(reporte.filas().get(1).subList(0, 2)).containsExactly(FormaPago.EFECTIVO.getDescripcion(), 2L);
+        assertImporte(reporte.filas().get(1).get(2), "300");
+        assertThat(reporte.totales().get(1)).isEqualTo(2L);
+        assertImporte(reporte.totales().get(2), "800");
+    }
+
+    @Test
     @DisplayName("Ventas por usuario: lo vendido por cada vendedor y su promedio por venta")
     void ventasPorUsuario() {
         cargarVentas();
@@ -541,6 +561,14 @@ class ReporteServiceIntegrationTest {
 
         venta.setSubtotal(subtotal);
         venta.setTotal(subtotal.subtract(venta.getDescuento()));
+
+        if (formaPago == null) {
+            // Combinada: 100 en efectivo y el resto con tarjeta.
+            venta.agregarPago(FormaPago.EFECTIVO, new BigDecimal("100"));
+            venta.agregarPago(FormaPago.TARJETA_DEBITO, venta.getTotal().subtract(new BigDecimal("100")));
+        } else {
+            venta.agregarPago(formaPago, venta.getTotal());
+        }
 
         if (estado == EstadoVenta.ANULADA) {
             venta.setFechaAnulacion(fecha.plusMinutes(5));

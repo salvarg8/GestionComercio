@@ -103,12 +103,13 @@ class AnularVentaDialog {
 
         datos.addRow(0, new Label("Fecha:"), new Label(DateUtils.format(venta.getFecha())));
         datos.addRow(1, new Label("Cliente:"), new Label(Objects.toString(venta.getClienteNombre(), "")));
-        datos.addRow(2, new Label("Forma de pago:"), new Label(Objects.toString(venta.getFormaPago(), "")
+        datos.addRow(2, new Label("Forma de pago:"), new Label(VentaFormato.formaPago(venta)
                 + (venta.getCobroQr() == null ? "" : " (cobro con QR)")));
         datos.addRow(3, new Label("Total:"), total);
 
-        Label efectos = new Label(VentaFormato.efectosAnulacion(venta.getFormaPago(), venta.getTotal(),
-                venta.getCobroQr())
+        Label efectos = new Label((venta.esPagoCombinado()
+                ? VentaFormato.efectosAnulacionCombinada(venta.getPagos())
+                : VentaFormato.efectosAnulacion(venta.getFormaPago(), venta.getTotal(), venta.getCobroQr()))
                 + " La venta seguirá en el listado, marcada como anulada. Esta acción no se puede deshacer.");
         efectos.setWrapText(true);
         efectos.setMaxWidth(380);
