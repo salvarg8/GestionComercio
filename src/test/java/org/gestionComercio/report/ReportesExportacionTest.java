@@ -69,6 +69,23 @@ class ReportesExportacionTest {
     }
 
     @Test
+    @DisplayName("El PDF y el Excel explican qué muestra el reporte, completo aunque sea largo")
+    void explicacion() throws Exception {
+
+        String detalle = TipoReporte.GANANCIA_POR_CATEGORIA.getDetalle();
+        Reporte ganancia = new Reporte(TipoReporte.GANANCIA_POR_CATEGORIA, "Almacén", "Hoy", GENERADO,
+                List.of(ColumnaReporte.texto("Categoría"), ColumnaReporte.de("Ganancia", FormatoDato.IMPORTE)),
+                List.of(), null);
+
+        assertThat(textoPdf(ReportePdf.generar(ganancia)).replaceAll("\\s+", " ")).contains(detalle);
+
+        try (Workbook libro = new XSSFWorkbook(new ByteArrayInputStream(ReporteExcel.generar(ganancia)))) {
+            assertThat(libro.getSheetAt(0).getRow(ReporteExcel.FILA_DETALLE).getCell(0).getStringCellValue())
+                    .isEqualTo(detalle);
+        }
+    }
+
+    @Test
     @DisplayName("Un reporte largo continúa en varias páginas")
     void pdfVariasPaginas() throws Exception {
 

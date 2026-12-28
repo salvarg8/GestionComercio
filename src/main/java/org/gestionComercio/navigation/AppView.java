@@ -297,7 +297,9 @@ public enum AppView {
             PermisoCodigo.REPORTE_VENTAS,
             PermisoCodigo.REPORTE_INVENTARIO,
             PermisoCodigo.REPORTE_COMPRAS,
-            PermisoCodigo.REPORTE_CAJA
+            PermisoCodigo.REPORTE_CAJA,
+            PermisoCodigo.REPORTE_GANANCIA,
+            PermisoCodigo.REPORTE_CUENTA_CORRIENTE
     ),
 
     /** Se ve con EMPRESA_VER; sin EMPRESA_EDITAR el formulario es de sólo lectura. */

@@ -7,8 +7,10 @@ import org.gestionComercio.dto.reporte.ColumnaReporte;
 import org.gestionComercio.dto.reporte.ComprasPorProveedor;
 import org.gestionComercio.dto.reporte.DeudorCuentaCorriente;
 import org.gestionComercio.dto.reporte.FormatoDato;
+import org.gestionComercio.dto.reporte.Ganancia;
 import org.gestionComercio.dto.reporte.ProductoValorizado;
 import org.gestionComercio.dto.reporte.ProductoVendido;
+import org.gestionComercio.dto.reporte.RenglonVendido;
 import org.gestionComercio.dto.reporte.Reporte;
 import org.gestionComercio.dto.reporte.VentasPorDia;
 import org.gestionComercio.dto.reporte.VentasPorFormaPago;
@@ -100,6 +102,8 @@ public class ReporteServiceImpl implements ReporteService {
             case VENTAS_POR_FORMA_PAGO -> ventasPorFormaPago(inicio, fin);
             case VENTAS_POR_USUARIO -> ventasPorUsuario(inicio, fin);
             case PRODUCTOS_MAS_VENDIDOS -> productosMasVendidos(inicio, fin);
+            case GANANCIA_POR_PRODUCTO -> gananciaPorProducto(inicio, fin);
+            case GANANCIA_POR_CATEGORIA -> gananciaPorCategoria(inicio, fin);
             case VALORIZACION_INVENTARIO -> valorizacionInventario();
             case STOCK_BAJO -> stockBajo();
             case COMPRAS_POR_PROVEEDOR -> comprasPorProveedor(inicio, fin);
@@ -217,6 +221,67 @@ public class ReporteServiceImpl implements ReporteService {
                         de("Importe", FormatoDato.IMPORTE)),
                 filas,
                 fila(null, TOTAL, cantidadDe(productos.size(), "producto", "productos"), null, null, importe));
+    }
+
+    // ------------------------------------------------------------------
+    // Ganancia
+    // ------------------------------------------------------------------
+
+    private record ProductoDelReporte(String codigo, String nombre) {
+    }
+
+    private Contenido gananciaPorProducto(LocalDateTime desde, LocalDateTime hasta) {
+
+        Map<ProductoDelReporte, Ganancia> productos = Ganancia.agrupar(
+                detalleVentaRepository.renglonesVendidos(desde, hasta),
+                r -> new ProductoDelReporte(r.codigo(), r.producto()));
+
+        List<List<Object>> filas = new ArrayList<>();
+        Ganancia total = Ganancia.CERO;
+
+        for (Map.Entry<ProductoDelReporte, Ganancia> producto : Ganancia.ordenar(productos)) {
+            Ganancia g = producto.getValue();
+            filas.add(fila(producto.getKey().codigo(), producto.getKey().nombre(),
+                    g.ventas(), g.costo(), g.ganancia(), g.margen(), g.sinCosto()));
+            total = total.mas(g);
+        }
+
+        return new Contenido(
+                List.of(texto("Código"),
+                        texto("Producto"),
+                        de("Ventas", FormatoDato.IMPORTE),
+                        de("Costo", FormatoDato.IMPORTE),
+                        de("Ganancia", FormatoDato.IMPORTE),
+                        de("Margen", FormatoDato.PORCENTAJE),
+                        de("Vendido sin costo", FormatoDato.IMPORTE)),
+                filas,
+                fila(TOTAL, cantidadDe(productos.size(), "producto", "productos"),
+                        total.ventas(), total.costo(), total.ganancia(), total.margen(), total.sinCosto()));
+    }
+
+    private Contenido gananciaPorCategoria(LocalDateTime desde, LocalDateTime hasta) {
+
+        Map<String, Ganancia> categorias = Ganancia.agrupar(
+                detalleVentaRepository.renglonesVendidos(desde, hasta), RenglonVendido::categoria);
+
+        List<List<Object>> filas = new ArrayList<>();
+        Ganancia total = Ganancia.CERO;
+
+        for (Map.Entry<String, Ganancia> categoria : Ganancia.ordenar(categorias)) {
+            Ganancia g = categoria.getValue();
+            filas.add(fila(categoria.getKey(), g.ventas(), g.costo(), g.ganancia(), g.margen(), g.sinCosto()));
+            total = total.mas(g);
+        }
+
+        return new Contenido(
+                List.of(texto("Categoría"),
+                        de("Ventas", FormatoDato.IMPORTE),
+                        de("Costo", FormatoDato.IMPORTE),
+                        de("Ganancia", FormatoDato.IMPORTE),
+                        de("Margen", FormatoDato.PORCENTAJE),
+                        de("Vendido sin costo", FormatoDato.IMPORTE)),
+                filas,
+                fila(TOTAL, total.ventas(), total.costo(), total.ganancia(), total.margen(), total.sinCosto()));
     }
 
     // ------------------------------------------------------------------

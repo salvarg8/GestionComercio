@@ -126,6 +126,7 @@ public enum PermisoCodigo {
     REPORTE_INVENTARIO("Reportes", "Reportes de valorización del inventario y de productos con stock bajo o sin stock"),
     REPORTE_COMPRAS("Reportes", "Reporte de compras por proveedor"),
     REPORTE_CAJA("Reportes", "Reporte de movimientos de caja de todos los usuarios"),
+    REPORTE_GANANCIA("Reportes", "Reportes de ganancia por producto y por categoría (muestran los costos)"),
     REPORTE_CUENTA_CORRIENTE("Reportes", "Reporte de deudores de cuenta corriente y antigüedad de la deuda"),
 
     // Copias de seguridad

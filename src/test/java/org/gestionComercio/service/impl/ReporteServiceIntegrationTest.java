@@ -233,6 +233,78 @@ class ReporteServiceIntegrationTest {
         assertImporte(reporte.totales().get(5), "1900");
     }
 
+    /**
+     * Yerba y queso, de categorías distintas y con un costo distinto del precio
+     * de compra actual: 600 + 500 − 100 de descuento general. Aparte, una yerba
+     * sin costo registrado y ventas que no cuentan.
+     */
+    private void cargarVentasConCosto() {
+        Producto yerba = producto("Yerba", "100", "999", "0", true);
+        Producto queso = producto("Queso", "100", "999", "0", true);
+        Categoria fiambres = Categoria.builder().nombre("Fiambres " + sufijo).build();
+        entityManager.persist(fiambres);
+        queso.setCategoria(fiambres);
+
+        venta(ana, dia1.atTime(10, 0), FormaPago.EFECTIVO, "100", EstadoVenta.PAGADA,
+                renglon(yerba, "3", "200", "150"), renglon(queso, "0.5", "1000", "400"));
+        venta(beto, dia2.atTime(23, 59, 59), FormaPago.EFECTIVO, "0", EstadoVenta.PAGADA,
+                renglon(yerba, "1", "200"));
+        venta(ana, dia1.atTime(12, 0), FormaPago.EFECTIVO, "0", EstadoVenta.ANULADA,
+                renglon(yerba, "40", "200", "1"));
+        venta(beto, dia1.atTime(13, 0), FormaPago.EFECTIVO, "0", EstadoVenta.CANCELADA,
+                renglon(queso, "10", "700", "1"));
+        venta(ana, dia2.plusDays(1).atStartOfDay(), FormaPago.EFECTIVO, "0", EstadoVenta.PAGADA,
+                renglon(yerba, "99", "200", "1"));
+        flush();
+    }
+
+    private static void assertGanancia(List<Object> celdas, String... esperados) {
+        assertThat(celdas).hasSize(esperados.length);
+        for (int i = 0; i < esperados.length; i++) {
+            assertImporte(celdas.get(i), esperados[i]);
+        }
+    }
+
+    @Test
+    @DisplayName("Ganancia por producto: con el costo de cada venta, el descuento repartido y lo vendido sin costo aparte")
+    void gananciaPorProducto() {
+        cargarVentasConCosto();
+
+        Reporte reporte = reporteService.generar(TipoReporte.GANANCIA_POR_PRODUCTO, dia1, dia2);
+
+        assertThat(reporte.filas()).hasSize(2);
+        assertThat(reporte.filas().get(0).subList(0, 2)).containsExactly("Queso" + sufijo, "Queso " + sufijo);
+        assertGanancia(reporte.filas().get(0).subList(2, 7), "454.55", "200", "254.55", "0.56", "0");
+        assertThat(reporte.filas().get(1).subList(0, 2)).containsExactly("Yerba" + sufijo, "Yerba " + sufijo);
+        assertGanancia(reporte.filas().get(1).subList(2, 7), "545.45", "450", "95.45", "0.175", "200");
+        assertGanancia(reporte.totales().subList(2, 7), "1000", "650", "350", "0.35", "200");
+    }
+
+    @Test
+    @DisplayName("Ganancia por categoría: los mismos totales que por producto")
+    void gananciaPorCategoria() {
+        cargarVentasConCosto();
+
+        Reporte reporte = reporteService.generar(TipoReporte.GANANCIA_POR_CATEGORIA, dia1, dia2);
+
+        assertThat(reporte.filas()).hasSize(2);
+        assertThat(reporte.filas().get(0).get(0)).isEqualTo("Fiambres " + sufijo);
+        assertGanancia(reporte.filas().get(0).subList(1, 6), "454.55", "200", "254.55", "0.56", "0");
+        assertThat(reporte.filas().get(1).get(0)).isEqualTo("Categoria " + sufijo);
+        assertGanancia(reporte.totales().subList(1, 6), "1000", "650", "350", "0.35", "200");
+    }
+
+    @Test
+    @DisplayName("Los reportes de ganancia exigen su permiso: el de ventas no alcanza")
+    void gananciaRequierePermiso() {
+        sesionUsuario.iniciarSesion(ana, EnumSet.of(PermisoCodigo.REPORTE_VENTAS));
+
+        assertThat(reporteService.disponibles())
+                .doesNotContain(TipoReporte.GANANCIA_POR_PRODUCTO, TipoReporte.GANANCIA_POR_CATEGORIA);
+        assertThatThrownBy(() -> reporteService.generar(TipoReporte.GANANCIA_POR_PRODUCTO, dia1, dia2))
+                .isInstanceOf(BusinessException.class);
+    }
+
     @Test
     @DisplayName("Un período sin ventas devuelve el reporte vacío con totales en cero")
     void periodoSinVentas() {
@@ -430,11 +502,15 @@ class ReporteServiceIntegrationTest {
         return producto;
     }
 
-    private record Renglon(Producto producto, BigDecimal cantidad, BigDecimal precio) {
+    private record Renglon(Producto producto, BigDecimal cantidad, BigDecimal precio, BigDecimal costo) {
+    }
+
+    private static Renglon renglon(Producto producto, String cantidad, String precio, String costo) {
+        return new Renglon(producto, new BigDecimal(cantidad), new BigDecimal(precio), new BigDecimal(costo));
     }
 
     private static Renglon renglon(Producto producto, String cantidad, String precio) {
-        return new Renglon(producto, new BigDecimal(cantidad), new BigDecimal(precio));
+        return new Renglon(producto, new BigDecimal(cantidad), new BigDecimal(precio), null);
     }
 
     private void venta(Usuario vendedor, LocalDateTime fecha, FormaPago formaPago, String descuento,
@@ -458,6 +534,7 @@ class ReporteServiceIntegrationTest {
             venta.getDetalles().add(DetalleVenta.builder()
                     .venta(venta).producto(renglon.producto())
                     .cantidad(renglon.cantidad()).precioUnitario(renglon.precio()).subtotal(importe)
+                    .costoUnitario(renglon.costo())
                     .build());
             subtotal = subtotal.add(importe);
         }

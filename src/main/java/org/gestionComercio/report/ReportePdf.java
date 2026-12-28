@@ -16,13 +16,14 @@ import java.awt.Color;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 
 /**
- * Un {@link Reporte} en PDF: encabezado con la empresa, el título y el
- * período; la tabla, que continúa en las páginas siguientes repitiendo los
+ * Un {@link Reporte} en PDF: encabezado con la empresa, el título, el
+ * período y la explicación de qué muestra; la tabla, que continúa en las páginas siguientes repitiendo los
  * títulos de las columnas; la fila de totales y el número de página.
  *
  * <p>Cada columna toma el ancho de su texto más largo. Va en A4 vertical, o
@@ -266,7 +267,36 @@ public final class ReportePdf {
         String generado = "Generado el " + DateUtils.format(reporte.generado());
         escribirDerecha(generado, pagina.getWidth() - MARGEN, y - 10, normal, 9, GRIS);
 
-        y -= 22;
+        y -= 18;
+
+        for (String renglon : enRenglones(reporte.tipo().getDetalle(), pagina.getWidth() - 2 * MARGEN)) {
+            escribir(renglon, MARGEN, y - 8, normal, TAMANIO, GRIS);
+            y -= 11;
+        }
+
+        y -= 6;
+    }
+
+    /** Parte el texto en renglones que entran en el ancho, sin cortar palabras. */
+    private List<String> enRenglones(String texto, float anchoMaximo) throws IOException {
+
+        List<String> renglones = new ArrayList<>();
+        String actual = "";
+
+        for (String palabra : ComprobanteVentaPdf.limpiar(normal, texto).split(" ")) {
+
+            String conPalabra = actual.isEmpty() ? palabra : actual + " " + palabra;
+
+            if (!actual.isEmpty() && ancho(conPalabra, normal, TAMANIO) > anchoMaximo) {
+                renglones.add(actual);
+                actual = palabra;
+            } else {
+                actual = conPalabra;
+            }
+        }
+
+        renglones.add(actual);
+        return renglones;
     }
 
     private void titulosDeColumnas() throws IOException {

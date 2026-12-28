@@ -35,6 +35,16 @@ public enum TipoReporte implements Descriptible {
                     + "ni canceladas.",
             PermisoCodigo.REPORTE_VENTAS, true),
 
+    GANANCIA_POR_PRODUCTO(
+            "Ganancia por producto",
+            Textos.GANANCIA,
+            PermisoCodigo.REPORTE_GANANCIA, true),
+
+    GANANCIA_POR_CATEGORIA(
+            "Ganancia por categoría",
+            Textos.GANANCIA,
+            PermisoCodigo.REPORTE_GANANCIA, true),
+
     VALORIZACION_INVENTARIO(
             "Valorización del inventario",
             "Stock actual de los productos activos que manejan stock, multiplicado por su precio de compra. "
@@ -62,6 +72,19 @@ public enum TipoReporte implements Descriptible {
                     + "se cuenta desde la venta más vieja que el cliente todavía no terminó de pagar. Los "
                     + "clientes al día o con saldo a favor no aparecen.",
             PermisoCodigo.REPORTE_CUENTA_CORRIENTE, false);
+
+    /** Aparte, porque un enum no puede usar sus propias constantes al crear los valores. */
+    private static final class Textos {
+
+        private static final String GANANCIA = "Lo cobrado menos el costo de cada producto al momento de venderlo. "
+                + "El descuento general de cada venta se reparte entre sus productos. El IVA no se separa: el "
+                + "precio de venta y el de compra se comparan como están cargados, así que conviene cargar los "
+                + "dos con IVA o los dos sin IVA. Lo vendido sin costo registrado se informa en su columna y no "
+                + "suma ganancia. No incluye ventas anuladas ni canceladas.";
+
+        private Textos() {
+        }
+    }
 
     private final String descripcion;
 
