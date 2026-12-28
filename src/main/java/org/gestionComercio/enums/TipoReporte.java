@@ -57,6 +57,13 @@ public enum TipoReporte implements Descriptible {
             Textos.GANANCIA,
             PermisoCodigo.REPORTE_GANANCIA, true),
 
+    LIBRO_IVA_VENTAS(
+            "Libro IVA ventas",
+            "Facturas y notas de crédito electrónicas autorizadas por ARCA en el período, según la fecha del "
+                    + "comprobante y con los importes informados a ARCA. Las notas de crédito restan. No incluye "
+                    + "tickets, remitos, comprobantes sin CAE ni los de prueba (homologación).",
+            PermisoCodigo.REPORTE_LIBRO_IVA, true),
+
     VALORIZACION_INVENTARIO(
             "Valorización del inventario",
             "Stock actual de los productos activos que manejan stock, multiplicado por su precio de compra. "

@@ -3,15 +3,18 @@ package org.gestionComercio.service.impl;
 import jakarta.persistence.EntityManager;
 import org.gestionComercio.config.AuditorProvider;
 import org.gestionComercio.config.JpaAuditingConfig;
+import org.gestionComercio.dto.reporte.ColumnaReporte;
 import org.gestionComercio.dto.reporte.Reporte;
 import org.gestionComercio.entity.Caja;
 import org.gestionComercio.entity.Categoria;
 import org.gestionComercio.entity.Cliente;
 import org.gestionComercio.entity.Compra;
+import org.gestionComercio.entity.ComprobanteArca;
 import org.gestionComercio.entity.DetalleDevolucion;
 import org.gestionComercio.entity.DetalleVenta;
 import org.gestionComercio.entity.Devolucion;
 import org.gestionComercio.entity.Empresa;
+import org.gestionComercio.entity.IvaComprobanteArca;
 import org.gestionComercio.entity.Marca;
 import org.gestionComercio.entity.MovimientoCaja;
 import org.gestionComercio.entity.MovimientoCuentaCorriente;
@@ -22,9 +25,11 @@ import org.gestionComercio.entity.ReintegroDevolucion;
 import org.gestionComercio.entity.Rol;
 import org.gestionComercio.entity.Usuario;
 import org.gestionComercio.entity.Venta;
+import org.gestionComercio.enums.AmbienteArca;
 import org.gestionComercio.enums.CondicionIVA;
 import org.gestionComercio.enums.EstadoCaja;
 import org.gestionComercio.enums.EstadoCompra;
+import org.gestionComercio.enums.EstadoComprobanteArca;
 import org.gestionComercio.enums.EstadoVenta;
 import org.gestionComercio.enums.FormaPago;
 import org.gestionComercio.enums.PermisoCodigo;
@@ -50,6 +55,7 @@ import org.springframework.context.annotation.Import;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
@@ -405,6 +411,96 @@ class ReporteServiceIntegrationTest {
         assertThat(reporte.filas()).isEmpty();
         assertThat(reporte.totales().get(1)).isEqualTo(0L);
         assertImporte(reporte.totales().get(4), "0");
+    }
+
+    // ------------------------------------------------------------------
+    // Libro IVA
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("Libro IVA: sólo autorizados en producción, por fecha del comprobante; las notas de crédito restan")
+    void libroIvaVentas() {
+        ComprobanteArca facturaA = comprobante(TipoComprobante.FACTURA_A, EstadoComprobanteArca.AUTORIZADO,
+                AmbienteArca.PRODUCCION, dia1,
+                "1331.00", "1100.00", "231.00", "0", new IvaComprobanteArca(5, bd("1100.00"), bd("231.00")));
+        comprobante(TipoComprobante.FACTURA_B, EstadoComprobanteArca.AUTORIZADO, AmbienteArca.PRODUCCION, dia2,
+                "281.50", "200.00", "31.50", "50.00", new IvaComprobanteArca(4, bd("100.00"), bd("10.50")),
+                new IvaComprobanteArca(5, bd("100.00"), bd("21.00")));
+        asociada = facturaA;
+        comprobante(TipoComprobante.NOTA_CREDITO_A, EstadoComprobanteArca.AUTORIZADO, AmbienteArca.PRODUCCION, dia2,
+                "121.00", "100.00", "21.00", "0", new IvaComprobanteArca(5, bd("100.00"), bd("21.00")));
+        asociada = null;
+        // Afuera: de prueba, de otro período, sin CAE y cancelado.
+        comprobante(TipoComprobante.FACTURA_B, EstadoComprobanteArca.AUTORIZADO, AmbienteArca.HOMOLOGACION, dia1,
+                "9000", "9000", "0", "0");
+        comprobante(TipoComprobante.FACTURA_B, EstadoComprobanteArca.AUTORIZADO, AmbienteArca.PRODUCCION,
+                dia2.plusDays(1), "9000", "9000", "0", "0");
+        comprobante(TipoComprobante.FACTURA_B, EstadoComprobanteArca.RECHAZADO, AmbienteArca.PRODUCCION, dia1,
+                "9000", "9000", "0", "0");
+        comprobante(TipoComprobante.FACTURA_B, EstadoComprobanteArca.ENVIADO, AmbienteArca.PRODUCCION, dia2,
+                "9000", "9000", "0", "0");
+        comprobante(TipoComprobante.FACTURA_B, EstadoComprobanteArca.CANCELADO, AmbienteArca.PRODUCCION, dia2,
+                "9000", "9000", "0", "0");
+        comprobante(TipoComprobante.FACTURA_B, EstadoComprobanteArca.PENDIENTE, AmbienteArca.HOMOLOGACION, dia2,
+                "9000", "9000", "0", "0");
+        flush();
+
+        Reporte reporte = reporteService.generar(TipoReporte.LIBRO_IVA_VENTAS, dia1, dia2);
+
+        assertThat(reporte.columnas()).extracting(ColumnaReporte::titulo).endsWith(
+                "Condición IVA", "Neto 10.5%", "IVA 10.5%", "Neto 21%", "IVA 21%", "Exento", "Total");
+        assertThat(reporte.filas()).extracting(f -> f.get(1))
+                .containsExactlyInAnyOrder("Factura A", "Factura B", "Nota de crédito A");
+        assertImportes(reporte.totales(), "100.00", "10.50", "1100.00", "231.00", "50.00", "1491.50");
+        assertThat(reporte.aviso()).contains("Hay 2 comprobantes del período sin CAE");
+        assertThat(reporte.empresa()).contains("CUIT");
+        assertThat(reporteService.generar(TipoReporte.LIBRO_IVA_VENTAS, dia1.minusDays(1), dia1.minusDays(1)).aviso())
+                .isNull();
+    }
+
+    @Test
+    @DisplayName("Libro IVA: una factura que nunca se envió cuenta como pendiente el día en que se creó")
+    void libroIvaPendienteSinFecha() {
+        comprobante(TipoComprobante.FACTURA_B, EstadoComprobanteArca.PENDIENTE, AmbienteArca.PRODUCCION, null,
+                null, null, null, null);
+        flush();
+
+        LocalDate hoy = LocalDate.now();
+        assertThat(reporteService.generar(TipoReporte.LIBRO_IVA_VENTAS, hoy, hoy).aviso())
+                .contains("Hay 1 comprobante del período sin CAE");
+    }
+
+    /** La factura de la próxima nota de crédito. */
+    private ComprobanteArca asociada;
+
+    private ComprobanteArca comprobante(TipoComprobante tipo, EstadoComprobanteArca estado, AmbienteArca ambiente,
+                             LocalDate fecha, String total, String neto, String iva, String exento,
+                             IvaComprobanteArca... alicuotas) {
+        Venta venta = asociada != null ? asociada.getVenta()
+                : venta(ana, dia1.atTime(10, 0), FormaPago.EFECTIVO, "0", EstadoVenta.PAGADA);
+        ComprobanteArca comprobante = ComprobanteArca.builder()
+                .venta(venta).comprobanteAsociado(asociada).tipoComprobante(tipo).estado(estado).ambiente(ambiente)
+                .cuitEmisor("30712345671").puntoVenta(3)
+                .numero(estado == EstadoComprobanteArca.AUTORIZADO || estado == EstadoComprobanteArca.ENVIADO
+                        ? SECUENCIA.incrementAndGet() : null)
+                .cae(estado == EstadoComprobanteArca.AUTORIZADO ? "71234567890123" : null)
+                .vencimientoCae(estado == EstadoComprobanteArca.AUTORIZADO ? fecha.plusDays(10) : null)
+                .fecha(fecha).docTipo(99).docNro(0L).condicionIvaReceptor(5)
+                .importeTotal(bd(total)).importeNeto(bd(neto)).importeIva(bd(iva)).importeExento(bd(exento))
+                .alicuotas(new ArrayList<>(List.of(alicuotas)))
+                .build();
+        entityManager.persist(comprobante);
+        return comprobante;
+    }
+
+    private static BigDecimal bd(String valor) {
+        return valor == null ? null : new BigDecimal(valor);
+    }
+
+    private static void assertImportes(List<Object> fila, String... importes) {
+        for (int i = 0; i < importes.length; i++) {
+            assertImporte(fila.get(LibroIvaVentas.PRIMER_IMPORTE + i), importes[i]);
+        }
     }
 
     // ------------------------------------------------------------------

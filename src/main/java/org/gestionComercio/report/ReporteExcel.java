@@ -123,7 +123,8 @@ public final class ReporteExcel {
     /** La explicación ocupa el ancho de la tabla, en los renglones que haga falta. */
     private void escribirDetalle(Sheet hoja) {
 
-        String detalle = reporte.tipo().getDetalle();
+        String detalle = (reporte.aviso() == null ? "" : "ATENCIÓN: " + reporte.aviso() + " ")
+                + reporte.tipo().getDetalle();
         int columnas = reporte.columnas().size();
         int caracteres = 0;
 

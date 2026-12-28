@@ -152,6 +152,7 @@ public enum PermisoCodigo {
     REPORTE_CAJA("Reportes", "Reporte de movimientos de caja de todos los usuarios"),
     REPORTE_GANANCIA("Reportes", "Reportes de ganancia por producto y por categoría (muestran los costos)"),
     REPORTE_CUENTA_CORRIENTE("Reportes", "Reporte de deudores de cuenta corriente y antigüedad de la deuda"),
+    REPORTE_LIBRO_IVA("Reportes", "Libro IVA ventas: comprobantes electrónicos autorizados, para el contador"),
     REPORTE_CUENTA_PROVEEDOR("Reportes", "Reporte de deuda con proveedores, vencida y por vencer"),
 
     // Copias de seguridad

@@ -75,6 +75,14 @@
                    styleClass="form-hint"
                    wrapText="true"/>
 
+            <!-- Sólo si hay algo que saber antes de usar el reporte (por ejemplo, comprobantes sin CAE) -->
+            <Label fx:id="lblAviso"
+                   styleClass="form-warning"
+                   maxWidth="Infinity"
+                   wrapText="true"
+                   visible="false"
+                   managed="false"/>
+
         </VBox>
 
     </top>

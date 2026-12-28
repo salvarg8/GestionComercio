@@ -269,6 +269,13 @@ public final class ReportePdf {
 
         y -= 18;
 
+        if (reporte.aviso() != null) {
+            for (String renglon : enRenglones(reporte.aviso(), pagina.getWidth() - 2 * MARGEN)) {
+                escribir(renglon, MARGEN, y - 8, negrita, TAMANIO, Color.BLACK);
+                y -= 11;
+            }
+        }
+
         for (String renglon : enRenglones(reporte.tipo().getDetalle(), pagina.getWidth() - 2 * MARGEN)) {
             escribir(renglon, MARGEN, y - 8, normal, TAMANIO, GRIS);
             y -= 11;

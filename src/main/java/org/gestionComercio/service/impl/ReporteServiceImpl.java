@@ -23,6 +23,7 @@ import org.gestionComercio.entity.MovimientoProveedor;
 import org.gestionComercio.entity.Proveedor;
 import org.gestionComercio.entity.ReintegroDevolucion;
 import org.gestionComercio.entity.Usuario;
+import org.gestionComercio.enums.EstadoComprobanteArca;
 import org.gestionComercio.enums.FiltroStock;
 import org.gestionComercio.enums.FormaPago;
 import org.gestionComercio.enums.SituacionStock;
@@ -31,6 +32,7 @@ import org.gestionComercio.exception.BusinessException;
 import org.gestionComercio.mapper.ClienteMapper;
 import org.gestionComercio.repository.ClienteRepository;
 import org.gestionComercio.repository.CompraRepository;
+import org.gestionComercio.repository.ComprobanteArcaRepository;
 import org.gestionComercio.repository.DetalleVentaRepository;
 import org.gestionComercio.repository.DevolucionRepository;
 import org.gestionComercio.repository.EmpresaRepository;
@@ -53,6 +55,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -86,6 +89,7 @@ public class ReporteServiceImpl implements ReporteService {
     private final ClienteRepository clienteRepository;
     private final DevolucionRepository devolucionRepository;
     private final MovimientoProveedorRepository movimientoProveedorRepository;
+    private final ComprobanteArcaRepository comprobanteArcaRepository;
     private final ClienteMapper clienteMapper;
     private final SesionUsuario sesionUsuario;
 
@@ -124,6 +128,7 @@ public class ReporteServiceImpl implements ReporteService {
             case PRODUCTOS_MAS_VENDIDOS -> productosMasVendidos(inicio, fin);
             case GANANCIA_POR_PRODUCTO -> gananciaPorProducto(inicio, fin);
             case GANANCIA_POR_CATEGORIA -> gananciaPorCategoria(inicio, fin);
+            case LIBRO_IVA_VENTAS -> libroIvaVentas(desde, hasta);
             case VALORIZACION_INVENTARIO -> valorizacionInventario();
             case STOCK_BAJO -> stockBajo();
             case COMPRAS_POR_PROVEEDOR -> comprasPorProveedor(inicio, fin);
@@ -134,8 +139,10 @@ public class ReporteServiceImpl implements ReporteService {
 
         String filtros = tipo.isUsaFechas() ? periodo(desde, hasta) : "Situación al " + DateUtils.format(ahora);
 
-        return new Reporte(tipo, empresa(), filtros, ahora,
-                contenido.columnas(), contenido.filas(), contenido.totales());
+        String empresa = tipo == TipoReporte.LIBRO_IVA_VENTAS ? empresaConCuit() : empresa();
+
+        return new Reporte(tipo, empresa, filtros, ahora,
+                contenido.columnas(), contenido.filas(), contenido.totales(), contenido.aviso());
     }
 
     // ------------------------------------------------------------------
@@ -656,7 +663,40 @@ public class ReporteServiceImpl implements ReporteService {
     // ------------------------------------------------------------------
 
     /** Columnas, filas y totales de un reporte. */
-    private record Contenido(List<ColumnaReporte> columnas, List<List<Object>> filas, List<Object> totales) {
+    private record Contenido(List<ColumnaReporte> columnas, List<List<Object>> filas, List<Object> totales,
+                             String aviso) {
+
+        private Contenido(List<ColumnaReporte> columnas, List<List<Object>> filas, List<Object> totales) {
+            this(columnas, filas, totales, null);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Libro IVA
+    // ------------------------------------------------------------------
+
+    private Contenido libroIvaVentas(LocalDate desde, LocalDate hasta) {
+
+        LocalDate inicio = desde != null ? desde : LocalDate.of(1900, 1, 1);
+        LocalDate fin = hasta != null ? hasta : LocalDate.of(9999, 12, 31);
+
+        LibroIvaVentas libro = LibroIvaVentas.de(comprobanteArcaRepository.findLibroIva(inicio, fin));
+
+        long sinCae = comprobanteArcaRepository.contarSinCae(
+                Arrays.stream(EstadoComprobanteArca.values()).filter(EstadoComprobanteArca::faltaAutorizar).toList(),
+                inicio, fin);
+
+        String aviso = sinCae == 0 ? null : (sinCae == 1 ? "Hay 1 comprobante del período sin CAE y no está incluido"
+                : "Hay " + sinCae + " comprobantes del período sin CAE y no están incluidos")
+                + ". Resuélvalo antes de entregar el libro: se ve en Ventas, en los comprobantes pendientes de CAE.";
+
+        return new Contenido(libro.columnas(), libro.filas(), libro.totales(), aviso);
+    }
+
+    private String empresaConCuit() {
+        return empresaRepository.findFirstByOrderByIdAsc()
+                .map(empresa -> empresa.getRazonSocial() + " - CUIT " + empresa.getCuit())
+                .orElse("");
     }
 
     private String empresa() {

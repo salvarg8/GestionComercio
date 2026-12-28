@@ -24,6 +24,7 @@ import java.util.Objects;
  * @param columnas columnas, en orden
  * @param filas    filas de datos, cada una con una celda por columna
  * @param totales  fila de totales, o null si el reporte no tiene
+ * @param aviso    algo que hay que saber antes de usar el reporte (por ejemplo, que está incompleto), o null
  */
 public record Reporte(
         TipoReporte tipo,
@@ -32,7 +33,14 @@ public record Reporte(
         LocalDateTime generado,
         List<ColumnaReporte> columnas,
         List<List<Object>> filas,
-        List<Object> totales) {
+        List<Object> totales,
+        String aviso) {
+
+    /** Reporte sin aviso. */
+    public Reporte(TipoReporte tipo, String empresa, String filtros, LocalDateTime generado,
+                   List<ColumnaReporte> columnas, List<List<Object>> filas, List<Object> totales) {
+        this(tipo, empresa, filtros, generado, columnas, filas, totales, null);
+    }
 
     public Reporte {
 
