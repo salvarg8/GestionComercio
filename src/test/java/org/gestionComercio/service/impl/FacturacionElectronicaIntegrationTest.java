@@ -120,6 +120,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         VentaServiceImpl.class,
         AutorizadorEncargado.class,
         AuthenticationServiceImpl.class,
+        IntentosIngreso.class,
         BCryptPasswordService.class,
         LibroCuentaCorriente.class,
         ControlEfectivoCaja.class,

@@ -29,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 })
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({PostgresTestcontainersConfig.class, DataInitializer.class, BCryptPasswordService.class,
-        AuthenticationServiceImpl.class, SesionUsuario.class, JpaAuditingConfig.class, AuditorProvider.class})
+        AuthenticationServiceImpl.class, IntentosIngreso.class, SesionUsuario.class, JpaAuditingConfig.class, AuditorProvider.class})
 class CambioPasswordIntegrationTest {
 
     @Autowired

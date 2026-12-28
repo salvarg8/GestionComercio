@@ -14,10 +14,14 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.Duration;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -28,6 +32,9 @@ class AuthenticationServiceImplTest {
 
     @Mock
     private PasswordService passwordService;
+
+    @Mock
+    private IntentosIngreso intentosIngreso;
 
     @InjectMocks
     private AuthenticationServiceImpl authenticationService;
@@ -79,7 +86,9 @@ class AuthenticationServiceImplTest {
 
         Usuario usuario = new Usuario();
         usuario.setUsuario(username);
+        usuario.setPassword("HASH");
         usuario.setEstadoUsuario(EstadoUsuario.INACTIVO); // Estado inactivo
+        when(passwordService.matches(password, "HASH")).thenReturn(true);
 
         when(usuarioRepository.findByUsuario(username)).thenReturn(Optional.of(usuario));
 
@@ -112,6 +121,50 @@ class AuthenticationServiceImplTest {
         // Assert
         assertNotNull(result);
         assertEquals(username, result.getUsuario());
+    }
+
+    private String mensajeAlIngresar(String username, String password) {
+        return assertThrows(AuthenticationException.class,
+                () -> authenticationService.authenticate(username, password)).getMessage();
+    }
+
+    @Test
+    @DisplayName("con la contraseña incorrecta, inexistente, inactivo y activo reciben el mismo mensaje")
+    void noRevelaSiElUsuarioExiste() {
+        usuarioActivo(false);
+        String activo = mensajeAlIngresar("u", "mal");
+        usuarioActivo(false).setEstadoUsuario(EstadoUsuario.INACTIVO);
+        String inactivo = mensajeAlIngresar("u", "mal");
+
+        assertEquals(activo, inactivo);
+        assertEquals(activo, mensajeAlIngresar("nadie", "mal"));
+        verify(intentosIngreso, times(2)).registrarFallido("u");
+        verify(intentosIngreso).registrarFallido("nadie");
+    }
+
+    @Test
+    @DisplayName("bloqueado se rechaza aunque la contraseña sea correcta, e indica cuánto falta")
+    void bloqueado() {
+        usuarioActivo(false);
+        when(intentosIngreso.bloqueo("u")).thenReturn(Optional.of(Duration.ofSeconds(181)));
+        assertTrue(mensajeAlIngresar("u", "actual1").contains("Espere 4 minutos"));
+
+        when(intentosIngreso.bloqueo("u")).thenReturn(Optional.of(Duration.ofSeconds(20)));
+        assertTrue(mensajeAlIngresar("u", "actual1").contains("Espere un minuto"));
+
+        verify(intentosIngreso, never()).registrarFallido("u");
+        verify(intentosIngreso, never()).reiniciar("u");
+    }
+
+    @Test
+    @DisplayName("el intento que llega al límite ya informa el bloqueo; un ingreso correcto reinicia la cuenta")
+    void llegaAlLimite() {
+        usuarioActivo(false);
+        when(intentosIngreso.registrarFallido("u")).thenReturn(Optional.of(Duration.ofMinutes(5)));
+        assertTrue(mensajeAlIngresar("u", "mal").contains("Espere 5 minutos"));
+
+        authenticationService.authenticate("u", "actual1");
+        verify(intentosIngreso).reiniciar("u");
     }
 
     private Usuario usuarioActivo(boolean debeCambiar) {
