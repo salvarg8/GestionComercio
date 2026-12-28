@@ -28,6 +28,7 @@ import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.LicenciaService;
 import org.gestionComercio.service.LogoutService;
 import org.gestionComercio.service.impl.mercadopago.RecuperacionCobrosQr;
+import org.gestionComercio.version.ControlVersion;
 import org.springframework.context.annotation.Scope;
 import org.springframework.stereotype.Component;
 
@@ -46,6 +47,7 @@ public class DashboardController extends AbstractController {
     private final CambiosLicencia cambiosLicencia;
     private final RecuperacionCobrosQr recuperacionCobrosQr;
     private final ManualUsuario manualUsuario;
+    private final ControlVersion controlVersion;
 
     /** Referencia fuerte: se registra como WeakChangeListener para no retener el dashboard de sesiones anteriores. */
     private final ChangeListener<EstadoLicencia> alCambiarLicencia = (obs, anterior, estado) -> {
@@ -143,6 +145,10 @@ public class DashboardController extends AbstractController {
     @FXML
     private Label lblVersion;
 
+    /** Franja debajo del encabezado: otra PC ya usa una versión más nueva. */
+    @FXML
+    private Label lblActualizar;
+
     @FXML
     private Button btnAyuda;
 
@@ -154,6 +160,10 @@ public class DashboardController extends AbstractController {
         mostrarPerfil();
 
         lblVersion.setText(VersionAplicacion.texto());
+
+        lblActualizar.textProperty().bind(controlVersion.avisoProperty());
+        lblActualizar.visibleProperty().bind(controlVersion.avisoProperty().isNotNull());
+        lblActualizar.managedProperty().bind(lblActualizar.visibleProperty());
 
         mostrarSiTieneAcceso(btnProductos, AppView.PRODUCTO_LIST);
         mostrarSiTieneAcceso(btnPrecios, AppView.ACTUALIZACION_PRECIOS);

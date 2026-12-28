@@ -17,6 +17,7 @@ import org.gestionComercio.navigation.Navigator;
 import org.gestionComercio.navigation.StageManager;
 import org.gestionComercio.util.ImageUtils;
 import org.gestionComercio.util.dialog.Dialogs;
+import org.gestionComercio.version.ControlVersion;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -62,11 +63,13 @@ public class App extends Application {
 
         errorDeArranque = iniciarSpring();
 
-        // Otra PC restaurando la base o un problema de conexión se avisan en start();
+        // Otra PC restaurando la base, un problema de conexión o una base de una versión
+        // más nueva se avisan en start();
         // cualquier otro error corta el arranque como siempre.
         if (errorDeArranque != null
                 && buscarCausa(errorDeArranque, RestauracionEnCursoException.class) == null
-                && mensajeDeConexion(errorDeArranque).isEmpty()) {
+                && mensajeDeConexion(errorDeArranque).isEmpty()
+                && ControlVersion.mensajeSiNoArranca().isEmpty()) {
             throw errorDeArranque instanceof RuntimeException runtime
                     ? runtime
                     : new IllegalStateException(errorDeArranque);
@@ -106,8 +109,17 @@ public class App extends Application {
                 return;
             }
 
+            Optional<String> problemaDeConexion = mensajeDeConexion(errorDeArranque);
+
+            if (problemaDeConexion.isEmpty()) {
+                Dialogs.advertencia("No se puede iniciar la aplicación",
+                        ControlVersion.mensajeSiNoArranca().orElseThrow());
+                Platform.exit();
+                return;
+            }
+
             boolean conectado = ConexionDialog.mostrar(
-                    mensajeDeConexion(errorDeArranque).orElseThrow(),
+                    problemaDeConexion.get(),
                     datosConexion(),
                     entorno.esProduccion(),
                     entorno.archivoConexion(),
@@ -120,6 +132,7 @@ public class App extends Application {
         }
 
         context.getBean(MonitorRestauracion.class).iniciar();
+        context.getBean(ControlVersion.class).iniciar();
 
         StageManager stageManager = context.getBean(StageManager.class);
         Navigator navigator = context.getBean(Navigator.class);
@@ -170,6 +183,7 @@ public class App extends Application {
             return Optional.of(restauracion.getMessage());
         }
         return Optional.of(mensajeDeConexion(error)
+                .or(ControlVersion::mensajeSiNoArranca)
                 .orElse("No se pudo iniciar la aplicación: " + error.getMessage()));
     }
 

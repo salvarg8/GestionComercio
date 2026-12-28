@@ -23,6 +23,8 @@
 
     <top>
 
+        <VBox>
+
         <!-- El título va encima, centrado en todo el ancho (no en el espacio que queda libre) -->
         <StackPane prefHeight="60"
                    minHeight="60"
@@ -88,6 +90,17 @@
                StackPane.alignment="CENTER"/>
 
         </StackPane>
+
+        <!-- Otra PC ya usa una versión más nueva: se ve en todas las pantallas hasta actualizar ésta -->
+        <Label fx:id="lblActualizar"
+               styleClass="form-warning"
+               maxWidth="Infinity"
+               alignment="CENTER"
+               wrapText="true"
+               visible="false"
+               managed="false"/>
+
+        </VBox>
 
     </top>
 
