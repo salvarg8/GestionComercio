@@ -113,6 +113,24 @@ public class VentaDto extends BaseDto {
      */
     private CobroQrDto cobroQr;
 
+    /** Suma de las devoluciones; null en una venta recién registrada. */
+    private BigDecimal importeDevuelto;
+
+    /** Las devoluciones de la venta, de la más vieja a la más nueva. Sólo al pedir una venta, no en los listados. */
+    @Builder.Default
+    private List<DevolucionDto> devoluciones = new ArrayList<>();
+
+    /** @return true si el cliente devolvió algo de esta venta */
+    public boolean tieneDevoluciones() {
+        return devoluciones != null && !devoluciones.isEmpty()
+                || importeDevuelto != null && importeDevuelto.signum() > 0;
+    }
+
+    /** Lo que queda de la venta después de sus devoluciones. */
+    public BigDecimal getTotalNeto() {
+        return total == null || importeDevuelto == null ? total : total.subtract(importeDevuelto);
+    }
+
     /** @return true si se combinaron varias formas de pago */
     public boolean esPagoCombinado() {
         return formaPago == null && pagos != null && pagos.size() > 1;

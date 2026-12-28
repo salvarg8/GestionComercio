@@ -84,6 +84,10 @@ public class VentaValidator implements Validator<VentaDto> {
 
         if (dto.getPagos() == null || dto.getPagos().isEmpty()) {
             ValidationUtils.notNull(dto.getFormaPago(), "formaPago", "Debe seleccionar la forma de pago.", result);
+
+            if (dto.getFormaPago() == FormaPago.CREDITO_DEVOLUCION) {
+                result.addError("formaPago", "Para usar lo devuelto de otra venta, indique el número de la devolución.");
+            }
         }
 
         if (dto.getClienteId() == null) {
@@ -126,6 +130,11 @@ public class VentaValidator implements Validator<VentaDto> {
             if (pago.formaPago() == FormaPago.CUENTA_CORRIENTE) {
                 result.addError(campo + ".formaPago",
                         "La cuenta corriente no se puede combinar con otras formas de pago.");
+            }
+
+            if ((pago.formaPago() == FormaPago.CREDITO_DEVOLUCION) != (pago.devolucionId() != null)) {
+                result.addError(campo + ".devolucionId", "Pago " + (i + 1)
+                        + ": el crédito por devolución debe indicar el número de la devolución.");
             }
 
             if (pago.importe() == null || pago.importe().signum() <= 0) {

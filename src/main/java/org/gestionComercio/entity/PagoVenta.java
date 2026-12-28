@@ -39,4 +39,9 @@ public class PagoVenta extends BaseEntity {
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal importe;
 
+    /** La devolución cuyo crédito se usó; sólo en los pagos con {@link FormaPago#CREDITO_DEVOLUCION}. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "devolucion_id")
+    private Devolucion devolucion;
+
 }

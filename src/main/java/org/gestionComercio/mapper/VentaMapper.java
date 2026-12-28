@@ -59,7 +59,10 @@ public interface VentaMapper {
     @IterableMapping(qualifiedByName = "resumen")
     List<VentaDto> toResumenList(List<Venta> entities);
 
-    PagoVentaDto toPagoDto(PagoVenta entity);
+    default PagoVentaDto toPagoDto(PagoVenta entity) {
+        return entity == null ? null : new PagoVentaDto(entity.getFormaPago(), entity.getImporte(),
+                entity.getDevolucion() == null ? null : entity.getDevolucion().getId());
+    }
 
     /** "Apellido, Nombre", sólo el nombre (razón social) si no tiene apellido, o consumidor final. */
     default String nombreCliente(Cliente cliente) {

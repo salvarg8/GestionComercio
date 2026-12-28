@@ -1,6 +1,7 @@
 package org.gestionComercio.mercadopago;
 
 import org.gestionComercio.enums.EstadoCobroQr;
+import org.gestionComercio.enums.EstadoReembolso;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -42,9 +43,15 @@ public class ClienteMercadoPagoSimulado implements ClienteMercadoPago {
     private final AtomicReference<Falla> proxima = new AtomicReference<>(Falla.NINGUNA);
     private volatile Consumer<PedidoOrder> alCrear = pedido -> { };
     private volatile boolean reembolsoEnProceso;
+    private final Map<String, List<ReembolsosOrder.Reembolso>> parciales = new ConcurrentHashMap<>();
+    private volatile boolean cortarParcial;
+    private volatile boolean rechazarParcial;
 
     public void reiniciar() {
         reembolsoEnProceso = false;
+        parciales.clear();
+        cortarParcial = false;
+        rechazarParcial = false;
         porId.clear();
         idPorReferencia.clear();
         synchronized (this) {
@@ -202,6 +209,59 @@ public class ClienteMercadoPagoSimulado implements ClienteMercadoPago {
         }
 
         return reembolsada;
+    }
+
+    @Override
+    public ReembolsosOrder reembolsos(CredencialMercadoPago credencial, String orderId) {
+        fallaDeComunicacion();
+        return new ReembolsosOrder("PAY-" + orderId, order(orderId).importe(),
+                List.copyOf(parciales.getOrDefault(orderId, List.of())));
+    }
+
+    @Override
+    public ReembolsosOrder.Reembolso reembolsarParte(CredencialMercadoPago credencial, String orderId,
+                                                     ReembolsosOrder order, BigDecimal importe,
+                                                     String claveIdempotencia) {
+
+        synchronized (this) {
+            reembolsos.add(claveIdempotencia);
+        }
+
+        if (rechazarParcial) {
+            rechazarParcial = false;
+            throw new MercadoPagoException("Mercado Pago rechazó el reembolso (simulado).");
+        }
+
+        ReembolsosOrder.Reembolso hecho = new ReembolsosOrder.Reembolso("REF" + secuencia.incrementAndGet(), importe,
+                reembolsoEnProceso ? EstadoReembolso.EN_PROCESO : EstadoReembolso.DEVUELTO);
+        parciales.computeIfAbsent(orderId, id -> new ArrayList<>()).add(hecho);
+
+        if (cortarParcial) {
+            cortarParcial = false;
+            throw new MercadoPagoComunicacionException("Mercado Pago no respondió a tiempo (simulado).");
+        }
+
+        return hecho;
+    }
+
+    /** El próximo reembolso parcial se hace, pero la respuesta no llega. */
+    public void cortarProximoParcial() {
+        cortarParcial = true;
+    }
+
+    public void rechazarProximoParcial() {
+        rechazarParcial = true;
+    }
+
+    /** Los reembolsos parciales hechos de la order. */
+    public List<ReembolsosOrder.Reembolso> parciales(String orderId) {
+        return List.copyOf(parciales.getOrDefault(orderId, List.of()));
+    }
+
+    /** Mercado Pago termina de procesar los reembolsos parciales de la order. */
+    public void confirmarParciales(String orderId) {
+        parciales.computeIfPresent(orderId, (id, lista) -> new ArrayList<>(lista.stream()
+                .map(r -> new ReembolsosOrder.Reembolso(r.id(), r.importe(), EstadoReembolso.DEVUELTO)).toList()));
     }
 
     /** Si los próximos reembolsos quedan en proceso (hasta {@link #confirmarReembolso}) en lugar de hacerse. */

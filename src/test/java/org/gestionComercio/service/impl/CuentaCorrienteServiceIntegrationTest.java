@@ -413,6 +413,8 @@ class CuentaCorrienteServiceIntegrationTest {
                 .isInstanceOf(BusinessException.class).hasMessageContaining("2 decimales");
         assertThatThrownBy(() -> pagar("10", null))
                 .isInstanceOf(BusinessException.class).hasMessage("Debe indicar la forma de pago.");
+        assertThatThrownBy(() -> pagar("10", FormaPago.CREDITO_DEVOLUCION))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("crédito de una devolución");
         assertThatThrownBy(() -> pagar("10", FormaPago.CUENTA_CORRIENTE))
                 .isInstanceOf(BusinessException.class).hasMessageContaining("cuenta corriente");
 

@@ -1,5 +1,6 @@
 package org.gestionComercio.controller.venta;
 
+import org.gestionComercio.dto.venta.CreditoDevolucion;
 import org.gestionComercio.dto.venta.PagoVentaDto;
 import org.gestionComercio.enums.FormaPago;
 
@@ -70,6 +71,27 @@ class PagosCombinados {
         }
 
         pagos.add(new PagoVentaDto(formaPago, importe));
+    }
+
+    /**
+     * Usa lo que el cliente tiene a favor por una devolución: todo el saldo, o
+     * lo que falta cubrir si es menos.
+     *
+     * @throws IllegalArgumentException si ya se está usando o no falta cubrir nada
+     */
+    void usarCredito(CreditoDevolucion credito) {
+
+        if (pagos.stream().anyMatch(p -> credito.devolucionId().equals(p.devolucionId()))) {
+            throw new IllegalArgumentException(
+                    "La devolución N° " + credito.devolucionId() + " ya está entre los pagos.");
+        }
+
+        if (completo()) {
+            throw new IllegalArgumentException("El total ya está cubierto.");
+        }
+
+        pagos.add(new PagoVentaDto(FormaPago.CREDITO_DEVOLUCION, credito.saldo().min(falta()),
+                credito.devolucionId()));
     }
 
     void quitar(int posicion) {

@@ -16,10 +16,13 @@ import org.gestionComercio.dto.reporte.VentasPorDia;
 import org.gestionComercio.dto.reporte.VentasPorFormaPago;
 import org.gestionComercio.dto.reporte.VentasPorUsuario;
 import org.gestionComercio.entity.Cliente;
+import org.gestionComercio.entity.Devolucion;
 import org.gestionComercio.entity.Empresa;
 import org.gestionComercio.entity.MovimientoCaja;
+import org.gestionComercio.entity.ReintegroDevolucion;
 import org.gestionComercio.entity.Usuario;
 import org.gestionComercio.enums.FiltroStock;
+import org.gestionComercio.enums.FormaPago;
 import org.gestionComercio.enums.SituacionStock;
 import org.gestionComercio.enums.TipoReporte;
 import org.gestionComercio.exception.BusinessException;
@@ -27,6 +30,7 @@ import org.gestionComercio.mapper.ClienteMapper;
 import org.gestionComercio.repository.ClienteRepository;
 import org.gestionComercio.repository.CompraRepository;
 import org.gestionComercio.repository.DetalleVentaRepository;
+import org.gestionComercio.repository.DevolucionRepository;
 import org.gestionComercio.repository.EmpresaRepository;
 import org.gestionComercio.repository.MovimientoCajaRepository;
 import org.gestionComercio.repository.MovimientoCuentaCorrienteRepository;
@@ -34,6 +38,7 @@ import org.gestionComercio.repository.ProductoRepository;
 import org.gestionComercio.repository.VentaRepository;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.ReporteService;
+import org.gestionComercio.util.CantidadUtils;
 import org.gestionComercio.util.CuitUtils;
 import org.gestionComercio.util.DateUtils;
 import org.springframework.stereotype.Service;
@@ -44,9 +49,14 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
+import java.util.stream.Collectors;
 
 import static org.gestionComercio.dto.reporte.ColumnaReporte.de;
 import static org.gestionComercio.dto.reporte.ColumnaReporte.texto;
@@ -67,6 +77,7 @@ public class ReporteServiceImpl implements ReporteService {
     private final EmpresaRepository empresaRepository;
     private final MovimientoCuentaCorrienteRepository movimientoCuentaCorrienteRepository;
     private final ClienteRepository clienteRepository;
+    private final DevolucionRepository devolucionRepository;
     private final ClienteMapper clienteMapper;
     private final SesionUsuario sesionUsuario;
 
@@ -101,6 +112,7 @@ public class ReporteServiceImpl implements ReporteService {
             case VENTAS_POR_PERIODO -> ventasPorPeriodo(inicio, fin);
             case VENTAS_POR_FORMA_PAGO -> ventasPorFormaPago(inicio, fin);
             case VENTAS_POR_USUARIO -> ventasPorUsuario(inicio, fin);
+            case DEVOLUCIONES -> devoluciones(inicio, fin);
             case PRODUCTOS_MAS_VENDIDOS -> productosMasVendidos(inicio, fin);
             case GANANCIA_POR_PRODUCTO -> gananciaPorProducto(inicio, fin);
             case GANANCIA_POR_CATEGORIA -> gananciaPorCategoria(inicio, fin);
@@ -123,20 +135,30 @@ public class ReporteServiceImpl implements ReporteService {
 
     private Contenido ventasPorPeriodo(LocalDateTime desde, LocalDateTime hasta) {
 
-        List<VentasPorDia> dias = ventaRepository.totalizarPorDia(desde, hasta);
+        Map<LocalDate, BigDecimal> devueltoPorDia = DescuentoDevoluciones.agrupar(
+                devolucionRepository.buscar(desde, hasta), d -> d.getFecha().toLocalDate());
+
+        // Un día sin ventas aparece igual si hubo devoluciones.
+        Map<LocalDate, VentasPorDia> dias = new TreeMap<>();
+        devueltoPorDia.keySet().forEach(dia -> dias.put(dia, new VentasPorDia(dia, null, null, null, null)));
+        ventaRepository.totalizarPorDia(desde, hasta).forEach(dia -> dias.put(dia.fecha(), dia));
 
         List<List<Object>> filas = new ArrayList<>();
         long cantidad = 0;
         BigDecimal subtotal = BigDecimal.ZERO;
         BigDecimal descuento = BigDecimal.ZERO;
+        BigDecimal devoluciones = BigDecimal.ZERO;
         BigDecimal total = BigDecimal.ZERO;
 
-        for (VentasPorDia dia : dias) {
-            filas.add(fila(dia.fecha(), dia.cantidad(), dia.subtotal(), dia.descuento(), dia.total()));
+        for (VentasPorDia dia : dias.values()) {
+            BigDecimal devuelto = devueltoPorDia.getOrDefault(dia.fecha(), BigDecimal.ZERO);
+            BigDecimal neto = dia.total().subtract(devuelto);
+            filas.add(fila(dia.fecha(), dia.cantidad(), dia.subtotal(), dia.descuento(), devuelto, neto));
             cantidad += dia.cantidad();
             subtotal = subtotal.add(dia.subtotal());
             descuento = descuento.add(dia.descuento());
-            total = total.add(dia.total());
+            devoluciones = devoluciones.add(devuelto);
+            total = total.add(neto);
         }
 
         return new Contenido(
@@ -144,14 +166,30 @@ public class ReporteServiceImpl implements ReporteService {
                         de("Ventas", FormatoDato.ENTERO),
                         de("Subtotal", FormatoDato.IMPORTE),
                         de("Descuentos", FormatoDato.IMPORTE),
+                        de("Devoluciones", FormatoDato.IMPORTE),
                         de("Total", FormatoDato.IMPORTE)),
                 filas,
-                fila(TOTAL, cantidad, subtotal, descuento, total));
+                fila(TOTAL, cantidad, subtotal, descuento, devoluciones, total));
     }
 
     private Contenido ventasPorFormaPago(LocalDateTime desde, LocalDateTime hasta) {
 
-        List<VentasPorFormaPago> formas = ventaRepository.totalizarPorFormaPago(desde, hasta);
+        Map<FormaPago, VentasPorFormaPago> porForma = new EnumMap<>(FormaPago.class);
+        ventaRepository.totalizarPorFormaPago(desde, hasta).forEach(f -> porForma.put(f.formaPago(), f));
+
+        // Lo devuelto se resta de la forma de pago con que se devolvió.
+        for (Devolucion devolucion : devolucionRepository.buscar(desde, hasta)) {
+            for (ReintegroDevolucion r : devolucion.getReintegros()) {
+                porForma.merge(r.getFormaPago(),
+                        new VentasPorFormaPago(r.getFormaPago(), 0L, r.getImporte().negate()),
+                        (a, b) -> new VentasPorFormaPago(a.formaPago(), a.cantidad(), a.total().add(b.total())));
+            }
+        }
+
+        List<VentasPorFormaPago> formas = porForma.values().stream()
+                .sorted(Comparator.comparing(VentasPorFormaPago::total).reversed()
+                        .thenComparing(f -> f.formaPago().name()))
+                .toList();
 
         // Una venta con pago combinado está en varias filas: en el total se cuenta una sola vez.
         long cantidad = ventaRepository.totalizarPorDia(desde, hasta).stream().mapToLong(VentasPorDia::cantidad).sum();
@@ -175,7 +213,23 @@ public class ReporteServiceImpl implements ReporteService {
 
     private Contenido ventasPorUsuario(LocalDateTime desde, LocalDateTime hasta) {
 
-        List<VentasPorUsuario> usuarios = ventaRepository.totalizarPorUsuario(desde, hasta);
+        // Lo devuelto se le resta a quien hizo la venta.
+        Map<Long, VentasPorUsuario> porUsuario = new LinkedHashMap<>();
+        ventaRepository.totalizarPorUsuario(desde, hasta).forEach(u -> porUsuario.put(u.usuarioId(), u));
+
+        for (Devolucion devolucion : devolucionRepository.buscar(desde, hasta)) {
+            Usuario vendedor = devolucion.getVenta().getUsuario();
+            porUsuario.merge(vendedor.getId(),
+                    new VentasPorUsuario(vendedor.getId(), nombreCompleto(vendedor), 0L,
+                            devolucion.getImporte().negate()),
+                    (a, b) -> new VentasPorUsuario(a.usuarioId(), a.usuarioNombreCompleto(), a.cantidad(),
+                            a.total().add(b.total())));
+        }
+
+        List<VentasPorUsuario> usuarios = porUsuario.values().stream()
+                .sorted(Comparator.comparing(VentasPorUsuario::total).reversed()
+                        .thenComparing(VentasPorUsuario::usuarioNombreCompleto))
+                .toList();
 
         List<List<Object>> filas = new ArrayList<>();
         long cantidad = 0;
@@ -197,9 +251,48 @@ public class ReporteServiceImpl implements ReporteService {
                 fila(TOTAL, cantidad, total, promedio(total, cantidad)));
     }
 
+    private Contenido devoluciones(LocalDateTime desde, LocalDateTime hasta) {
+
+        List<Devolucion> devoluciones = devolucionRepository.buscar(desde, hasta);
+        List<List<Object>> filas = new ArrayList<>();
+        BigDecimal total = BigDecimal.ZERO;
+
+        for (Devolucion d : devoluciones) {
+            filas.add(fila(d.getFecha(),
+                    d.getId().toString(),
+                    VentaServiceImpl.referencia(d.getVenta()),
+                    d.getDetalles().stream()
+                            .map(r -> CantidadUtils.formatear(r.getCantidad()) + " × "
+                                    + r.getDetalleVenta().getProducto().getNombre()
+                                    + (r.isReingresaStock() ? "" : " (no volvió al stock)"))
+                            .collect(Collectors.joining(", ")),
+                    d.getMotivo(),
+                    nombreCompleto(d.getUsuario()),
+                    d.getReintegros().stream()
+                            .map(r -> r.getFormaPago().getDescripcion())
+                            .collect(Collectors.joining(" + ")),
+                    d.getImporte()));
+            total = total.add(d.getImporte());
+        }
+
+        return new Contenido(
+                List.of(de("Fecha", FormatoDato.FECHA_HORA),
+                        texto("N°"),
+                        texto("Venta"),
+                        texto("Productos"),
+                        texto("Motivo"),
+                        texto("Registró"),
+                        texto("Se devolvió en"),
+                        de("Importe", FormatoDato.IMPORTE)),
+                filas,
+                fila(TOTAL, null, cantidadDe(devoluciones.size(), "devolución", "devoluciones"),
+                        null, null, null, null, total));
+    }
+
     private Contenido productosMasVendidos(LocalDateTime desde, LocalDateTime hasta) {
 
-        List<ProductoVendido> productos = detalleVentaRepository.totalizarPorProducto(desde, hasta);
+        List<ProductoVendido> productos = DescuentoDevoluciones.porProducto(
+                detalleVentaRepository.totalizarPorProducto(desde, hasta), devolucionRepository.buscar(desde, hasta));
 
         List<List<Object>> filas = new ArrayList<>();
         BigDecimal importe = BigDecimal.ZERO;
@@ -237,6 +330,9 @@ public class ReporteServiceImpl implements ReporteService {
                 detalleVentaRepository.renglonesVendidos(desde, hasta),
                 r -> new ProductoDelReporte(r.codigo(), r.producto()));
 
+        DescuentoDevoluciones.ganancia(productos, devolucionRepository.buscar(desde, hasta),
+                p -> new ProductoDelReporte(p.getCodigo(), p.getNombre()));
+
         List<List<Object>> filas = new ArrayList<>();
         Ganancia total = Ganancia.CERO;
 
@@ -264,6 +360,9 @@ public class ReporteServiceImpl implements ReporteService {
 
         Map<String, Ganancia> categorias = Ganancia.agrupar(
                 detalleVentaRepository.renglonesVendidos(desde, hasta), RenglonVendido::categoria);
+
+        DescuentoDevoluciones.ganancia(categorias, devolucionRepository.buscar(desde, hasta),
+                p -> p.getCategoria().getNombre());
 
         List<List<Object>> filas = new ArrayList<>();
         Ganancia total = Ganancia.CERO;

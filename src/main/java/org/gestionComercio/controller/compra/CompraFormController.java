@@ -174,7 +174,7 @@ public class CompraFormController extends AbstractController {
         SelectorFecha.configurar(dpFecha);
         dpFecha.setValue(LocalDate.now());
 
-        cmbFormaPago.getItems().setAll(FormaPago.values());
+        cmbFormaPago.getItems().setAll(FormaPago.deCompras());
         cmbFormaPago.setValue(FormaPago.TRANSFERENCIA);
 
         txtNumeroFactura.setTextFormatter(new TextFormatter<String>(cambio ->

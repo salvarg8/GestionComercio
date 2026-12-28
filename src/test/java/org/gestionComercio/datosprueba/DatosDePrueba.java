@@ -382,7 +382,7 @@ final class DatosDePrueba {
         Set<PermisoCodigo> permisos = EnumSet.copyOf(CAJERO);
         permisos.addAll(REPOSITOR);
         permisos.addAll(EnumSet.of(
-                PermisoCodigo.VENTA_ANULAR,
+                PermisoCodigo.VENTA_ANULAR, PermisoCodigo.VENTA_DEVOLVER,
                 PermisoCodigo.CAJA_VER_ABIERTAS_TODAS, PermisoCodigo.CAJA_VER_CERRADAS_TODAS,
                 PermisoCodigo.CAJA_ABRIR_OTRO_USUARIO, PermisoCodigo.CAJA_CERRAR_OTRO_USUARIO,
                 PermisoCodigo.CAJA_CONFIRMAR_RETIRO,

@@ -21,6 +21,7 @@ import org.hibernate.annotations.BatchSize;
 import org.gestionComercio.enums.EstadoVenta;
 import org.gestionComercio.enums.FormaPago;
 import org.gestionComercio.enums.TipoComprobante;
+import org.hibernate.annotations.Formula;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -119,15 +120,24 @@ public class Venta extends BaseEntity {
     @JoinColumn(name = "usuario_autorizacion_credito_id")
     private Usuario usuarioAutorizacionCredito;
 
-    /** Factura electrónica y, si se anuló después de autorizada, su nota de crédito. */
+    /** Factura electrónica y sus notas de crédito: la de la anulación o las de las devoluciones. */
     @Builder.Default
     @OneToMany(mappedBy = "venta")
     @OrderBy("id")
     @BatchSize(size = 50)
     private List<ComprobanteArca> comprobantesArca = new ArrayList<>();
 
+    /** Suma de las devoluciones de la venta, al leerla; null en una venta recién creada. */
+    @Formula("(select coalesce(sum(d.importe), 0) from devoluciones d where d.venta_id = id)")
+    private BigDecimal importeDevuelto;
+
     public void agregarPago(FormaPago forma, BigDecimal importe) {
-        pagos.add(PagoVenta.builder().venta(this).formaPago(forma).importe(importe).build());
+        agregarPago(forma, importe, null);
+    }
+
+    /** @param devolucion la devolución cuyo crédito se usa; null con las demás formas de pago */
+    public void agregarPago(FormaPago forma, BigDecimal importe, Devolucion devolucion) {
+        pagos.add(PagoVenta.builder().venta(this).formaPago(forma).importe(importe).devolucion(devolucion).build());
     }
 
     /** Lo que se cobró con esa forma de pago; cero si no se usó. */
@@ -146,10 +156,10 @@ public class Venta extends BaseEntity {
                 .orElse(null);
     }
 
-    /** La nota de crédito que anula la factura; null si no tiene. */
+    /** La nota de crédito que anula la factura; null si no tiene. No cuenta las de sus devoluciones. */
     public ComprobanteArca getNotaCreditoArca() {
         return comprobantesArca.stream()
-                .filter(c -> c.getTipoComprobante().esNotaCredito())
+                .filter(c -> c.getTipoComprobante().esNotaCredito() && c.getDevolucion() == null)
                 .findFirst()
                 .orElse(null);
     }

@@ -1,5 +1,6 @@
 package org.gestionComercio.controller.venta;
 
+import org.gestionComercio.dto.venta.CreditoDevolucion;
 import org.gestionComercio.dto.venta.PagoVentaDto;
 import org.gestionComercio.enums.FormaPago;
 import org.junit.jupiter.api.DisplayName;
@@ -54,6 +55,25 @@ class PagosCombinadosTest {
 
         pagos.quitar(1);
         assertThat(pagos.falta()).isEqualByComparingTo("550.50");
+    }
+
+    @Test
+    @DisplayName("El crédito de una devolución cubre hasta lo que falta y se usa una sola vez")
+    void credito() {
+        CreditoDevolucion chico = new CreditoDevolucion(7L, new BigDecimal("300.00"), "Consumidor final");
+        CreditoDevolucion grande = new CreditoDevolucion(8L, new BigDecimal("5000.00"), "Consumidor final");
+
+        pagos.usarCredito(chico);
+        assertThat(pagos.falta()).isEqualByComparingTo("700.50");
+        assertThatThrownBy(() -> pagos.usarCredito(chico)).hasMessageContaining("N° 7 ya está");
+
+        pagos.usarCredito(grande);
+        assertThat(pagos.completo()).isTrue();
+        assertThat(pagos.pagos().get(1)).isEqualTo(
+                new PagoVentaDto(FormaPago.CREDITO_DEVOLUCION, new BigDecimal("700.50"), 8L));
+
+        CreditoDevolucion otro = new CreditoDevolucion(9L, BigDecimal.TEN, "Consumidor final");
+        assertThatThrownBy(() -> pagos.usarCredito(otro)).hasMessageContaining("ya está cubierto");
     }
 
     @Test

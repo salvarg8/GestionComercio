@@ -208,6 +208,13 @@
 
                         </StackPane>
 
+                        <Label fx:id="lblCredito"
+                               styleClass="form-warning"
+                               wrapText="true"
+                               maxWidth="Infinity"
+                               visible="false"
+                               managed="false"/>
+
                         <Label fx:id="lblAvisoStock"
                                styleClass="form-warning"
                                wrapText="true"

@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.gestionComercio.enums.EstadoCobroQr;
+import org.gestionComercio.enums.EstadoReembolso;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -177,14 +178,22 @@ class ClienteMercadoPagoOrdersTest {
         }
 
         if (ruta.endsWith("/refund")) {
-            if (!cuerpo.isEmpty()) {
-                return error(400, "unsupported_properties", "partial refund not expected");
-            }
             if (status.equals("refunded")) {
                 return error(409, "order_already_refunded", "Order already refunded");
             }
             if (!status.equals("processed")) {
                 return error(409, "cannot_refund_order", "Only processed orders can be refunded");
+            }
+            if (!cuerpo.isEmpty()) {
+                JsonNode parte = json.readTree(cuerpo).path("transactions").path(0);
+                if (!parte.path("id").asText().equals(
+                        order.path("transactions").path("payments").path(0).path("id").asText())) {
+                    return error(400, "invalid_transaction", "transaction not found");
+                }
+                ((ObjectNode) order.path("transactions")).withArray("refunds").addObject()
+                        .put("id", "REF" + secuencia.incrementAndGet()).put("amount", parte.path("amount").asText())
+                        .put("status", "processing");
+                return new Object[]{201, order.toString()};
             }
             estado(order, "refunded", "refunded");
             ((ObjectNode) order.path("transactions")).putArray("refunds").addObject()
@@ -505,6 +514,49 @@ class ClienteMercadoPagoOrdersTest {
         reembolsoProcesado(id, "failed");
 
         assertThat(cliente.consultar(CREDENCIAL, id).estado()).isEqualTo(EstadoCobroQr.ACREDITADO);
+    }
+
+    @Test
+    @DisplayName("reembolso parcial: pide esa parte del pago e informa el reembolso nuevo, no los anteriores")
+    void reembolsoParcial() {
+
+        String id = cliente.crear(CREDENCIAL, pedido()).id();
+        pagar(id);
+
+        ReembolsosOrder sinReembolsos = cliente.reembolsos(CREDENCIAL, id);
+        assertThat(sinReembolsos.reembolsos()).isEmpty();
+        assertThat(sinReembolsos.importe()).isEqualByComparingTo("1500.50");
+
+        ReembolsosOrder.Reembolso primero = cliente.reembolsarParte(
+                CREDENCIAL, id, sinReembolsos, new BigDecimal("24.5"), "DEV-1");
+
+        assertThat(ultimoPedido()).containsEntry("ruta", "/v1/orders/" + id + "/refund")
+                .containsEntry("clave", "DEV-1")
+                .containsEntry("cuerpo", "{\"transactions\":[{\"id\":\"" + sinReembolsos.pagoId()
+                        + "\",\"amount\":\"24.50\"}]}");
+        assertThat(primero.estado()).isEqualTo(EstadoReembolso.EN_PROCESO);
+        assertThat(primero.importe()).isEqualByComparingTo("24.50");
+
+        reembolsoProcesado(id, "processed");
+        ReembolsosOrder conUno = cliente.reembolsos(CREDENCIAL, id);
+        assertThat(conUno.reembolsos()).containsExactly(new ReembolsosOrder.Reembolso(
+                primero.id(), new BigDecimal("24.50"), EstadoReembolso.DEVUELTO));
+
+        // Otro por el mismo importe es otro reembolso.
+        assertThat(cliente.reembolsarParte(CREDENCIAL, id, conUno, new BigDecimal("24.50"), "DEV-2").id())
+                .isNotEqualTo(primero.id());
+    }
+
+    @Test
+    @DisplayName("devolver de una vez todo lo cobrado es un reembolso total: va sin cuerpo")
+    void reembolsoParcialPorElTotal() {
+
+        String id = cliente.crear(CREDENCIAL, pedido()).id();
+        pagar(id);
+
+        assertThat(cliente.reembolsarParte(CREDENCIAL, id, cliente.reembolsos(CREDENCIAL, id),
+                new BigDecimal("1500.50"), "DEV-1").importe()).isEqualByComparingTo("1500.50");
+        assertThat(ultimoPedido()).containsEntry("cuerpo", "");
     }
 
     @Test

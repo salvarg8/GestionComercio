@@ -16,6 +16,8 @@ import org.gestionComercio.dto.arca.ComprobanteArcaDto;
 import org.gestionComercio.dto.arca.ConfiguracionArcaDto;
 import org.gestionComercio.dto.arca.PruebaConexionArca;
 import org.gestionComercio.dto.venta.DetalleVentaDto;
+import org.gestionComercio.dto.venta.DevolucionDto;
+import org.gestionComercio.dto.venta.NuevaDevolucion;
 import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.entity.Caja;
 import org.gestionComercio.entity.Categoria;
@@ -62,9 +64,12 @@ import org.gestionComercio.service.FacturacionElectronicaService;
 import org.gestionComercio.service.InventarioService;
 import org.gestionComercio.service.VentaService;
 import org.gestionComercio.licencia.ModulosTodosHabilitados;
+import org.gestionComercio.mercadopago.ClienteMercadoPago;
+import org.gestionComercio.service.DevolucionService;
 import org.gestionComercio.service.impl.arca.ConfiguracionArcaVigente;
 import org.gestionComercio.service.impl.arca.EmisionComprobantesArca;
 import org.gestionComercio.service.impl.arca.TicketAccesoService;
+import org.gestionComercio.service.impl.mercadopago.ConfiguracionMercadoPagoVigente;
 import org.gestionComercio.support.PostgresTestcontainersConfig;
 import org.gestionComercio.validation.VentaValidator;
 import org.junit.jupiter.api.BeforeEach;
@@ -76,6 +81,7 @@ import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -118,6 +124,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         FacturacionElectronicaIntegrationTest.ArcaDePrueba.class,
         ArcaConfig.class,
         VentaServiceImpl.class,
+        DevolucionServiceImpl.class,
         AutorizadorEncargado.class,
         AuthenticationServiceImpl.class,
         IntentosIngreso.class,
@@ -180,6 +187,11 @@ class FacturacionElectronicaIntegrationTest {
     @Autowired private ArcaSimulado arca;
     @Autowired private EntityManager entityManager;
     @Autowired private PlatformTransactionManager transactionManager;
+
+    @Autowired private DevolucionService devolucionService;
+    /** Ninguna de estas ventas se reembolsa por Mercado Pago. */
+    @MockitoBean private ConfiguracionMercadoPagoVigente configuracionMercadoPago;
+    @MockitoBean private ClienteMercadoPago clienteMercadoPago;
 
     private TransactionTemplate transaccion;
     private String sufijo;
@@ -625,6 +637,47 @@ class FacturacionElectronicaIntegrationTest {
 
         // Se confirma la que quedó enviada para no dejarla colgada para los otros tests.
         facturacion.autorizar(enviada.getId());
+    }
+
+    @Test
+    @DisplayName("Una devolución exige la factura autorizada y emite una nota de crédito parcial asociada; devolver todo suma la factura")
+    void devolucionConNotaDeCreditoParcial() {
+        VentaDto venta = registrar(TipoComprobante.FACTURA_B, null, crearProducto("1210.00"), "3");
+
+        assertThatThrownBy(() -> devolver(venta, "1"))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("no está autorizada");
+
+        ComprobanteArcaDto factura = unico(facturacion.autorizar(venta.getId()));
+        DevolucionDto primera = devolver(venta, "1");
+
+        assertThat(primera.notaCredito().getEstado()).isEqualTo(EstadoComprobanteArca.PENDIENTE);
+        assertThat(primera.notaCredito().getTipoComprobante()).isEqualTo(TipoComprobante.NOTA_CREDITO_B);
+
+        facturacion.autorizar(venta.getId());
+
+        Wsfe.SolicitudCae enviada = arca.solicitudes().get(arca.solicitudes().size() - 1);
+        assertThat(enviada.tipoComprobante()).isEqualTo(8);
+        assertThat(enviada.importeTotal()).isEqualByComparingTo("1210.00");
+        assertThat(enviada.asociado()).isEqualTo(new Wsfe.ComprobanteAsociado(6, PUNTO_VENTA, factura.getNumero(),
+                Long.parseLong(CUIT_EMPRESA), factura.getFecha()));
+
+        devolver(venta, "2");
+        facturacion.autorizar(venta.getId());
+
+        VentaDto actual = ventaService.obtener(venta.getId());
+        assertThat(actual.getEstadoVenta()).isEqualTo(EstadoVenta.PAGADA);
+        assertThat(actual.getFactura().getImporteTotal()).isEqualByComparingTo("3630.00");
+        // La nota de crédito de la venta es la de su anulación: no hay.
+        assertThat(actual.getNotaCredito()).isNull();
+        assertThat(actual.getDevoluciones()).extracting(d -> d.notaCredito().isAutorizado())
+                .containsExactly(true, true);
+        assertThat(actual.getDevoluciones().stream().map(d -> d.notaCredito().getImporteTotal())
+                .reduce(BigDecimal.ZERO, BigDecimal::add)).isEqualByComparingTo("3630.00");
+    }
+
+    private DevolucionDto devolver(VentaDto venta, String cantidad) {
+        return devolucionService.registrar(new NuevaDevolucion(venta.getId(), "No le sirvió", false, List.of(
+                new NuevaDevolucion.Renglon(venta.getDetalles().get(0).getId(), new BigDecimal(cantidad), true))));
     }
 
     /** Factura B de un cobro con QR acreditado: 1 unidad a 1210, sin caja. */

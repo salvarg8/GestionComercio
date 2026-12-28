@@ -8,13 +8,16 @@ import org.gestionComercio.entity.Caja;
 import org.gestionComercio.entity.Categoria;
 import org.gestionComercio.entity.Cliente;
 import org.gestionComercio.entity.Compra;
+import org.gestionComercio.entity.DetalleDevolucion;
 import org.gestionComercio.entity.DetalleVenta;
+import org.gestionComercio.entity.Devolucion;
 import org.gestionComercio.entity.Empresa;
 import org.gestionComercio.entity.Marca;
 import org.gestionComercio.entity.MovimientoCaja;
 import org.gestionComercio.entity.MovimientoCuentaCorriente;
 import org.gestionComercio.entity.Producto;
 import org.gestionComercio.entity.Proveedor;
+import org.gestionComercio.entity.ReintegroDevolucion;
 import org.gestionComercio.entity.Rol;
 import org.gestionComercio.entity.Usuario;
 import org.gestionComercio.entity.Venta;
@@ -159,17 +162,19 @@ class ReporteServiceIntegrationTest {
         assertThat(primero.get(1)).isEqualTo(2L);
         assertImporte(primero.get(2), "1600");
         assertImporte(primero.get(3), "100");
-        assertImporte(primero.get(4), "1500");
+        assertImporte(primero.get(4), "0");
+        assertImporte(primero.get(5), "1500");
 
         List<Object> segundo = reporte.filas().get(1);
         assertThat(segundo.get(0)).isEqualTo(dia2);
         assertThat(segundo.get(1)).isEqualTo(1L);
-        assertImporte(segundo.get(4), "300");
+        assertImporte(segundo.get(5), "300");
 
         assertThat(reporte.totales().get(1)).isEqualTo(3L);
         assertImporte(reporte.totales().get(2), "1900");
         assertImporte(reporte.totales().get(3), "100");
-        assertImporte(reporte.totales().get(4), "1800");
+        assertImporte(reporte.totales().get(4), "0");
+        assertImporte(reporte.totales().get(5), "1800");
         assertThat(reporte.filtros()).isEqualTo("Del " + fecha(dia1) + " al " + fecha(dia2));
         assertThat(reporte.empresa()).isNotNull();
     }
@@ -276,6 +281,72 @@ class ReporteServiceIntegrationTest {
         venta(ana, dia2.plusDays(1).atStartOfDay(), FormaPago.EFECTIVO, "0", EstadoVenta.PAGADA,
                 renglon(yerba, "99", "200", "1"));
         flush();
+    }
+
+    @Test
+    @DisplayName("Lo devuelto se resta en la fecha de la devolución, y el costo sólo si volvió al stock")
+    void devoluciones() {
+        Producto yerba = producto("Yerba", "100", "999", "0", true);
+        // 4 × 200 − 80 = 720; costo 150.
+        Venta venta = venta(ana, dia1.atTime(10, 0), FormaPago.EFECTIVO, "80", EstadoVenta.PAGADA,
+                renglon(yerba, "4", "200", "150"));
+        devolucion(venta, beto, dia2.atTime(9, 0), "1", "200", "180", true);
+        devolucion(venta, beto, dia2.atTime(9, 30), "1", "200", "180", false);
+        flush();
+
+        // El día de la venta no cambia; el de las devoluciones aparece aunque no se vendió.
+        Reporte periodo = reporteService.generar(TipoReporte.VENTAS_POR_PERIODO, dia1, dia2);
+        assertThat(periodo.filas()).hasSize(2);
+        assertImporte(periodo.filas().get(0).get(5), "720");
+        assertThat(periodo.filas().get(1).get(0)).isEqualTo(dia2);
+        assertImporte(periodo.filas().get(1).get(4), "360");
+        assertImporte(periodo.filas().get(1).get(5), "-360");
+        assertImporte(periodo.totales().get(5), "360");
+
+        Reporte forma = reporteService.generar(TipoReporte.VENTAS_POR_FORMA_PAGO, dia1, dia2);
+        assertThat(forma.filas()).hasSize(1);
+        assertImporte(forma.filas().get(0).get(2), "360");
+
+        // Se le resta a quien vendió, no a quien registró la devolución.
+        Reporte usuarios = reporteService.generar(TipoReporte.VENTAS_POR_USUARIO, dia1, dia2);
+        assertThat(usuarios.filas()).hasSize(1);
+        assertThat(usuarios.filas().get(0)).contains("Ana Pérez");
+        assertImporte(usuarios.filas().get(0).get(2), "360");
+
+        Reporte productos = reporteService.generar(TipoReporte.PRODUCTOS_MAS_VENDIDOS, dia1, dia2);
+        List<Object> vendido = filaDe(productos, 1, yerba.getCodigo());
+        assertThat(vendido).filteredOn(BigDecimal.class::isInstance)
+                .usingElementComparator((a, b) -> ((BigDecimal) a).compareTo((BigDecimal) b))
+                .contains(new BigDecimal("2"), new BigDecimal("400"));
+
+        // Vendido 720 − 360; costo 600 − 150 (el que volvió roto se perdió).
+        Reporte ganancia = reporteService.generar(TipoReporte.GANANCIA_POR_PRODUCTO, dia1, dia2);
+        assertThat(filaDe(ganancia, 0, yerba.getCodigo())).filteredOn(BigDecimal.class::isInstance)
+                .usingElementComparator((a, b) -> ((BigDecimal) a).compareTo((BigDecimal) b))
+                .contains(new BigDecimal("360"), new BigDecimal("450"), new BigDecimal("-90"));
+
+        Reporte detalle = reporteService.generar(TipoReporte.DEVOLUCIONES, dia1, dia2);
+        assertThat(detalle.filas()).hasSize(2);
+        assertThat(detalle.filas().get(0)).contains("Motivo", "Beto Gómez", "Efectivo", "1 × " + yerba.getNombre());
+        assertThat((String) detalle.filas().get(1).get(3)).contains("no volvió al stock");
+        assertImporte(detalle.totales().get(7), "360");
+    }
+
+    private void devolucion(Venta venta, Usuario quien, LocalDateTime fecha, String cantidad, String subtotal,
+                            String importe, boolean reingresaStock) {
+        Devolucion devolucion = Devolucion.builder()
+                .venta(venta).fecha(fecha).motivo("Motivo").usuario(quien).caja(cajaAna)
+                .subtotal(new BigDecimal(subtotal)).importe(new BigDecimal(importe))
+                .build();
+        devolucion.getDetalles().add(DetalleDevolucion.builder()
+                .devolucion(devolucion).detalleVenta(venta.getDetalles().get(0))
+                .cantidad(new BigDecimal(cantidad)).subtotal(new BigDecimal(subtotal))
+                .importe(new BigDecimal(importe)).reingresaStock(reingresaStock)
+                .build());
+        devolucion.getReintegros().add(ReintegroDevolucion.builder()
+                .devolucion(devolucion).formaPago(FormaPago.EFECTIVO).importe(new BigDecimal(importe))
+                .build());
+        entityManager.persist(devolucion);
     }
 
     private static void assertGanancia(List<Object> celdas, String... esperados) {
@@ -533,7 +604,7 @@ class ReporteServiceIntegrationTest {
         return new Renglon(producto, new BigDecimal(cantidad), new BigDecimal(precio), null);
     }
 
-    private void venta(Usuario vendedor, LocalDateTime fecha, FormaPago formaPago, String descuento,
+    private Venta venta(Usuario vendedor, LocalDateTime fecha, FormaPago formaPago, String descuento,
                        EstadoVenta estado, Renglon... renglones) {
 
         Venta venta = Venta.builder()
@@ -577,6 +648,7 @@ class ReporteServiceIntegrationTest {
         }
 
         entityManager.persist(venta);
+        return venta;
     }
 
     private void compra(Proveedor deQuien, LocalDateTime fecha, String total, EstadoCompra estado) {

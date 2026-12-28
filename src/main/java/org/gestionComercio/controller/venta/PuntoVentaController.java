@@ -33,15 +33,18 @@ import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.configuracion.ConfiguracionDto;
 import org.gestionComercio.dto.mercadopago.CobroQrDto;
 import org.gestionComercio.dto.producto.ProductoDto;
+import org.gestionComercio.dto.venta.CreditoDevolucion;
 import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.enums.PermisoCodigo;
 import org.gestionComercio.enums.TipoComprobante;
 import org.gestionComercio.exception.LimiteCreditoExcedidoException;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.navigation.AppView;
+import org.gestionComercio.navigation.DataReceiver;
 import org.gestionComercio.navigation.Navigator;
 import org.gestionComercio.service.CobroQrService;
 import org.gestionComercio.service.ConfiguracionService;
+import org.gestionComercio.service.DevolucionService;
 import org.gestionComercio.service.FacturacionElectronicaService;
 import org.gestionComercio.service.VentaService;
 import org.gestionComercio.service.impl.mercadopago.RecuperacionCobrosQr;
@@ -88,7 +91,7 @@ import java.util.stream.Collectors;
 @Controller
 @RequiredArgsConstructor
 @Scope("prototype")
-public class PuntoVentaController extends AbstractController {
+public class PuntoVentaController extends AbstractController implements DataReceiver<CreditoDevolucion> {
 
     private static final PseudoClass SIN_STOCK = PseudoClass.getPseudoClass("sin-stock");
 
@@ -191,6 +194,10 @@ public class PuntoVentaController extends AbstractController {
     @FXML
     private Label lblError;
 
+    /** Aviso de un cambio en curso: cuánto tiene el cliente a favor. */
+    @FXML
+    private Label lblCredito;
+
     @FXML
     private Button btnConfirmar;
 
@@ -211,6 +218,7 @@ public class PuntoVentaController extends AbstractController {
     private final SeguimientoCobroQr seguimientoCobroQr;
     private final RecuperacionCobrosQr recuperacionCobrosQr;
     private final SesionUsuario sesionUsuario;
+    private final DevolucionService devolucionService;
 
     private final CarritoVenta carrito = new CarritoVenta();
 
@@ -231,8 +239,25 @@ public class PuntoVentaController extends AbstractController {
      */
     private boolean cantidadEscrita;
 
+    /** Lo que el cliente tiene a favor por un cambio, para usarlo en la venta que se está cargando; o null. */
+    private CreditoDevolucion credito;
+
     /** Productos que se van sugiriendo mientras se escribe en el buscador. */
     private SugerenciasProducto sugerencias;
+
+    /** Se abre desde una devolución para un cambio, con lo que el cliente tiene a favor. */
+    @Override
+    public void setData(CreditoDevolucion data) {
+        credito = data;
+        mostrarCredito();
+    }
+
+    private void mostrarCredito() {
+        mostrar(lblCredito, credito != null);
+        lblCredito.setText(credito == null ? "" : "Cambio: " + VentaFormato.importe(credito.saldo())
+                + " a favor por la devolución N° " + credito.devolucionId() + " (" + credito.cliente()
+                + "). Cargue lo que se lleva y confirme: se descuentan del total.");
+    }
 
     @Override
     protected void initializeComponents() {
@@ -783,6 +808,12 @@ public class PuntoVentaController extends AbstractController {
             return;
         }
 
+        // Con un crédito a favor, lo que falte se cobra junto con él.
+        if (credito != null) {
+            combinarPagos();
+            return;
+        }
+
         // Después de un cobro con QR sin pago no queda ninguna elegida: se elige a sabiendas.
         if (cobro.opcion() == null) {
             warning(PanelCobro.SIN_FORMA_PAGO);
@@ -891,7 +922,8 @@ public class PuntoVentaController extends AbstractController {
             }
 
             Optional<PagosCombinados> pagos =
-                    new PagoCombinadoDialog(importes.total(), cobro.combinables()).mostrar();
+                    new PagoCombinadoDialog(importes.total(), cobro.combinables(), credito,
+                            devolucionService::credito).mostrar();
 
             if (pagos.isEmpty()) {
                 return;
@@ -1022,6 +1054,8 @@ public class PuntoVentaController extends AbstractController {
     }
 
     private void nuevaVenta() {
+        credito = null;
+        mostrarCredito();
 
         carrito.vaciar();
         txtBuscar.clear();

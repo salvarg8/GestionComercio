@@ -9,5 +9,9 @@ import java.math.BigDecimal;
  *
  * @param importe lo que se cobró, sin el vuelto
  */
-public record PagoVentaDto(FormaPago formaPago, BigDecimal importe) {
+public record PagoVentaDto(FormaPago formaPago, BigDecimal importe, Long devolucionId) {
+
+    public PagoVentaDto(FormaPago formaPago, BigDecimal importe) {
+        this(formaPago, importe, null);
+    }
 }

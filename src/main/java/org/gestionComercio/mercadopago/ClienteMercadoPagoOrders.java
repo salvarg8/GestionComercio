@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.extern.slf4j.Slf4j;
 import org.gestionComercio.enums.EstadoCobroQr;
+import org.gestionComercio.enums.EstadoReembolso;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -12,6 +13,8 @@ import java.math.RoundingMode;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
@@ -102,6 +105,75 @@ public class ClienteMercadoPagoOrders implements ClienteMercadoPago {
             }
             throw e;
         }
+    }
+
+    @Override
+    public ReembolsosOrder reembolsos(CredencialMercadoPago credencial, String orderId) {
+
+        JsonNode nodo = http.enviar(credencial, "GET", ruta(orderId), null, null);
+        String pago = texto(nodo.path("transactions").path("payments").path(0), "id");
+
+        if (pago == null) {
+            throw new MercadoPagoComunicacionException("Mercado Pago respondió sin el pago del cobro.");
+        }
+
+        return new ReembolsosOrder(pago, importe(nodo), leerReembolsos(nodo));
+    }
+
+    @Override
+    public ReembolsosOrder.Reembolso reembolsarParte(CredencialMercadoPago credencial, String orderId,
+                                                     ReembolsosOrder order, BigDecimal importe,
+                                                     String claveIdempotencia) {
+
+        if (claveIdempotencia == null || claveIdempotencia.isBlank()) {
+            throw new IllegalArgumentException("Falta la clave de idempotencia del reembolso.");
+        }
+
+        ObjectNode cuerpo = null;
+
+        // Por todo lo cobrado, el reembolso es total: sin cuerpo.
+        if (order.importe() == null || importe.compareTo(order.importe()) != 0) {
+            cuerpo = http.json().createObjectNode();
+            cuerpo.putArray("transactions").addObject().put("id", order.pagoId()).put("amount", importe(importe));
+        }
+
+        JsonNode respuesta = http.enviar(credencial, "POST", ruta(orderId) + "/refund", cuerpo, claveIdempotencia);
+        List<String> anteriores = order.reembolsos().stream().map(ReembolsosOrder.Reembolso::id).toList();
+
+        return leerReembolsos(respuesta).stream()
+                .filter(r -> !anteriores.contains(r.id()) && r.importe().compareTo(importe) == 0)
+                .findFirst()
+                .orElseThrow(() -> new MercadoPagoComunicacionException(
+                        "Mercado Pago respondió sin los datos del reembolso."));
+    }
+
+    /** transactions.refunds de la order; vacío si no tiene. */
+    private static List<ReembolsosOrder.Reembolso> leerReembolsos(JsonNode nodo) {
+
+        List<ReembolsosOrder.Reembolso> reembolsos = new ArrayList<>();
+
+        for (JsonNode refund : nodo.path("transactions").path("refunds")) {
+
+            String id = texto(refund, "id");
+            BigDecimal importe = numero(refund.path("amount"));
+
+            if (id != null && importe != null) {
+                reembolsos.add(new ReembolsosOrder.Reembolso(id, importe, estadoReembolso(refund)));
+            }
+        }
+
+        return reembolsos;
+    }
+
+    private static EstadoReembolso estadoReembolso(JsonNode refund) {
+
+        String status = minusculas(texto(refund, "status"));
+
+        return switch (status == null ? "" : status) {
+            case "processed", "refunded" -> EstadoReembolso.DEVUELTO;
+            case "failed", "rejected" -> EstadoReembolso.RECHAZADO;
+            default -> EstadoReembolso.EN_PROCESO;
+        };
     }
 
     // ------------------------------------------------------------------

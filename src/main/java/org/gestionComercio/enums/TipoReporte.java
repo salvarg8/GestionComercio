@@ -15,25 +15,35 @@ public enum TipoReporte implements Descriptible {
 
     VENTAS_POR_PERIODO(
             "Ventas por período",
-            "Ventas de cada día del período. No incluye las ventas anuladas ni las canceladas.",
+            "Ventas de cada día del período. Las devoluciones se restan el día en que se hicieron. "
+                    + "No incluye las ventas anuladas ni las canceladas.",
             PermisoCodigo.REPORTE_VENTAS, true),
 
     VENTAS_POR_FORMA_PAGO(
             "Ventas por forma de pago",
             "Lo cobrado en el período con cada forma de pago. Una venta con pago combinado cuenta en cada forma "
                     + "de pago que usó, por la parte que le corresponde; en el total de ventas se cuenta una sola "
-                    + "vez. No incluye las anuladas ni las canceladas.",
+                    + "vez. Lo devuelto en el período se resta de la forma de pago con que se devolvió. No incluye "
+                    + "las anuladas ni las canceladas.",
             PermisoCodigo.REPORTE_VENTAS, true),
 
     VENTAS_POR_USUARIO(
             "Ventas por usuario",
-            "Ventas del período agrupadas por vendedor. No incluye las anuladas ni las canceladas.",
+            "Ventas del período agrupadas por vendedor. Lo devuelto en el período se le resta a quien hizo "
+                    + "la venta. No incluye las anuladas ni las canceladas.",
+            PermisoCodigo.REPORTE_VENTAS, true),
+
+    DEVOLUCIONES(
+            "Devoluciones y cambios",
+            "Productos devueltos en el período, con el motivo, quién registró la devolución y cómo se le devolvió "
+                    + "el importe al cliente.",
             PermisoCodigo.REPORTE_VENTAS, true),
 
     PRODUCTOS_MAS_VENDIDOS(
             "Productos más vendidos",
             "Cantidad vendida de cada producto en el período, de mayor a menor. El importe es la suma de "
-                    + "los renglones, antes del descuento general de cada venta. No incluye ventas anuladas "
+                    + "los renglones, antes del descuento general de cada venta. Se resta lo devuelto en el "
+                    + "período. No incluye ventas anuladas "
                     + "ni canceladas.",
             PermisoCodigo.REPORTE_VENTAS, true),
 
@@ -79,7 +89,8 @@ public enum TipoReporte implements Descriptible {
     private static final class Textos {
 
         private static final String GANANCIA = "Lo cobrado menos el costo de cada producto al momento de venderlo. "
-                + "El descuento general de cada venta se reparte entre sus productos. El IVA no se separa: el "
+                + "El descuento general de cada venta se reparte entre sus productos. Lo devuelto en el período se "
+                + "resta; su costo, sólo si el producto volvió al stock. El IVA no se separa: el "
                 + "precio de venta y el de compra se comparan como están cargados, así que conviene cargar los "
                 + "dos con IVA o los dos sin IVA. Lo vendido sin costo registrado se informa en su columna y no "
                 + "suma ganancia. No incluye ventas anuladas ni canceladas.";

@@ -19,6 +19,7 @@ import org.gestionComercio.entity.CobroQr;
 import org.gestionComercio.entity.ComprobanteArca;
 import org.gestionComercio.entity.DetalleCobroQr;
 import org.gestionComercio.entity.DetalleVenta;
+import org.gestionComercio.entity.Devolucion;
 import org.gestionComercio.entity.MovimientoCaja;
 import org.gestionComercio.entity.Producto;
 import org.gestionComercio.entity.Usuario;
@@ -38,11 +39,13 @@ import org.gestionComercio.exception.EntityNotFoundException;
 import org.gestionComercio.exception.LimiteCreditoExcedidoException;
 import org.gestionComercio.exception.ValidationException;
 import org.gestionComercio.mapper.ClienteMapper;
+import org.gestionComercio.mapper.ComprobanteArcaMapper;
 import org.gestionComercio.mapper.ProductoMapper;
 import org.gestionComercio.mapper.VentaMapper;
 import org.gestionComercio.repository.CajaRepository;
 import org.gestionComercio.repository.ClienteRepository;
 import org.gestionComercio.repository.CobroQrRepository;
+import org.gestionComercio.repository.DevolucionRepository;
 import org.gestionComercio.repository.MovimientoCajaRepository;
 import org.gestionComercio.repository.MovimientoCuentaCorrienteRepository;
 import org.gestionComercio.repository.NumeradorComprobanteRepository;
@@ -106,6 +109,8 @@ public class VentaServiceImpl implements VentaService {
     private final LibroCuentaCorriente libroCuentaCorriente;
     private final MovimientoCuentaCorrienteRepository movimientoCuentaCorrienteRepository;
     private final AutorizadorEncargado autorizadorEncargado;
+    private final DevolucionRepository devolucionRepository;
+    private final ComprobanteArcaMapper comprobanteArcaMapper;
 
     @Override
     public VentaDto registrar(VentaDto dto) {
@@ -312,6 +317,11 @@ public class VentaServiceImpl implements VentaService {
                     + ".");
         }
 
+        if (devolucionRepository.existsByVentaId(ventaId)) {
+            throw new BusinessException("La " + referencia + " tiene devoluciones: no se puede anular entera. "
+                    + "Para dejarla sin efecto, registre la devolución de lo que queda.");
+        }
+
         Usuario usuario = sesionUsuario.getUsuario();
 
         // Si estaba facturada: nota de crédito pendiente, o se cancela la factura no enviada.
@@ -411,6 +421,10 @@ public class VentaServiceImpl implements VentaService {
                 .map(c -> CobroQrServiceImpl.toDto(c, false))
                 .orElse(null));
 
+        venta.setDevoluciones(devolucionRepository.findByVentaIdOrderByIdAsc(id).stream()
+                .map(d -> DevolucionServiceImpl.toDto(d, comprobanteArcaMapper))
+                .collect(Collectors.toCollection(ArrayList::new)));
+
         return venta;
     }
 
@@ -493,7 +507,7 @@ public class VentaServiceImpl implements VentaService {
         List<VentasPorCaja> ventas = new ArrayList<>(ventaRepository.totalizarPorCaja(desde, hasta, usuarioId));
         ventas.addAll(ventaRepository.totalizarSinCaja(desde, hasta, usuarioId));
 
-        return ventas;
+        return DescuentoDevoluciones.porCaja(ventas, devolucionRepository.buscar(desde, hasta), usuarioId);
     }
 
     // ------------------------------------------------------------------
@@ -599,7 +613,7 @@ public class VentaServiceImpl implements VentaService {
      * "Ticket N° 00000012", "Factura B N° 0003-00000123", o para una factura
      * todavía sin número, "Factura B (venta 45)".
      */
-    private static String referencia(Venta venta) {
+    static String referencia(Venta venta) {
 
         if (!venta.getTipoComprobante().esFactura()) {
             return TipoComprobante.formatear(venta.getTipoComprobante(), venta.getNumeroComprobante());
@@ -612,7 +626,7 @@ public class VentaServiceImpl implements VentaService {
                 : venta.getTipoComprobante().getDescripcion() + " (venta " + venta.getId() + ")";
     }
 
-    private static String recortar(String texto) {
+    static String recortar(String texto) {
         return texto.length() <= TEXTO_MAX ? texto : texto.substring(0, TEXTO_MAX - 1) + "…";
     }
 
@@ -630,9 +644,7 @@ public class VentaServiceImpl implements VentaService {
                 .orElseThrow(() -> new BusinessException("La venta se cobró en efectivo y su caja ya está "
                         + "cerrada. Abra una caja para registrar la devolución del efectivo."));
 
-        BigDecimal saldo = movimientoCajaRepository.findByCajaIdOrderByFechaAscIdAsc(caja.getId()).stream()
-                .map(m -> m.getImporte().multiply(BigDecimal.valueOf(m.getTipo().getSigno())))
-                .reduce(caja.getSaldoInicial(), BigDecimal::add);
+        BigDecimal saldo = saldo(caja, movimientoCajaRepository);
 
         if (efectivo.compareTo(saldo) > 0) {
             throw new BusinessException("No hay efectivo suficiente en caja para devolver la venta: "
@@ -642,6 +654,13 @@ public class VentaServiceImpl implements VentaService {
         }
 
         return caja;
+    }
+
+    /** El efectivo que tiene que haber en la caja según sus movimientos. */
+    static BigDecimal saldo(Caja caja, MovimientoCajaRepository movimientos) {
+        return movimientos.findByCajaIdOrderByFechaAscIdAsc(caja.getId()).stream()
+                .map(m -> m.getImporte().multiply(BigDecimal.valueOf(m.getTipo().getSigno())))
+                .reduce(caja.getSaldoInicial(), BigDecimal::add);
     }
 
     /**
@@ -744,7 +763,7 @@ public class VentaServiceImpl implements VentaService {
      * se indicaron, tienen que sumar exactamente el total: no lo hacen, por
      * ejemplo, si cambió un precio mientras se cobraba.
      */
-    private static void agregarPagos(Venta venta, List<PagoVentaDto> pagos) {
+    private void agregarPagos(Venta venta, List<PagoVentaDto> pagos) {
 
         if (pagos.isEmpty()) {
             venta.agregarPago(venta.getFormaPago(), venta.getTotal());
@@ -759,7 +778,36 @@ public class VentaServiceImpl implements VentaService {
                     + ". Si cambió algún precio, vuelva a cargar los productos.");
         }
 
-        pagos.forEach(p -> venta.agregarPago(p.formaPago(), p.importe().setScale(2)));
+        pagos.forEach(p -> venta.agregarPago(p.formaPago(), p.importe().setScale(2), creditoUsado(p)));
+    }
+
+    /**
+     * La devolución cuyo crédito se usa en el pago, bloqueada para que otra
+     * venta no use a la vez el mismo saldo.
+     *
+     * @return null si el pago no usa el crédito de una devolución
+     */
+    private Devolucion creditoUsado(PagoVentaDto pago) {
+
+        if (pago.formaPago() != FormaPago.CREDITO_DEVOLUCION) {
+            return null;
+        }
+
+        Devolucion devolucion = devolucionRepository.findParaModificar(pago.devolucionId())
+                .orElseThrow(() -> new EntityNotFoundException(
+                        "No existe la devolución N° " + pago.devolucionId() + "."));
+
+        BigDecimal saldo = devolucion.reintegradoCon(FormaPago.CREDITO_DEVOLUCION)
+                .subtract(devolucionRepository.creditoUsado(devolucion.getId()));
+
+        if (pago.importe().compareTo(saldo) > 0) {
+            throw new BusinessException(saldo.signum() <= 0
+                    ? "La devolución N° " + devolucion.getId() + " no tiene saldo a favor."
+                    : "A la devolución N° " + devolucion.getId() + " le quedan " + CurrencyUtils.format(saldo)
+                            + " a favor y se quieren usar " + CurrencyUtils.format(pago.importe()) + ".");
+        }
+
+        return devolucion;
     }
 
     /**

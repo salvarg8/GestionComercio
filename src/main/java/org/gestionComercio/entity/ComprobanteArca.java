@@ -9,6 +9,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToOne;
 import jakarta.persistence.OrderColumn;
 import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
@@ -57,6 +58,11 @@ public class ComprobanteArca extends BaseEntity {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "comprobante_asociado_id")
     private ComprobanteArca comprobanteAsociado;
+
+    /** La devolución de una nota de crédito parcial; null en los demás comprobantes. */
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "devolucion_id")
+    private Devolucion devolucion;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)

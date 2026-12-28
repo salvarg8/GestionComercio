@@ -22,6 +22,7 @@ import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.configuracion.ConfiguracionDto;
 import org.gestionComercio.dto.mercadopago.CobroQrDto;
 import org.gestionComercio.dto.producto.ProductoDto;
+import org.gestionComercio.dto.venta.CreditoDevolucion;
 import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.enums.EstadoCobroQr;
 import org.gestionComercio.enums.FormaPago;
@@ -33,6 +34,7 @@ import org.gestionComercio.navigation.Navigator;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.CobroQrService;
 import org.gestionComercio.service.ConfiguracionService;
+import org.gestionComercio.service.DevolucionService;
 import org.gestionComercio.service.FacturacionElectronicaService;
 import org.gestionComercio.service.VentaService;
 import org.gestionComercio.service.impl.mercadopago.RecuperacionCobrosQr;
@@ -93,6 +95,7 @@ class PuntoVentaControllerTest {
     private MockedStatic<TareaEnSegundoPlano> tareas;
     private Map<String, Object> vista;
     private Parent raiz;
+    private PuntoVentaController controlador;
 
     @BeforeAll
     static void iniciarJavaFx() {
@@ -370,6 +373,39 @@ class PuntoVentaControllerTest {
         });
     }
 
+    @Test
+    @DisplayName("Con el crédito de un cambio, confirmar abre los pagos con ese crédito; después de vender se olvida")
+    void cambio() throws Exception {
+
+        CreditoDevolucion credito = new CreditoDevolucion(7L, new BigDecimal("100.00"), "Consumidor final");
+        PagosCombinados pagos = new PagosCombinados(new BigDecimal("100.00"));
+        pagos.usarCredito(credito);
+
+        abrir();
+        enFx(() -> {
+            controlador.setData(credito);
+            assertThat(etiqueta("lblCredito").isVisible()).isTrue();
+            assertThat(etiqueta("lblCredito").getText()).contains("devolución N° 7");
+        });
+        agregarProducto();
+
+        enFx(() -> {
+            try (MockedConstruction<PagoCombinadoDialog> ventana = mockConstruction(PagoCombinadoDialog.class,
+                    (dialogo, contexto) -> {
+                        assertThat(contexto.arguments().get(2)).isEqualTo(credito);
+                        when(dialogo.mostrar()).thenReturn(Optional.of(pagos));
+                    })) {
+                presionar(KeyCode.F12);
+                assertThat(ventana.constructed()).hasSize(1);
+            }
+        });
+
+        ArgumentCaptor<VentaDto> pedido = ArgumentCaptor.forClass(VentaDto.class);
+        verify(ventas).registrar(pedido.capture());
+        assertThat(pedido.getValue().getPagos()).isEqualTo(pagos.pagos());
+        enFx(() -> assertThat(etiqueta("lblCredito").isVisible()).isFalse());
+    }
+
     private void combinar(Optional<PagosCombinados> pagos) throws Exception {
         enFx(() -> {
             try (MockedConstruction<PagoCombinadoDialog> ventana = mockConstruction(PagoCombinadoDialog.class,
@@ -521,8 +557,10 @@ class PuntoVentaControllerTest {
             FXMLLoader loader = new FXMLLoader(getClass().getResource(AppView.PUNTO_VENTA.getFxml()));
             loader.setControllerFactory(tipo -> new PuntoVentaController(ventas, navigator,
                     mock(ImpresionComprobante.class), facturacion, autorizacion, configuracion, cobros,
-                    mock(SeguimientoCobroQr.class), recuperacion, new SesionUsuario()));
+                    mock(SeguimientoCobroQr.class), recuperacion, new SesionUsuario(),
+                    mock(DevolucionService.class)));
             raiz = loader.load();
+            controlador = loader.getController();
             new Scene(raiz);
             vista = loader.getNamespace();
         });

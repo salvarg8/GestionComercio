@@ -17,13 +17,16 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
+import org.gestionComercio.dto.venta.CreditoDevolucion;
 import org.gestionComercio.dto.venta.PagoVentaDto;
 import org.gestionComercio.enums.FormaPago;
+import org.gestionComercio.exception.BusinessException;
 import org.gestionComercio.util.dialog.Dialogs;
 
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
 
 /**
  * Reparte el total de una venta entre varias formas de pago: se agregan y se
@@ -47,13 +50,25 @@ class PagoCombinadoDialog {
     private final Label lblVuelto = new Label();
     private final Label lblError = new Label();
 
+    /** Busca el crédito de una devolución por su número. */
+    private final Function<Long, CreditoDevolucion> buscarCredito;
+    private final TextField txtDevolucion = new TextField();
+    private final Button btnDevolucion = new Button("Usar devolución");
+
     private Button botonRegistrar;
 
-    PagoCombinadoDialog(BigDecimal total, List<FormaPago> formas) {
+    /** @param credito el de un cambio recién hecho, que ya queda cargado; null si no hay */
+    PagoCombinadoDialog(BigDecimal total, List<FormaPago> formas, CreditoDevolucion credito,
+                        Function<Long, CreditoDevolucion> buscarCredito) {
+        this.buscarCredito = buscarCredito;
         this.total = total;
         this.pagos = new PagosCombinados(total);
         cmbFormaPago.getItems().setAll(formas);
         cmbFormaPago.setValue(formas.get(0));
+
+        if (credito != null) {
+            pagos.usarCredito(credito);
+        }
     }
 
     /**
@@ -72,6 +87,8 @@ class PagoCombinadoDialog {
 
         btnAgregar.setOnAction(e -> agregar());
         txtImporte.setOnAction(e -> agregar());
+        btnDevolucion.setOnAction(e -> usarDevolucion());
+        txtDevolucion.setOnAction(e -> usarDevolucion());
         txtPagaCon.textProperty().addListener((obs, o, n) -> actualizar());
 
         // Enter en "paga con" registra la venta, sólo si ya está todo cubierto.
@@ -121,7 +138,12 @@ class PagoCombinadoDialog {
         lblError.setWrapText(true);
         lblError.setMaxWidth(ANCHO);
 
-        VBox contenido = new VBox(12, totales, nuevo, lista, panelEfectivo, lblError);
+        txtDevolucion.setPromptText("N° de devolución");
+        txtDevolucion.setPrefColumnCount(10);
+        btnDevolucion.getStyleClass().add("btn-secondary");
+        HBox devolucion = new HBox(8, txtDevolucion, btnDevolucion);
+
+        VBox contenido = new VBox(12, totales, nuevo, devolucion, lista, panelEfectivo, lblError);
         contenido.setPrefWidth(ANCHO);
         return contenido;
     }
@@ -163,6 +185,31 @@ class PagoCombinadoDialog {
     }
 
     /** La siguiente forma de pago que todavía no se usó. */
+    /** Suma a los pagos lo que el cliente tiene a favor por una devolución. */
+    private void usarDevolucion() {
+
+        String numero = txtDevolucion.getText() == null ? "" : txtDevolucion.getText().trim();
+
+        try {
+            if (!numero.matches("\\d{1,18}")) {
+                throw new IllegalArgumentException("Escriba el número de la devolución.");
+            }
+            pagos.usarCredito(buscarCredito.apply(Long.valueOf(numero)));
+        } catch (IllegalArgumentException | BusinessException e) {
+            lblError.setText(e.getMessage());
+            return;
+        }
+
+        txtDevolucion.clear();
+        refrescar();
+
+        if (pagos.completo()) {
+            botonRegistrar.requestFocus();
+        } else {
+            enfocarImporte();
+        }
+    }
+
     private void proponerOtraForma() {
         cmbFormaPago.getItems().stream()
                 .filter(f -> pagos.pagos().stream().noneMatch(p -> p.formaPago() == f))
@@ -188,6 +235,8 @@ class PagoCombinadoDialog {
         cmbFormaPago.setDisable(completo);
         txtImporte.setDisable(completo);
         btnAgregar.setDisable(completo);
+        txtDevolucion.setDisable(completo);
+        btnDevolucion.setDisable(completo);
 
         boolean efectivo = pagos.efectivo().signum() > 0;
         panelEfectivo.setVisible(efectivo);
@@ -218,7 +267,8 @@ class PagoCombinadoDialog {
             enfocarImporte();
         });
 
-        HBox renglon = new HBox(12, new Label(pago.formaPago().getDescripcion()), espacio,
+        HBox renglon = new HBox(12, new Label(pago.formaPago().getDescripcion()
+                        + (pago.devolucionId() == null ? "" : " N° " + pago.devolucionId())), espacio,
                 new Label(VentaFormato.importe(pago.importe())), quitar);
         renglon.setAlignment(Pos.CENTER_LEFT);
         return renglon;

@@ -14,6 +14,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -79,6 +80,18 @@ class LibroCuentaCorriente {
         movimientoRepository.save(crear(() -> MovimientoCuentaCorriente.anular(deuda, descripcion, usuario)));
 
         imputar(deuda.getCliente().getId(), usuario);
+    }
+
+    /**
+     * Descuenta de la deuda de la venta lo que el cliente devolvió y vuelve a
+     * imputar: si ya la había pagado, queda como saldo a favor.
+     */
+    void devolver(Venta venta, BigDecimal importe, String descripcion, Usuario usuario) {
+
+        movimientoRepository.save(
+                crear(() -> MovimientoCuentaCorriente.devolucion(venta, importe, descripcion, usuario)));
+
+        imputar(venta.getCliente().getId(), usuario);
     }
 
     /**

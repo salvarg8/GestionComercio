@@ -91,6 +91,7 @@ public enum PermisoCodigo {
     VENTA_VER("Ventas", "Ver ventas"),
     VENTA_CREAR("Ventas", "Crear ventas"),
     VENTA_ANULAR("Ventas", "Anular ventas"),
+    VENTA_DEVOLVER("Ventas", "Registrar devoluciones y cambios de productos vendidos"),
 
     // Cuenta corriente de clientes
     CUENTA_CORRIENTE_VER("Cuenta corriente",
