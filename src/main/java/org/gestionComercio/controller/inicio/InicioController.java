@@ -34,6 +34,7 @@ import org.gestionComercio.service.CajaService;
 import org.gestionComercio.service.CobroQrService;
 import org.gestionComercio.service.ConfiguracionArcaService;
 import org.gestionComercio.service.ConsultaStockService;
+import org.gestionComercio.service.CopiaExternaService;
 import org.gestionComercio.service.FacturacionElectronicaService;
 import org.gestionComercio.service.LicenciaService;
 import org.gestionComercio.service.VentaService;
@@ -186,6 +187,7 @@ public class InicioController extends AbstractController {
     private final FacturacionElectronicaService facturacion;
     private final LicenciaService licenciaService;
     private final CobroQrService cobroQrService;
+    private final CopiaExternaService copiaExternaService;
 
     /** Ve las ventas de todas las cajas (VENTA_VER). */
     private boolean veVentasDeTodos;
@@ -198,6 +200,7 @@ public class InicioController extends AbstractController {
     private boolean veCertificadoArca;
     private boolean vePendientesCae;
     private boolean veCobrosQr;
+    private boolean veBackup;
 
     @Override
     protected void initializeComponents() {
@@ -211,6 +214,7 @@ public class InicioController extends AbstractController {
         veCertificadoArca = navigator.puedeAcceder(AppView.FACTURACION_CONFIG);
         vePendientesCae = navigator.puedeAcceder(AppView.FACTURACION_PENDIENTES);
         veCobrosQr = navigator.puedeAcceder(AppView.COBROS_QR);
+        veBackup = navigator.puedeAcceder(AppView.BACKUP);
 
         configurarTarjetasDeVentas();
         configurarTablaVentasPorCaja();
@@ -303,7 +307,8 @@ public class InicioController extends AbstractController {
      * Avisa el estado de la licencia si hay algo que avisar, si el certificado
      * de ARCA está vencido o por vencer
      * (FACTURACION_CONFIGURAR) y si hay comprobantes sin CAE
-     * (FACTURACION_REINTENTAR). Un error al consultar no se muestra: son avisos.
+     * (FACTURACION_REINTENTAR), cobros con QR sin resolver, o si la copia de
+     * seguridad fuera de la PC falla o quedó vieja. Un error al consultar no se muestra: son avisos.
      */
     private void mostrarAvisos() {
 
@@ -361,6 +366,16 @@ public class InicioController extends AbstractController {
                 avisoCobrosQr(cobroQrService.listarSinResolver()).ifPresent(avisos::add);
             } catch (RuntimeException e) {
                 ErroresInesperados.registrar("consultar los cobros con QR para los avisos", e);
+                // Sin aviso.
+            }
+        }
+
+        if (veBackup) {
+            try {
+                copiaExternaService.obtener().aviso(LocalDateTime.now()).ifPresent(texto ->
+                        avisos.add(aviso(texto, "form-warning", "Ver copias", AppView.BACKUP)));
+            } catch (RuntimeException e) {
+                ErroresInesperados.registrar("consultar la copia externa para los avisos", e);
                 // Sin aviso.
             }
         }

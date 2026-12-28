@@ -21,11 +21,13 @@ import lombok.RequiredArgsConstructor;
 import org.gestionComercio.backup.ArchivosBackup;
 import org.gestionComercio.controller.base.AbstractController;
 import org.gestionComercio.dto.backup.ArchivoBackup;
+import org.gestionComercio.dto.backup.EstadoCopiaExterna;
 import org.gestionComercio.enums.PermisoCodigo;
 import org.gestionComercio.exception.BusinessException;
 import org.gestionComercio.exception.ErroresInesperados;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.BackupService;
+import org.gestionComercio.service.CopiaExternaService;
 import org.gestionComercio.util.dialog.Dialogs;
 import org.springframework.context.annotation.Scope;
 import org.springframework.stereotype.Controller;
@@ -54,6 +56,7 @@ public class BackupController extends AbstractController {
     private static final DateTimeFormatter FORMATO_FECHA = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss");
 
     private final BackupService backupService;
+    private final CopiaExternaService copiaExternaService;
     private final SesionUsuario sesionUsuario;
 
     @FXML
@@ -113,6 +116,30 @@ public class BackupController extends AbstractController {
     @FXML
     private Button btnUsarSeleccionada;
 
+    @FXML
+    private Label lblExterna;
+
+    @FXML
+    private Label lblErrorExterna;
+
+    @FXML
+    private VBox panelConfigurarExterna;
+
+    @FXML
+    private TextField txtCarpetaExterna;
+
+    @FXML
+    private Button btnElegirCarpetaExterna;
+
+    @FXML
+    private Button btnQuitarExterna;
+
+    @FXML
+    private TextField txtRetencionExterna;
+
+    @FXML
+    private Button btnGuardarExterna;
+
     private final Preferences preferencias = Preferences.userNodeForPackage(BackupController.class);
 
     @Override
@@ -139,11 +166,20 @@ public class BackupController extends AbstractController {
 
         lblAutomaticas.setText(descripcionAutomaticas());
 
+        // La carpeta es de la PC servidor: sólo ahí se puede elegir y comprobar.
+        mostrar(panelConfigurarExterna, puedeCrear && backupService.isAutomaticoHabilitado());
+        execute(() -> {
+            EstadoCopiaExterna externa = copiaExternaService.obtener();
+            txtCarpetaExterna.setText(externa.carpeta());
+            txtRetencionExterna.setText(String.valueOf(externa.retencion()));
+        });
+
         cargarAutomaticas();
     }
 
     @Override
     protected void initializeBindings() {
+        btnQuitarExterna.disableProperty().bind(txtCarpetaExterna.textProperty().isEmpty());
         btnUsarSeleccionada.disableProperty().bind(tblAutomaticas.getSelectionModel().selectedItemProperty().isNull());
     }
 
@@ -155,6 +191,9 @@ public class BackupController extends AbstractController {
         btnElegirArchivo.setOnAction(e -> elegirArchivo());
         btnRestaurar.setOnAction(e -> restaurar());
         btnActualizar.setOnAction(e -> cargarAutomaticas());
+        btnElegirCarpetaExterna.setOnAction(e -> elegirCarpetaExterna());
+        btnQuitarExterna.setOnAction(e -> txtCarpetaExterna.clear());
+        btnGuardarExterna.setOnAction(e -> guardarExterna());
         btnUsarSeleccionada.setOnAction(e -> {
             ArchivoBackup seleccionada = tblAutomaticas.getSelectionModel().getSelectedItem();
             if (seleccionada != null) {
@@ -178,6 +217,81 @@ public class BackupController extends AbstractController {
 
     private void cargarAutomaticas() {
         execute(() -> tblAutomaticas.getItems().setAll(backupService.listarBackupsAutomaticos()));
+        execute(() -> mostrarExterna(copiaExternaService.obtener()));
+    }
+
+    // ------------------------------------------------------------------
+    // Copia fuera de la PC
+    // ------------------------------------------------------------------
+
+    private void mostrarExterna(EstadoCopiaExterna externa) {
+
+        if (externa.configurada()) {
+            lblExterna.setText("Cada copia automática se guarda también en " + externa.carpeta()
+                    + ", donde se conservan las últimas " + externa.retencion()
+                    + ".\nÚltima copia correcta: " + externa.ultimaCopiaTexto() + ".");
+        } else {
+            lblExterna.setText("Las copias automáticas quedan sólo en la PC servidor: si se rompe su disco, se pierden "
+                    + "junto con la base. " + (backupService.isAutomaticoHabilitado()
+                    ? "Elija una segunda carpeta en OneDrive, Google Drive, otra PC de la red o un disco externo."
+                    : "En la PC servidor se puede elegir una segunda carpeta."));
+        }
+
+        lblErrorExterna.setText(externa.error() == null ? "" : "No se puede copiar en la carpeta: "
+                + externa.error() + ". Se vuelve a intentar cada 5 minutos.");
+        mostrar(lblErrorExterna, externa.error() != null);
+    }
+
+    private void elegirCarpetaExterna() {
+
+        DirectoryChooser chooser = new DirectoryChooser();
+        chooser.setTitle("Carpeta fuera de esta PC para las copias automáticas");
+
+        String actual = txtCarpetaExterna.getText();
+        if (actual != null && !actual.isBlank() && new File(actual).isDirectory()) {
+            chooser.setInitialDirectory(new File(actual));
+        }
+
+        File carpeta = chooser.showDialog(ventana());
+
+        if (carpeta != null) {
+            txtCarpetaExterna.setText(carpeta.getAbsolutePath());
+        }
+    }
+
+    private void guardarExterna() {
+
+        String cantidad = txtRetencionExterna.getText() == null ? "" : txtRetencionExterna.getText().strip();
+
+        if (!cantidad.matches("\\d{1,4}")) {
+            warning("Ingrese cuántas copias conservar, con un número entero.");
+            return;
+        }
+
+        String carpeta = txtCarpetaExterna.getText();
+        int retencion = Integer.parseInt(cantidad);
+
+        enSegundoPlano("Guardando y copiando fuera de esta PC…",
+                () -> copiaExternaService.guardar(carpeta, retencion), externa -> {
+                    mostrarExterna(externa);
+                    avisarGuardada(externa);
+                });
+    }
+
+    private static void avisarGuardada(EstadoCopiaExterna externa) {
+
+        if (!externa.configurada()) {
+            Dialogs.exito("Copia fuera de la PC desactivada",
+                    "Las copias automáticas quedan sólo en esta PC. Las que ya estaban en la otra carpeta no se borraron.");
+        } else if (externa.error() != null) {
+            Dialogs.advertencia("Se guardó la carpeta, pero no se pudo copiar",
+                    "Motivo: " + externa.error() + ".\n\nSe vuelve a intentar cada 5 minutos.");
+        } else if (externa.ultimaCopia() == null) {
+            Dialogs.exito("Carpeta guardada", "Todavía no hay copias automáticas. La próxima se guarda también ahí.");
+        } else {
+            Dialogs.exito("Copia fuera de la PC al día", "La última copia automática, del "
+                    + externa.ultimaCopiaTexto() + ", ya está en:\n" + externa.carpeta());
+        }
     }
 
     // ------------------------------------------------------------------
@@ -261,12 +375,16 @@ public class BackupController extends AbstractController {
             return;
         }
 
+        String avisoExterna = txtCarpetaExterna.getText() == null || txtCarpetaExterna.getText().isBlank() ? ""
+                : "La configuración de la copia fuera de la PC volvió a la que tenía esa copia: revísela al entrar.\n\n";
+
         enSegundoPlano("Restaurando la copia de seguridad. No apague la PC ni cierre la aplicación…",
                 () -> backupService.restaurar(archivo),
                 copiaPrevia -> {
                     Dialogs.exito("Restauración terminada",
                             "Se restauró la copia \"" + archivo.getFileName() + "\".\n\n"
                                     + "La base anterior se guardó en:\n" + copiaPrevia + "\n\n"
+                                    + avisoExterna
                                     + "La aplicación se va a cerrar. Vuelva a abrirla en esta y en las demás PC.");
                     Platform.exit();
                 });

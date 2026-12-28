@@ -24,6 +24,10 @@ import java.util.stream.Stream;
  * la copia que se hace antes de restaurar lleva además el sufijo
  * {@code _antes_de_restaurar}. Sólo se listan y borran archivos con ese
  * formato: nunca se toca otro archivo de la carpeta.</p>
+ *
+ * <p>En la carpeta externa llevan el sufijo {@code _automatica}. Ahí se pueden
+ * guardar también copias manuales, que tienen el mismo formato que las
+ * automáticas: sin esa marca, la retención las borraría.</p>
  */
 public final class ArchivosBackup {
 
@@ -32,11 +36,16 @@ public final class ArchivosBackup {
     static final String PREFIJO = "gestion_comercio_";
     public static final String SUFIJO_ANTES_DE_RESTAURAR = "_antes_de_restaurar";
 
+    static final String SUFIJO_EXTERNA = "_automatica";
+
     private static final DateTimeFormatter FORMATO_FECHA = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
 
     private static final Pattern PATRON = Pattern.compile(
             "^" + PREFIJO + "(\\d{8}_\\d{6})(?:_\\d+)?(" + SUFIJO_ANTES_DE_RESTAURAR + ")?"
                     + Pattern.quote(EXTENSION) + "$");
+
+    private static final Pattern PATRON_EXTERNA = Pattern.compile(
+            "^" + PREFIJO + "(\\d{8}_\\d{6})(?:_\\d+)?" + SUFIJO_EXTERNA + Pattern.quote(EXTENSION) + "$");
 
     private ArchivosBackup() {
     }
@@ -61,6 +70,20 @@ public final class ArchivosBackup {
 
     /** Copias de la carpeta, de la más nueva a la más vieja. Vacío si la carpeta no existe. */
     public static List<ArchivoBackup> listar(Path carpeta) {
+        return listar(carpeta, PATRON);
+    }
+
+    /** Copias automáticas de la carpeta externa, de la más nueva a la más vieja. */
+    public static List<ArchivoBackup> listarExternas(Path carpeta) {
+        return listar(carpeta, PATRON_EXTERNA);
+    }
+
+    /** Nombre que lleva en la carpeta externa una copia automática local. */
+    public static String nombreExterno(String nombreLocal) {
+        return nombreLocal.substring(0, nombreLocal.length() - EXTENSION.length()) + SUFIJO_EXTERNA + EXTENSION;
+    }
+
+    private static List<ArchivoBackup> listar(Path carpeta, Pattern patron) {
 
         if (!Files.isDirectory(carpeta)) {
             return List.of();
@@ -70,7 +93,7 @@ public final class ArchivosBackup {
 
             return archivos
                     .filter(Files::isRegularFile)
-                    .map(ArchivosBackup::leer)
+                    .map(ruta -> leer(ruta, patron))
                     .flatMap(Optional::stream)
                     .sorted(Comparator.comparing(ArchivoBackup::fecha)
                             .thenComparing(ArchivoBackup::nombre)
@@ -94,6 +117,16 @@ public final class ArchivosBackup {
                 .filter(archivo -> !archivo.antesDeRestaurar())
                 .toList();
 
+        return borrarSobrantes(automaticas, conservar);
+    }
+
+    /** Igual que {@link #aplicarRetencion}, en la carpeta externa: sólo borra las que dejó el sistema. */
+    public static List<Path> aplicarRetencionExterna(Path carpeta, int conservar) {
+        return borrarSobrantes(listarExternas(carpeta), conservar);
+    }
+
+    private static List<Path> borrarSobrantes(List<ArchivoBackup> automaticas, int conservar) {
+
         List<Path> borrados = new ArrayList<>();
 
         for (ArchivoBackup archivo : automaticas.subList(Math.min(conservar, automaticas.size()),
@@ -110,8 +143,12 @@ public final class ArchivosBackup {
     }
 
     static Optional<ArchivoBackup> leer(Path ruta) {
+        return leer(ruta, PATRON);
+    }
 
-        Matcher matcher = PATRON.matcher(ruta.getFileName().toString());
+    private static Optional<ArchivoBackup> leer(Path ruta, Pattern patron) {
+
+        Matcher matcher = patron.matcher(ruta.getFileName().toString());
 
         if (!matcher.matches()) {
             return Optional.empty();
@@ -120,7 +157,7 @@ public final class ArchivosBackup {
         try {
             LocalDateTime fecha = LocalDateTime.parse(matcher.group(1), FORMATO_FECHA);
             long tamanio = Files.size(ruta);
-            return Optional.of(new ArchivoBackup(ruta, fecha, tamanio, matcher.group(2) != null));
+            return Optional.of(new ArchivoBackup(ruta, fecha, tamanio, patron == PATRON && matcher.group(2) != null));
         } catch (DateTimeParseException | IOException ex) {
             return Optional.empty();
         }
