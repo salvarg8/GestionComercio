@@ -42,6 +42,19 @@ public class ProductoValidator implements Validator<ProductoDto> {
     @Override
     public ValidationResult validate(ProductoDto dto) {
 
+        ValidationResult result = validarDatos(dto);
+
+        validarCodigoLibre(dto, result);
+        validarCodigoBarrasLibre(dto, result);
+        validarCodigoBalanzaLibre(dto, result);
+        validarRelaciones(dto, result);
+
+        return result;
+    }
+
+    /** Lo que se puede controlar sin consultar la base: todo menos los códigos repetidos y las relaciones. */
+    public ValidationResult validarDatos(ProductoDto dto) {
+
         ValidationResult result = new ValidationResult();
 
         validarCodigo(dto, result);
@@ -52,7 +65,6 @@ public class ProductoValidator implements Validator<ProductoDto> {
         validarPrecios(dto, result);
         validarStock(dto, result);
         validarClasificacionFiscal(dto, result);
-        validarRelaciones(dto, result);
 
         return result;
     }
@@ -61,13 +73,16 @@ public class ProductoValidator implements Validator<ProductoDto> {
 
         ValidationUtils.required(dto.getCodigo(), "codigo", "El código interno es obligatorio.", result);
 
-        if (dto.getCodigo() == null || dto.getCodigo().isBlank()) {
-            return;
-        }
-
-        if (dto.getCodigo().length() > CODIGO_MAX) {
+        if (dto.getCodigo() != null && dto.getCodigo().length() > CODIGO_MAX) {
             result.addError("codigo",
                     "El código interno no puede superar los " + CODIGO_MAX + " caracteres.");
+        }
+    }
+
+    private void validarCodigoLibre(ProductoDto dto, ValidationResult result) {
+
+        if (dto.getCodigo() == null || dto.getCodigo().isBlank()) {
+            return;
         }
 
         // Sólo cuentan los productos activos: uno dado de baja libera su código.
@@ -97,6 +112,13 @@ public class ProductoValidator implements Validator<ProductoDto> {
         if (dto.getCodigoBarras().chars().anyMatch(Character::isWhitespace)) {
             result.addError("codigoBarras", "El código de barras no puede contener espacios.");
         }
+    }
+
+    private void validarCodigoBarrasLibre(ProductoDto dto, ValidationResult result) {
+
+        if (dto.getCodigoBarras() == null || dto.getCodigoBarras().isBlank()) {
+            return;
+        }
 
         // Sólo cuentan los productos activos: uno dado de baja libera su código.
         Optional<Producto> existente = dto.getId() == null
@@ -115,13 +137,17 @@ public class ProductoValidator implements Validator<ProductoDto> {
 
         Integer codigo = dto.getCodigoBalanza();
 
-        if (codigo == null) {
-            return;
-        }
-
-        if (codigo < 1 || codigo > FormatoEtiquetaBalanza.CODIGO_MAX) {
+        if (codigo != null && (codigo < 1 || codigo > FormatoEtiquetaBalanza.CODIGO_MAX)) {
             result.addError("codigoBalanza", "El código de balanza tiene que estar entre 1 y "
                     + FormatoEtiquetaBalanza.CODIGO_MAX + ".");
+        }
+    }
+
+    private void validarCodigoBalanzaLibre(ProductoDto dto, ValidationResult result) {
+
+        Integer codigo = dto.getCodigoBalanza();
+
+        if (codigo == null) {
             return;
         }
 

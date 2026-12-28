@@ -336,6 +336,16 @@ public enum AppView {
             PermisoCodigo.CONFIGURACION_VER
     ),
 
+    /** Alta y actualización de productos desde una planilla de Excel, con vista previa. */
+    IMPORTACION_PRODUCTOS(
+            "/org/gestionComercio/view/producto/ImportacionProductos.fxml",
+            "Importar productos",
+            NavigationType.CONTENT,
+            WindowMode.MAXIMIZED,
+            false,
+            PermisoCodigo.PRODUCTO_IMPORTAR
+    ),
+
     /** Actualización masiva de precios por porcentaje, con vista previa e historial. */
     ACTUALIZACION_PRECIOS(
             "/org/gestionComercio/view/producto/ActualizacionPrecios.fxml",

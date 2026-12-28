@@ -41,6 +41,9 @@ public enum PermisoCodigo {
     PRODUCTO_EDITAR("Productos", "Editar productos"),
     PRODUCTO_DAR_BAJA("Productos", "Dar de baja productos"),
     PRODUCTO_HABILITAR("Productos", "Volver a habilitar productos dados de baja"),
+    PRODUCTO_IMPORTAR("Productos",
+            "Importar productos desde Excel (crea y edita productos, crea las categorías, marcas y proveedores "
+                    + "que falten y registra el stock inicial)"),
     PRODUCTO_ACTUALIZAR_PRECIOS("Productos",
             "Actualizar los precios de muchos productos a la vez por porcentaje y ver el historial"),
 

@@ -90,6 +90,22 @@ public class ProductoServiceImpl implements ProductoService {
             throw productoModificado(producto, null);
         }
 
+        verificarStockAlCambiar(dto, producto);
+
+        productoMapper.updateEntity(dto, producto);
+
+        cargarRelaciones(producto, dto);
+
+        try {
+            return productoMapper.toDto(productoRepository.saveAndFlush(producto));
+        } catch (OptimisticLockingFailureException e) {
+            throw productoModificado(producto, e);
+        }
+    }
+
+    /** @throws BusinessException si el stock actual no admite la unidad o las reglas de stock nuevas */
+    static void verificarStockAlCambiar(ProductoDto dto, Producto producto) {
+
         if (dto.getUnidadMedida() != null
                 && !dto.getUnidadMedida().isFraccionable()
                 && !CantidadUtils.esEntera(CantidadUtils.normalizar(producto.getStock()))) {
@@ -110,16 +126,6 @@ public class ProductoServiceImpl implements ProductoService {
             throw new BusinessException("No se puede " + accion + " \""
                     + producto.getNombre() + "\" porque su stock actual es "
                     + CantidadUtils.formatear(producto.getStock()) + ". Ajuste primero el stock a cero o más.");
-        }
-
-        productoMapper.updateEntity(dto, producto);
-
-        cargarRelaciones(producto, dto);
-
-        try {
-            return productoMapper.toDto(productoRepository.saveAndFlush(producto));
-        } catch (OptimisticLockingFailureException e) {
-            throw productoModificado(producto, e);
         }
     }
 
@@ -280,7 +286,7 @@ public class ProductoServiceImpl implements ProductoService {
      * Recorta espacios, deja en null los opcionales vacíos y completa los valores
      * por defecto de los indicadores de stock.
      */
-    private void normalizar(ProductoDto dto) {
+    static void normalizar(ProductoDto dto) {
 
         dto.setCodigo(recortar(dto.getCodigo()));
         dto.setNombre(recortar(dto.getNombre()));
@@ -301,11 +307,11 @@ public class ProductoServiceImpl implements ProductoService {
         }
     }
 
-    private String recortar(String valor) {
+    private static String recortar(String valor) {
         return valor == null ? null : valor.trim();
     }
 
-    private String opcional(String valor) {
+    private static String opcional(String valor) {
 
         if (valor == null) {
             return null;

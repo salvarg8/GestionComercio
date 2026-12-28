@@ -54,6 +54,9 @@ public class ProductoListController extends AbstractController {
     private Button btnNuevo;
 
     @FXML
+    private Button btnImportar;
+
+    @FXML
     private TableView<ProductoDto> tblProductos;
 
     @FXML
@@ -106,6 +109,10 @@ public class ProductoListController extends AbstractController {
         btnNuevo.setVisible(puedeCrear);
         btnNuevo.setManaged(puedeCrear);
 
+        boolean puedeImportar = navigator.puedeAcceder(AppView.IMPORTACION_PRODUCTOS);
+        btnImportar.setVisible(puedeImportar);
+        btnImportar.setManaged(puedeImportar);
+
         configurarFiltroEstado();
         configurarColumnas();
         cargarProductos();
@@ -116,6 +123,7 @@ public class ProductoListController extends AbstractController {
     protected void initializeEvents() {
 
         btnNuevo.setOnAction(e -> nuevo());
+        btnImportar.setOnAction(e -> navigator.navigate(AppView.IMPORTACION_PRODUCTOS));
 
         txtBuscar.textProperty().addListener((obs, oldValue, newValue) -> cargarProductos());
 

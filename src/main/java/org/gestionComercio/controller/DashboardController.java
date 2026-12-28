@@ -401,7 +401,7 @@ public class DashboardController extends AbstractController {
         return switch (vista) {
             case INICIO, ACTUALIZACION_PRECIOS, ETIQUETAS, STOCK_CONSULTA, MOVIMIENTO_HISTORIAL,
                  CUENTA_CORRIENTE, CUENTA_PROVEEDOR, REPORTES, CONFIGURACION -> vista;
-            case PRODUCTO_LIST, PRODUCTO_FORM -> AppView.PRODUCTO_LIST;
+            case PRODUCTO_LIST, PRODUCTO_FORM, IMPORTACION_PRODUCTOS -> AppView.PRODUCTO_LIST;
             case CATEGORIA_LIST, CATEGORIA_FORM -> AppView.CATEGORIA_LIST;
             case MARCA_LIST, MARCA_FORM -> AppView.MARCA_LIST;
             case PROVEEDOR_LIST, PROVEEDOR_FORM -> AppView.PROVEEDOR_LIST;

@@ -370,7 +370,7 @@ final class DatosDePrueba {
 
     private static final Set<PermisoCodigo> REPOSITOR = EnumSet.of(
             PermisoCodigo.PRODUCTO_VER, PermisoCodigo.PRODUCTO_CREAR, PermisoCodigo.PRODUCTO_EDITAR,
-            PermisoCodigo.PRODUCTO_ACTUALIZAR_PRECIOS, PermisoCodigo.ETIQUETA_GENERAR,
+            PermisoCodigo.PRODUCTO_IMPORTAR, PermisoCodigo.PRODUCTO_ACTUALIZAR_PRECIOS, PermisoCodigo.ETIQUETA_GENERAR,
             PermisoCodigo.INVENTARIO_VER, PermisoCodigo.INVENTARIO_REGISTRAR_ENTRADA,
             PermisoCodigo.INVENTARIO_REGISTRAR_SALIDA, PermisoCodigo.INVENTARIO_AJUSTAR,
             PermisoCodigo.CATEGORIA_VER, PermisoCodigo.MARCA_VER, PermisoCodigo.PROVEEDOR_VER,
