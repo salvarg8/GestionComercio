@@ -11,6 +11,7 @@ import org.gestionComercio.config.conexion.DatosConexion;
 import org.gestionComercio.config.conexion.DiagnosticoConexion;
 import org.gestionComercio.config.conexion.EntornoArranque;
 import org.gestionComercio.controller.conexion.ConexionDialog;
+import org.gestionComercio.exception.ManejadorErroresNoCapturados;
 import org.gestionComercio.navigation.AppView;
 import org.gestionComercio.navigation.Navigator;
 import org.gestionComercio.navigation.StageManager;
@@ -50,6 +51,8 @@ public class App extends Application {
 
         // Carpeta de conexion.properties, logs y copias (application-prod.properties).
         entorno.publicarDirectorio();
+
+        Thread.setDefaultUncaughtExceptionHandler(new ManejadorErroresNoCapturados(this::mensajeDeConexion));
 
         // Instalada, la carpeta de la aplicación no admite escritura: los logos van a la de datos.
         if (entorno.esProduccion() && System.getProperty(ImageUtils.PROPIEDAD_CARPETA_LOGOS) == null) {

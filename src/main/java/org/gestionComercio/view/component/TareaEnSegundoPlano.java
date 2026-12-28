@@ -13,6 +13,7 @@ import javafx.stage.StageStyle;
 import javafx.stage.Window;
 import javafx.stage.WindowEvent;
 import org.gestionComercio.exception.BusinessException;
+import org.gestionComercio.exception.ErroresInesperados;
 import org.gestionComercio.exception.ValidationException;
 import org.gestionComercio.util.dialog.Dialogs;
 import org.gestionComercio.util.dialog.ValidationDialog;
@@ -40,7 +41,8 @@ public final class TareaEnSegundoPlano {
     }
 
     /**
-     * @param alFallar recibe la excepción del trabajo, en el hilo de la interfaz
+     * @param alFallar recibe la excepción del trabajo, en el hilo de la interfaz; si es
+     *                 inesperada, ya quedó en el log
      */
     public static <T> void ejecutar(String mensaje, Callable<T> trabajo, Consumer<T> alTerminar,
                                     Consumer<Throwable> alFallar) {
@@ -61,6 +63,7 @@ public final class TareaEnSegundoPlano {
 
         task.setOnFailed(e -> {
             espera.hide();
+            ErroresInesperados.registrar("tarea \"" + mensaje + "\"", task.getException());
             alFallar.accept(task.getException());
         });
 
@@ -72,7 +75,7 @@ public final class TareaEnSegundoPlano {
         espera.show();
     }
 
-    /** Muestra el error como lo hace {@code AbstractController.execute}. */
+    /** Muestra el error como lo hace {@code AbstractController.execute}, sin registrarlo en el log. */
     public static void mostrarError(Throwable error) {
 
         if (error instanceof ValidationException ex) {

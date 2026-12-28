@@ -19,6 +19,7 @@ import lombok.RequiredArgsConstructor;
 import org.gestionComercio.config.VersionAplicacion;
 import org.gestionComercio.controller.base.AbstractController;
 import org.gestionComercio.controller.licencia.CambiosLicencia;
+import org.gestionComercio.exception.ErroresInesperados;
 import org.gestionComercio.licencia.EstadoLicencia;
 import org.gestionComercio.manual.ManualUsuario;
 import org.gestionComercio.navigation.AppView;
@@ -169,6 +170,7 @@ public class DashboardController extends AbstractController {
         try {
             mostrarEstadoLicencia(licenciaService.estado());
         } catch (RuntimeException e) {
+            ErroresInesperados.registrar("consultar el estado de la licencia", e);
             // Sin indicador.
         }
         cambiosLicencia.estadoProperty().addListener(new WeakChangeListener<>(alCambiarLicencia));

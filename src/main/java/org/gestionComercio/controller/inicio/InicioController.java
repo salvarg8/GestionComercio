@@ -25,6 +25,7 @@ import org.gestionComercio.dto.venta.ResumenVentas;
 import org.gestionComercio.dto.venta.VentasPorCaja;
 import org.gestionComercio.enums.EstadoCaja;
 import org.gestionComercio.enums.PermisoCodigo;
+import org.gestionComercio.exception.ErroresInesperados;
 import org.gestionComercio.licencia.EstadoLicencia;
 import org.gestionComercio.navigation.AppView;
 import org.gestionComercio.navigation.Navigator;
@@ -317,6 +318,7 @@ public class InicioController extends AbstractController {
                         "Ver licencia", navigator.puedeAcceder(AppView.LICENCIA) ? AppView.LICENCIA : null));
             }
         } catch (RuntimeException e) {
+            ErroresInesperados.registrar("consultar la licencia para los avisos", e);
             // Sin aviso.
         }
 
@@ -334,6 +336,7 @@ public class InicioController extends AbstractController {
                             "Renovar certificado", AppView.FACTURACION_CONFIG));
                 }
             } catch (RuntimeException e) {
+                ErroresInesperados.registrar("consultar el certificado de ARCA para los avisos", e);
                 // Sin aviso.
             }
         }
@@ -348,6 +351,7 @@ public class InicioController extends AbstractController {
                             "form-warning", "Ver pendientes", AppView.FACTURACION_PENDIENTES));
                 }
             } catch (RuntimeException e) {
+                ErroresInesperados.registrar("consultar los comprobantes sin CAE para los avisos", e);
                 // Sin aviso.
             }
         }
@@ -356,6 +360,7 @@ public class InicioController extends AbstractController {
             try {
                 avisoCobrosQr(cobroQrService.listarSinResolver()).ifPresent(avisos::add);
             } catch (RuntimeException e) {
+                ErroresInesperados.registrar("consultar los cobros con QR para los avisos", e);
                 // Sin aviso.
             }
         }

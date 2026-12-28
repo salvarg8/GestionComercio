@@ -15,6 +15,7 @@ import javafx.scene.layout.GridPane;
 import javafx.scene.layout.VBox;
 import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.exception.BusinessException;
+import org.gestionComercio.exception.ErroresInesperados;
 import org.gestionComercio.exception.ValidationException;
 import org.gestionComercio.service.VentaService;
 import org.gestionComercio.util.DateUtils;
@@ -146,6 +147,7 @@ class AnularVentaDialog {
 
         } catch (Exception ex) {
 
+            ErroresInesperados.registrar("anular la venta", ex);
             lblError.setText("No se pudo anular la venta. Si el problema persiste, comuníquese con soporte.");
             return false;
         }

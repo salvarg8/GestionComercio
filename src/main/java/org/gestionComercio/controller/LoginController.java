@@ -60,16 +60,10 @@ public class LoginController extends AbstractController {
         this.sesionUsuario = sesionUsuario;
         this.navigator = navigator;
         this.licenciaService = licenciaService;
-        System.out.println("Constructor -> " + this);
-
     }
 
     @FXML
     protected void initializeBindings() {
-        System.out.println("initialize");
-        System.out.println(txtPassword);
-        System.out.println(txtPasswordVisible);
-
         txtPasswordVisible.textProperty().bindBidirectional(txtPassword.textProperty());
 
         lblVersion.setText(VersionAplicacion.texto());

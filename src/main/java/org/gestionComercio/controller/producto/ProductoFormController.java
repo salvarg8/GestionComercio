@@ -16,6 +16,7 @@ import org.gestionComercio.dto.configuracion.ConfiguracionDto;
 import org.gestionComercio.dto.producto.ProductoDto;
 import org.gestionComercio.enums.AlicuotaIVA;
 import org.gestionComercio.enums.UnidadMedida;
+import org.gestionComercio.exception.ErroresInesperados;
 import org.gestionComercio.exception.ValidationException;
 import org.gestionComercio.navigation.AppView;
 import org.gestionComercio.navigation.DataReceiver;
@@ -192,6 +193,7 @@ public class ProductoFormController extends AbstractController implements DataRe
         try {
             configuracion = configuracionService.vigente();
         } catch (RuntimeException e) {
+            ErroresInesperados.registrar("consultar la configuración para un producto nuevo", e);
             // Se usan los valores por defecto del sistema.
         }
 

@@ -42,6 +42,7 @@ import org.gestionComercio.enums.FormaPago;
 import org.gestionComercio.enums.PermisoCodigo;
 import org.gestionComercio.enums.TipoComprobante;
 import org.gestionComercio.exception.BusinessException;
+import org.gestionComercio.exception.ErroresInesperados;
 import org.gestionComercio.exception.LimiteCreditoExcedidoException;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.navigation.AppView;
@@ -458,6 +459,7 @@ public class PuntoVentaController extends AbstractController {
             } catch (BusinessException e) {
                 problema = "No se puede emitir factura: " + e.getMessage();
             } catch (RuntimeException e) {
+                ErroresInesperados.registrar("determinar la factura del cliente", e);
                 problema = "No se pudo determinar la factura que corresponde al cliente.";
             }
         }
@@ -1092,6 +1094,7 @@ public class PuntoVentaController extends AbstractController {
             noSeRegistroLaVenta(cobroQr, e.getMessage());
             return;
         } catch (RuntimeException e) {
+            ErroresInesperados.registrar("registrar la venta del cobro con QR acreditado " + cobroQr.getReferencia(), e);
             noSeRegistroLaVenta(cobroQr, "ocurrió un error inesperado. Si el problema persiste, comuníquese "
                     + "con soporte.");
             return;
@@ -1189,6 +1192,7 @@ public class PuntoVentaController extends AbstractController {
         try {
             return cobroQrService.obtener(cobro.getId());
         } catch (RuntimeException e) {
+            ErroresInesperados.registrar("consultar el cobro con QR " + cobro.getReferencia(), e);
             return cobro;
         }
     }

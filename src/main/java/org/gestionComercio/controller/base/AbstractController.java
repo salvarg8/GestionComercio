@@ -2,6 +2,7 @@ package org.gestionComercio.controller.base;
 
 import javafx.fxml.Initializable;
 import org.gestionComercio.exception.BusinessException;
+import org.gestionComercio.exception.ErroresInesperados;
 import org.gestionComercio.exception.ValidationException;
 import org.gestionComercio.util.dialog.Dialogs;
 import org.gestionComercio.util.dialog.ValidationDialog;
@@ -66,6 +67,7 @@ public abstract class AbstractController
 
         } catch (Exception ex) {
 
+            ErroresInesperados.registrar("en " + getClass().getSimpleName(), ex);
             Dialogs.error("Ocurrió un error inesperado",
                     "Si el problema persiste, comuníquese con soporte.");
         }

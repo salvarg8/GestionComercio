@@ -23,6 +23,7 @@ import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.enums.EstadoVenta;
 import org.gestionComercio.enums.PermisoCodigo;
 import org.gestionComercio.exception.BusinessException;
+import org.gestionComercio.exception.ErroresInesperados;
 import org.gestionComercio.navigation.AppView;
 import org.gestionComercio.navigation.Navigator;
 import org.gestionComercio.security.SesionUsuario;
@@ -391,6 +392,7 @@ public class VentaListController extends AbstractController {
             try {
                 sinResolver = cobroQrService.listarSinResolver().size();
             } catch (RuntimeException e) {
+                ErroresInesperados.registrar("consultar los cobros con QR sin resolver", e);
                 sinResolver = 0;
             }
         }
@@ -409,6 +411,7 @@ public class VentaListController extends AbstractController {
             try {
                 pendientes = facturacion.listarSinAutorizar().size();
             } catch (RuntimeException e) {
+                ErroresInesperados.registrar("consultar los comprobantes sin CAE", e);
                 pendientes = 0;
             }
         }

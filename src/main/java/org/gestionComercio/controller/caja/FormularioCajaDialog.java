@@ -17,6 +17,7 @@ import javafx.scene.layout.GridPane;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import org.gestionComercio.exception.BusinessException;
+import org.gestionComercio.exception.ErroresInesperados;
 import org.gestionComercio.exception.ValidationException;
 import org.gestionComercio.util.NumberUtils;
 import org.gestionComercio.util.dialog.Dialogs;
@@ -227,6 +228,7 @@ abstract class FormularioCajaDialog<R> {
 
         } catch (Exception ex) {
 
+            ErroresInesperados.registrar("operación de caja en " + getClass().getSimpleName(), ex);
             mostrarError("No se pudo completar la operación. Si el problema persiste, comuníquese con soporte.");
             return false;
         }

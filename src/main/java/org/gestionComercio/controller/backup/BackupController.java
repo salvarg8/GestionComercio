@@ -23,6 +23,7 @@ import org.gestionComercio.controller.base.AbstractController;
 import org.gestionComercio.dto.backup.ArchivoBackup;
 import org.gestionComercio.enums.PermisoCodigo;
 import org.gestionComercio.exception.BusinessException;
+import org.gestionComercio.exception.ErroresInesperados;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.BackupService;
 import org.gestionComercio.util.dialog.Dialogs;
@@ -311,6 +312,7 @@ public class BackupController extends AbstractController {
 
         task.setOnFailed(e -> {
             restaurarVentana.run();
+            ErroresInesperados.registrar("copia de seguridad", task.getException());
             mostrarError(task.getException());
         });
 
