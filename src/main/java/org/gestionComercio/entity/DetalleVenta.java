@@ -57,6 +57,17 @@ public class DetalleVenta extends BaseEntity {
         return cantidad.multiply(precioUnitario).setScale(2, RoundingMode.HALF_UP);
     }
 
+    /**
+     * El importe de la etiqueta de balanza si el renglón viene de una que lo
+     * trae; si no, cantidad × precio unitario.
+     */
+    public static BigDecimal calcularSubtotal(BigDecimal cantidad, BigDecimal precioUnitario,
+                                              BigDecimal importeEtiqueta) {
+        return importeEtiqueta == null
+                ? calcularSubtotal(cantidad, precioUnitario)
+                : importeEtiqueta.setScale(2, RoundingMode.UNNECESSARY);
+    }
+
     /** El costo actual del producto, o null si no tiene precio de compra (se guarda como 0). */
     public static BigDecimal costoDe(Producto producto) {
         BigDecimal costo = producto.getPrecioCompra();

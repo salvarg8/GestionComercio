@@ -1,6 +1,7 @@
 package org.gestionComercio.validation;
 
 import lombok.RequiredArgsConstructor;
+import org.gestionComercio.balanza.FormatoEtiquetaBalanza;
 import org.gestionComercio.dto.venta.DetalleVentaDto;
 import org.gestionComercio.dto.venta.PagoVentaDto;
 import org.gestionComercio.dto.venta.VentaDto;
@@ -220,10 +221,36 @@ public class VentaValidator implements Validator<VentaDto> {
                 continue;
             }
 
-            subtotal = subtotal.add(DetalleVenta.calcularSubtotal(detalle.getCantidad(), producto.getPrecioVenta()));
+            if (!importeEtiquetaValido(detalle, producto)) {
+                result.addError(campo + ".importeEtiqueta", renglon + "el importe de la etiqueta de balanza no "
+                        + "corresponde al precio actual de \"" + producto.getNombre()
+                        + "\". Quite el renglón y vuelva a escanearla.");
+                conErrores = true;
+                continue;
+            }
+
+            subtotal = subtotal.add(DetalleVenta.calcularSubtotal(
+                    detalle.getCantidad(), producto.getPrecioVenta(), detalle.getImporteEtiqueta()));
         }
 
         return conErrores ? null : subtotal;
+    }
+
+    /** La cantidad tiene que salir del importe: así no se puede cobrar otra cosa que lo que se descuenta del stock. */
+    private static boolean importeEtiquetaValido(DetalleVentaDto detalle, Producto producto) {
+
+        BigDecimal importe = detalle.getImporteEtiqueta();
+
+        if (importe == null) {
+            return true;
+        }
+
+        BigDecimal cantidad = FormatoEtiquetaBalanza.cantidadPara(
+                importe, producto.getPrecioVenta(), producto.getUnidadMedida());
+
+        return cantidad != null
+                && cantidad.compareTo(detalle.getCantidad()) == 0
+                && importe.stripTrailingZeros().scale() <= IMPORTE_DECIMALES_MAX;
     }
 
     private void validarTotales(BigDecimal subtotal, BigDecimal descuento, ValidationResult result) {

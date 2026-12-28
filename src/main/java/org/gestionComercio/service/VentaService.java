@@ -5,6 +5,7 @@ import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.producto.ProductoDto;
 import org.gestionComercio.dto.venta.AutorizacionCredito;
 import org.gestionComercio.dto.venta.DetalleVentaDto;
+import org.gestionComercio.dto.venta.EtiquetaBalanzaDto;
 import org.gestionComercio.dto.venta.ResumenVentas;
 import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.dto.venta.VentasPorCaja;
@@ -203,6 +204,16 @@ public interface VentaService {
      * lector de código de barras.
      */
     Optional<ProductoDto> buscarProductoPorCodigo(String codigo);
+
+    /**
+     * Interpreta un código impreso por la balanza, según el formato de la
+     * configuración.
+     *
+     * @return vacío si no es una etiqueta de balanza (o no se usan)
+     * @throws org.gestionComercio.exception.BusinessException si es una etiqueta pero está mal leída, su código
+     *         no es de ningún producto activo o su valor no sirve para ese producto
+     */
+    Optional<EtiquetaBalanzaDto> leerEtiquetaBalanza(String codigo);
 
     /** Clientes activos, ordenados por apellido y nombre. */
     List<ClienteDto> listarClientes();

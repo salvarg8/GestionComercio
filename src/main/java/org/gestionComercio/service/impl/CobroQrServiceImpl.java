@@ -512,7 +512,7 @@ public class CobroQrServiceImpl implements CobroQrService {
             Producto producto = productos.get(renglon.getProductoId());
             BigDecimal cantidad = CantidadUtils.normalizar(renglon.getCantidad());
             BigDecimal precio = producto.getPrecioVenta().setScale(2);
-            BigDecimal importe = DetalleVenta.calcularSubtotal(cantidad, precio);
+            BigDecimal importe = DetalleVenta.calcularSubtotal(cantidad, precio, renglon.getImporteEtiqueta());
 
             cobro.getDetalles().add(DetalleCobroQr.builder()
                     .cobro(cobro)

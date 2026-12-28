@@ -189,6 +189,16 @@ public class ProductoServiceImpl implements ProductoService {
                             + otro.getNombre() + "\". Edítelo y asígnele otro código.");
                 });
 
+        if (producto.getCodigoBalanza() != null) {
+            productoRepository.findFirstByCodigoBalanzaAndEstadoRegistroAndIdNot(
+                            producto.getCodigoBalanza(), EstadoRegistro.ACTIVO, producto.getId())
+                    .ifPresent(otro -> {
+                        throw new BusinessException("No se puede habilitar el producto \"" + producto.getNombre()
+                                + "\" porque el código de balanza " + producto.getCodigoBalanza()
+                                + " lo usa el producto \"" + otro.getNombre() + "\". Edítelo y asígnele otro código.");
+                    });
+        }
+
         if (producto.getCodigoBarras() == null) {
             return;
         }

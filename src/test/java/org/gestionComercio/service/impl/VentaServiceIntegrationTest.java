@@ -51,7 +51,11 @@ import org.gestionComercio.exception.ValidationException;
 import org.gestionComercio.arca.AlmacenClaveEnMemoria;
 import org.gestionComercio.arca.ArcaConfig;
 import org.gestionComercio.arca.ClaveCertificadoArca;
+import org.gestionComercio.dto.configuracion.ConfiguracionDto;
+import org.gestionComercio.dto.venta.EtiquetaBalanzaDto;
 import org.gestionComercio.dto.venta.PagoVentaDto;
+import org.gestionComercio.enums.ContenidoBalanza;
+import org.gestionComercio.etiqueta.CodigoBarras;
 import org.gestionComercio.mapper.ClienteMapperImpl;
 import org.gestionComercio.mapper.ComprobanteArcaMapperImpl;
 import org.gestionComercio.mapper.ConfiguracionMapperImpl;
@@ -70,6 +74,7 @@ import org.gestionComercio.service.CuentaCorrienteService;
 import org.gestionComercio.service.InventarioService;
 import org.gestionComercio.service.VentaService;
 import org.gestionComercio.licencia.ModulosTodosHabilitados;
+import org.gestionComercio.service.ConfiguracionService;
 import org.gestionComercio.service.impl.arca.ConfiguracionArcaVigente;
 import org.gestionComercio.service.impl.arca.EmisionComprobantesArca;
 import org.gestionComercio.support.PostgresTestcontainersConfig;
@@ -163,6 +168,9 @@ class VentaServiceIntegrationTest {
 
     @Autowired
     private InventarioService inventarioService;
+
+    @Autowired
+    private ConfiguracionService configuracionService;
 
     @Autowired
     private VentaRepository ventaRepository;
@@ -287,6 +295,109 @@ class VentaServiceIntegrationTest {
                 .formaPago(formaPago)
                 .detalles(new ArrayList<>(List.of(renglones)))
                 .build();
+    }
+
+    // ------------------------------------------------------------------
+    // Etiquetas de balanza
+    // ------------------------------------------------------------------
+
+    /** Un código de balanza que no usa otro test, y el producto que lo tiene. */
+    private int asignarCodigoBalanza(Long productoId) {
+        int codigo = (int) (SECUENCIA.incrementAndGet() % 90_000) + 10_000;
+        transaccion.executeWithoutResult(status ->
+                entityManager.find(Producto.class, productoId).setCodigoBalanza(codigo));
+        return codigo;
+    }
+
+    private static String etiqueta(int codigo, int valor) {
+        String sinVerificador = "27" + String.format("%05d%05d", codigo, valor);
+        return sinVerificador + CodigoBarras.digitoVerificador(sinVerificador);
+    }
+
+    /** La configuración es una sola para toda la base: al terminar vuelve a quedar sin balanza. */
+    private void conBalanza(ContenidoBalanza contenido, Runnable prueba) {
+        ConfiguracionDto configuracion = configuracionService.obtener();
+        configuracion.setBalanzaPrefijo(27);
+        configuracion.setBalanzaContenido(contenido);
+        configuracionService.actualizar(configuracion);
+        try {
+            prueba.run();
+        } finally {
+            configuracion.setBalanzaPrefijo(null);
+            configuracionService.actualizar(configuracion);
+        }
+    }
+
+    private static DetalleVentaDto renglon(EtiquetaBalanzaDto etiqueta) {
+        return DetalleVentaDto.builder().productoId(etiqueta.producto().getId())
+                .cantidad(etiqueta.cantidad()).importeEtiqueta(etiqueta.importe()).build();
+    }
+
+    @Test
+    @DisplayName("Una etiqueta con peso da la cantidad en la unidad del producto")
+    void etiquetaConPeso() {
+        Long queso = crearProducto("Queso", "8000.00", "5", UnidadMedida.KILOGRAMO, true);
+        Long pan = crearProducto("Pan", "10.00", "5000", UnidadMedida.GRAMO, true);
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        int codigoQueso = asignarCodigoBalanza(queso);
+        int codigoPan = asignarCodigoBalanza(pan);
+        int codigoGaseosa = asignarCodigoBalanza(gaseosa);
+
+        assertThat(ventaService.leerEtiquetaBalanza(etiqueta(codigoQueso, 375))).isEmpty();
+
+        conBalanza(ContenidoBalanza.PESO, () -> {
+
+            EtiquetaBalanzaDto leida = ventaService.leerEtiquetaBalanza(etiqueta(codigoQueso, 375)).orElseThrow();
+            assertThat(leida.producto().getId()).isEqualTo(queso);
+            assertThat(leida.cantidad()).isEqualByComparingTo("0.375");
+            assertThat(leida.importe()).isNull();
+
+            assertThat(ventaService.leerEtiquetaBalanza(etiqueta(codigoPan, 375)).orElseThrow().cantidad())
+                    .isEqualByComparingTo("375");
+            assertThatThrownBy(() -> ventaService.leerEtiquetaBalanza(etiqueta(codigoGaseosa, 375)))
+                    .isInstanceOf(BusinessException.class).hasMessageContaining("se vende por unidad");
+            assertThatThrownBy(() -> ventaService.leerEtiquetaBalanza(etiqueta(1, 375)))
+                    .isInstanceOf(BusinessException.class).hasMessageContaining("ningún producto");
+            assertThat(ventaService.leerEtiquetaBalanza("7790001000011")).isEmpty();
+        });
+    }
+
+    @Test
+    @DisplayName("Una etiqueta con importe se vende exactamente por ese importe, también repetida")
+    void etiquetaConImporte() {
+        abrirCaja();
+        Long queso = crearProducto("Queso", "8990.00", "5", UnidadMedida.KILOGRAMO, true);
+        int codigo = asignarCodigoBalanza(queso);
+
+        conBalanza(ContenidoBalanza.IMPORTE, () -> {
+
+            EtiquetaBalanzaDto leida = ventaService.leerEtiquetaBalanza(etiqueta(codigo, 1234)).orElseThrow();
+            assertThat(leida.cantidad()).isEqualByComparingTo("0.137");
+
+            VentaDto guardada = ventaService.registrar(venta(FormaPago.EFECTIVO, renglon(leida), renglon(leida)));
+
+            // 0,137 × 8990 daría 1231,63.
+            assertThat(guardada.getTotal()).isEqualByComparingTo("2468");
+            assertThat(guardada.getDetalles()).extracting(DetalleVentaDto::getSubtotal)
+                    .usingElementComparator(BigDecimal::compareTo)
+                    .containsExactly(new BigDecimal("1234"), new BigDecimal("1234"));
+            assertThat(stockDe(queso)).isEqualByComparingTo("4.726");
+        });
+    }
+
+    @Test
+    @DisplayName("No se registra un importe de etiqueta que no corresponde a la cantidad con el precio actual")
+    void importeDeEtiquetaQueNoCorresponde() {
+        abrirCaja();
+        Long queso = crearProducto("Queso", "8990.00", "5", UnidadMedida.KILOGRAMO, true);
+        DetalleVentaDto alterado = renglon(queso, "0.500");
+        alterado.setImporteEtiqueta(new BigDecimal("1234"));
+
+        assertThatThrownBy(() -> ventaService.registrar(venta(FormaPago.EFECTIVO, alterado)))
+                .isInstanceOfSatisfying(ValidationException.class, e ->
+                        assertThat(e.getValidationResult().getErrors())
+                                .extracting(err -> err.getField()).containsExactly("detalles[0].importeEtiqueta"));
+        assertThat(stockDe(queso)).isEqualByComparingTo("5");
     }
 
     // ------------------------------------------------------------------

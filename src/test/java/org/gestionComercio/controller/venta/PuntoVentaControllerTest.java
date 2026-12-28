@@ -23,6 +23,7 @@ import org.gestionComercio.dto.configuracion.ConfiguracionDto;
 import org.gestionComercio.dto.mercadopago.CobroQrDto;
 import org.gestionComercio.dto.producto.ProductoDto;
 import org.gestionComercio.dto.venta.CreditoDevolucion;
+import org.gestionComercio.dto.venta.EtiquetaBalanzaDto;
 import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.enums.EstadoCobroQr;
 import org.gestionComercio.enums.FormaPago;
@@ -163,6 +164,39 @@ class PuntoVentaControllerTest {
             assertThat(confirmar().getText()).isEqualTo("Registrar venta en efectivo  (F12)");
             assertThat(confirmar().isDisabled()).isTrue();
         });
+    }
+
+    @Test
+    @DisplayName("Escanear una etiqueta de balanza agrega el producto con su cantidad, sin preguntar nada")
+    void etiquetaDeBalanza() throws Exception {
+        ProductoDto queso = ProductoDto.builder().id(2L).codigo("Q").nombre("Queso")
+                .unidadMedida(UnidadMedida.KILOGRAMO).manejaStock(false).precioVenta(new BigDecimal("8990")).build();
+        when(ventas.leerEtiquetaBalanza("2100125012504")).thenReturn(Optional.of(
+                new EtiquetaBalanzaDto(queso, new BigDecimal("0.137"), new BigDecimal("1234"))));
+        abrir();
+
+        enFx(() -> {
+            texto("txtBuscar").setText("2100125012504");
+            texto("txtBuscar").fireEvent(new ActionEvent());
+            assertThat(carrito().getItems()).hasSize(1);
+            assertThat(etiqueta("lblTotal").getText()).contains("1.234,00");
+            assertThat(texto("txtBuscar").getText()).isEmpty();
+        });
+        verify(ventas, never()).buscarProductos(anyString());
+    }
+
+    @Test
+    @DisplayName("Una etiqueta de balanza que no sirve muestra el aviso y no agrega nada")
+    void etiquetaDeBalanzaInvalida() throws Exception {
+        when(ventas.leerEtiquetaBalanza("2100125012504")).thenThrow(new BusinessException("No es de ningún producto."));
+        abrir();
+
+        enFx(() -> {
+            texto("txtBuscar").setText("2100125012504");
+            texto("txtBuscar").fireEvent(new ActionEvent());
+            assertThat(carrito().getItems()).isEmpty();
+        });
+        verify(ventas, never()).buscarProductos(anyString());
     }
 
     @Test

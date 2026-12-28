@@ -62,6 +62,9 @@ public class Producto extends BaseEntity {
     @Column(name = "codigo_barras", length = 20)
     private String codigoBarras;
 
+    /** Código (PLU) con el que la balanza lo imprime en sus etiquetas; único entre los activos. */
+    private Integer codigoBalanza;
+
     @Column(nullable = false, precision = 12, scale = 2)
     @Builder.Default
     private BigDecimal precioCompra = BigDecimal.ZERO;

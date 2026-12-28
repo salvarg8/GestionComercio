@@ -1,6 +1,7 @@
 package org.gestionComercio.service.impl;
 
 import lombok.RequiredArgsConstructor;
+import org.gestionComercio.balanza.FormatoEtiquetaBalanza;
 import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.caja.EstadoEfectivoCaja;
 import org.gestionComercio.dto.configuracion.ConfiguracionDto;
@@ -9,6 +10,7 @@ import org.gestionComercio.dto.mercadopago.CobroQrDto;
 import org.gestionComercio.dto.producto.ProductoDto;
 import org.gestionComercio.dto.venta.AutorizacionCredito;
 import org.gestionComercio.dto.venta.DetalleVentaDto;
+import org.gestionComercio.dto.venta.EtiquetaBalanzaDto;
 import org.gestionComercio.dto.venta.PagoVentaDto;
 import org.gestionComercio.dto.venta.ResumenVentas;
 import org.gestionComercio.dto.venta.VentaDto;
@@ -34,6 +36,7 @@ import org.gestionComercio.enums.PermisoCodigo;
 import org.gestionComercio.enums.Redondeo;
 import org.gestionComercio.enums.TipoComprobante;
 import org.gestionComercio.enums.TipoMovimientoCaja;
+import org.gestionComercio.enums.UnidadMedida;
 import org.gestionComercio.exception.BusinessException;
 import org.gestionComercio.exception.EntityNotFoundException;
 import org.gestionComercio.exception.LimiteCreditoExcedidoException;
@@ -577,6 +580,59 @@ public class VentaServiceImpl implements VentaService {
 
     @Transactional(readOnly = true)
     @Override
+    public Optional<EtiquetaBalanzaDto> leerEtiquetaBalanza(String codigo) {
+
+        sesionUsuario.requerirPermiso(PermisoCodigo.VENTA_CREAR);
+
+        String limpio = codigo == null ? "" : codigo.trim();
+
+        return FormatoEtiquetaBalanza.de(configuracionService.vigente())
+                .filter(formato -> formato.esEtiqueta(limpio))
+                .map(formato -> leerEtiqueta(formato, limpio));
+    }
+
+    private EtiquetaBalanzaDto leerEtiqueta(FormatoEtiquetaBalanza formato, String codigo) {
+
+        FormatoEtiquetaBalanza.Lectura lectura;
+
+        try {
+            lectura = formato.leer(codigo);
+        } catch (IllegalArgumentException e) {
+            throw new BusinessException(e.getMessage());
+        }
+
+        ProductoDto producto = productoRepository
+                .findFirstByCodigoBalanzaAndEstadoRegistro(lectura.codigo(), EstadoRegistro.ACTIVO)
+                .map(productoMapper::toDto)
+                .orElseThrow(() -> new BusinessException("La etiqueta de balanza es del código " + lectura.codigo()
+                        + ", que no corresponde a ningún producto. Cárguelo en \"Código de balanza\" del producto."));
+
+        UnidadMedida unidad = producto.getUnidadMedida();
+
+        if (lectura.peso() != null) {
+
+            if (!UnidadMedida.KILOGRAMO.convertibleA(unidad)) {
+                throw new BusinessException("La etiqueta trae un peso, pero \"" + producto.getNombre()
+                        + "\" se vende por " + unidad.getDescripcion().toLowerCase() + ".");
+            }
+
+            return new EtiquetaBalanzaDto(producto, UnidadMedida.KILOGRAMO.convertir(lectura.peso(), unidad), null);
+        }
+
+        BigDecimal cantidad = FormatoEtiquetaBalanza.cantidadPara(
+                lectura.importe(), producto.getPrecioVenta(), unidad);
+
+        if (cantidad == null) {
+            throw new BusinessException("El importe de la etiqueta (" + CurrencyUtils.format(lectura.importe())
+                    + ") no corresponde al precio de \"" + producto.getNombre() + "\" ("
+                    + CurrencyUtils.format(producto.getPrecioVenta()) + ").");
+        }
+
+        return new EtiquetaBalanzaDto(producto, cantidad, lectura.importe());
+    }
+
+    @Transactional(readOnly = true)
+    @Override
     public List<ClienteDto> listarClientes() {
 
         sesionUsuario.requerirPermiso(PermisoCodigo.VENTA_CREAR);
@@ -726,7 +782,7 @@ public class VentaServiceImpl implements VentaService {
             Producto producto = productos.get(renglon.getProductoId());
             BigDecimal cantidad = CantidadUtils.normalizar(renglon.getCantidad());
             BigDecimal precio = producto.getPrecioVenta().setScale(2);
-            BigDecimal importe = DetalleVenta.calcularSubtotal(cantidad, precio);
+            BigDecimal importe = DetalleVenta.calcularSubtotal(cantidad, precio, renglon.getImporteEtiqueta());
 
             venta.getDetalles().add(DetalleVenta.builder()
                     .venta(venta)

@@ -1,6 +1,7 @@
 package org.gestionComercio.validation;
 
 import lombok.RequiredArgsConstructor;
+import org.gestionComercio.balanza.FormatoEtiquetaBalanza;
 import org.gestionComercio.dto.producto.ProductoDto;
 import org.gestionComercio.entity.Producto;
 import org.gestionComercio.enums.EstadoRegistro;
@@ -45,6 +46,7 @@ public class ProductoValidator implements Validator<ProductoDto> {
 
         validarCodigo(dto, result);
         validarCodigoBarras(dto, result);
+        validarCodigoBalanza(dto, result);
         validarNombre(dto, result);
         validarDescripcion(dto, result);
         validarPrecios(dto, result);
@@ -107,6 +109,30 @@ public class ProductoValidator implements Validator<ProductoDto> {
                 "codigoBarras",
                 "Ya existe un producto con ese código de barras (" + producto.getNombre() + ")."
         ));
+    }
+
+    private void validarCodigoBalanza(ProductoDto dto, ValidationResult result) {
+
+        Integer codigo = dto.getCodigoBalanza();
+
+        if (codigo == null) {
+            return;
+        }
+
+        if (codigo < 1 || codigo > FormatoEtiquetaBalanza.CODIGO_MAX) {
+            result.addError("codigoBalanza", "El código de balanza tiene que estar entre 1 y "
+                    + FormatoEtiquetaBalanza.CODIGO_MAX + ".");
+            return;
+        }
+
+        // Sólo cuentan los productos activos: uno dado de baja libera su código.
+        Optional<Producto> existente = dto.getId() == null
+                ? productoRepository.findFirstByCodigoBalanzaAndEstadoRegistro(codigo, EstadoRegistro.ACTIVO)
+                : productoRepository.findFirstByCodigoBalanzaAndEstadoRegistroAndIdNot(
+                        codigo, EstadoRegistro.ACTIVO, dto.getId());
+
+        existente.ifPresent(producto -> result.addError("codigoBalanza",
+                "Ya existe un producto con ese código de balanza (" + producto.getNombre() + ")."));
     }
 
     private void validarNombre(ProductoDto dto, ValidationResult result) {

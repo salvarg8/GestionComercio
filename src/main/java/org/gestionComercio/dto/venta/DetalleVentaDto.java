@@ -35,7 +35,14 @@ public class DetalleVentaDto extends BaseDto {
     /** Precio de venta del producto al momento de la venta. */
     private BigDecimal precioUnitario;
 
-    /** Cantidad × precio unitario, redondeado a dos decimales. */
+    /**
+     * Sólo al registrar: el importe que trae la etiqueta de balanza con la que
+     * se cargó el renglón, que pasa a ser su subtotal. La cantidad tiene que
+     * ser la que corresponde a ese importe con el precio actual.
+     */
+    private BigDecimal importeEtiqueta;
+
+    /** Cantidad × precio unitario, redondeado a dos decimales, o el importe de la etiqueta de balanza. */
     private BigDecimal subtotal;
 
 }

@@ -4,6 +4,7 @@ import org.gestionComercio.controller.venta.CarritoVenta.Cobro;
 import org.gestionComercio.controller.venta.CarritoVenta.Renglon;
 import org.gestionComercio.dto.producto.ProductoDto;
 import org.gestionComercio.dto.venta.DetalleVentaDto;
+import org.gestionComercio.dto.venta.EtiquetaBalanzaDto;
 import org.gestionComercio.enums.Redondeo;
 import org.gestionComercio.enums.UnidadMedida;
 import org.junit.jupiter.api.DisplayName;
@@ -49,6 +50,39 @@ class CarritoVentaTest {
         assertThat(carrito.getRenglones()).hasSize(1);
         assertThat(primero.getCantidad()).isEqualByComparingTo("5");
         assertThat(primero.getSubtotal()).isEqualByComparingTo("7500");
+    }
+
+    @Test
+    @DisplayName("Una etiqueta con peso suma al renglón; cada una con importe es un renglón que vale ese importe")
+    void etiquetasDeBalanza() {
+        ProductoDto queso = producto(2L, "8990", "0.5", UnidadMedida.KILOGRAMO);
+
+        carrito.agregar(new EtiquetaBalanzaDto(queso, bd("0.200"), null));
+        carrito.agregar(new EtiquetaBalanzaDto(queso, bd("0.100"), null));
+        assertThat(carrito.getRenglones()).hasSize(1);
+
+        Renglon etiqueta = carrito.agregar(new EtiquetaBalanzaDto(queso, bd("0.137"), bd("1234")));
+        carrito.agregar(new EtiquetaBalanzaDto(queso, bd("0.137"), bd("1234")));
+
+        assertThat(carrito.getRenglones()).hasSize(3);
+        assertThat(etiqueta.getSubtotal()).isEqualByComparingTo("1234");
+        assertThat(carrito.toDetalles().get(0).getImporteEtiqueta()).isNull();
+        assertThat(carrito.toDetalles().get(1).getImporteEtiqueta()).isEqualByComparingTo("1234");
+
+        // Entre los tres suman 0,574 kg: el aviso de stock es uno solo.
+        assertThat(etiqueta.superaStock()).isTrue();
+        assertThat(etiqueta.cantidadEnVenta()).isEqualByComparingTo("0.574");
+        assertThat(carrito.sinStockSuficiente()).hasSize(1);
+
+        // Agregar a mano no toca los renglones de las etiquetas.
+        carrito.agregar(queso, bd("0.1"));
+        assertThat(carrito.getRenglones().get(0).getCantidad()).isEqualByComparingTo("0.4");
+
+        // Al corregir la cantidad vale cantidad × precio; si no cambia, sigue el importe.
+        carrito.cambiarCantidad(etiqueta, bd("0.1370"));
+        assertThat(etiqueta.getSubtotal()).isEqualByComparingTo("1234");
+        carrito.cambiarCantidad(etiqueta, bd("0.2"));
+        assertThat(etiqueta.getSubtotal()).isEqualByComparingTo("1798");
     }
 
     @Test

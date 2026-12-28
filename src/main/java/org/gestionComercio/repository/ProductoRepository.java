@@ -129,6 +129,11 @@ public interface ProductoRepository extends BaseRepository<Producto, Long> {
     Optional<Producto> findFirstByCodigoBarrasAndEstadoRegistroAndIdNot(
             String codigoBarras, EstadoRegistro estadoRegistro, Long id);
 
+    Optional<Producto> findFirstByCodigoBalanzaAndEstadoRegistro(Integer codigoBalanza, EstadoRegistro estadoRegistro);
+
+    Optional<Producto> findFirstByCodigoBalanzaAndEstadoRegistroAndIdNot(
+            Integer codigoBalanza, EstadoRegistro estadoRegistro, Long id);
+
     boolean existsByCategoriaIdAndEstadoRegistro(Long categoriaId, EstadoRegistro estadoRegistro);
 
     /**

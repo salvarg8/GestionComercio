@@ -34,9 +34,11 @@ import org.gestionComercio.dto.configuracion.ConfiguracionDto;
 import org.gestionComercio.dto.mercadopago.CobroQrDto;
 import org.gestionComercio.dto.producto.ProductoDto;
 import org.gestionComercio.dto.venta.CreditoDevolucion;
+import org.gestionComercio.dto.venta.EtiquetaBalanzaDto;
 import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.enums.PermisoCodigo;
 import org.gestionComercio.enums.TipoComprobante;
+import org.gestionComercio.exception.BusinessException;
 import org.gestionComercio.exception.LimiteCreditoExcedidoException;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.navigation.AppView;
@@ -577,7 +579,8 @@ public class PuntoVentaController extends AbstractController implements DataRece
 
     /**
      * Busca lo escrito: primero un código exacto (lector de código de barras o
-     * código interno); si no, por nombre o código. Con una sola coincidencia la
+     * código interno); si no, una etiqueta de balanza, que ya trae la cantidad;
+     * si no, por nombre o código. Con una sola coincidencia la
      * agrega directamente; con varias deja elegir.
      */
     private void agregarDesdeBusqueda() {
@@ -596,6 +599,10 @@ public class PuntoVentaController extends AbstractController implements DataRece
         execute(() -> {
 
             Optional<ProductoDto> producto = ventaService.buscarProductoPorCodigo(texto);
+
+            if (producto.isEmpty() && agregarEtiquetaDeBalanza(texto)) {
+                return;
+            }
 
             if (producto.isEmpty()) {
 
@@ -619,6 +626,32 @@ public class PuntoVentaController extends AbstractController implements DataRece
 
             agregarElegido(producto.get());
         });
+    }
+
+    /**
+     * Si el código es de una etiqueta de balanza, agrega el producto con su
+     * peso o importe (lo escrito en Cantidad no se usa) o avisa por qué no se pudo.
+     *
+     * @return false si no es una etiqueta de balanza
+     */
+    private boolean agregarEtiquetaDeBalanza(String texto) {
+
+        try {
+
+            Optional<EtiquetaBalanzaDto> etiqueta = ventaService.leerEtiquetaBalanza(texto);
+
+            if (etiqueta.isEmpty()) {
+                return false;
+            }
+
+            mostrarAgregado(carrito.agregar(etiqueta.get()));
+
+        } catch (BusinessException | IllegalArgumentException e) {
+            warning(e.getMessage());
+            enfocarBusqueda();
+        }
+
+        return true;
     }
 
     /** Agrega el producto elegido en las sugerencias del buscador. */
@@ -692,6 +725,12 @@ public class PuntoVentaController extends AbstractController implements DataRece
             return;
         }
 
+        mostrarAgregado(renglon);
+    }
+
+    /** Marca el renglón agregado y deja la pantalla lista para el producto siguiente. */
+    private void mostrarAgregado(Renglon renglon) {
+
         refrescarCarrito();
 
         tblCarrito.getSelectionModel().select(renglon);
@@ -755,7 +794,7 @@ public class PuntoVentaController extends AbstractController implements DataRece
         lblAvisoStock.setText(sinStock.isEmpty() ? "" : "Sin stock suficiente: " + sinStock.stream()
                 .map(r -> r.getProducto().getNombre()
                         + " (disponible " + CantidadUtils.formatear(r.getProducto().getStock())
-                        + ", en la venta " + CantidadUtils.formatear(r.getCantidad()) + ")")
+                        + ", en la venta " + CantidadUtils.formatear(r.cantidadEnVenta()) + ")")
                 .collect(Collectors.joining("; "))
                 + ". Corrija las cantidades antes de confirmar.");
 
