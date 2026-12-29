@@ -142,6 +142,15 @@ public class CobroQr extends BaseEntity {
     @JoinColumn(name = "cliente_id")
     private Cliente cliente;
 
+    /** Nombre de la lista de precios con que se calculó; null si se usó el precio de venta. */
+    @Column(length = 80)
+    private String listaPrecios;
+
+    /** El presupuesto que se cobra, para convertirlo al registrar la venta; null si no se cobra uno. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "presupuesto_id")
+    private Presupuesto presupuesto;
+
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal subtotal;
 

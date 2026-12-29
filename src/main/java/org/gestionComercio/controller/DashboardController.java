@@ -19,6 +19,7 @@ import lombok.RequiredArgsConstructor;
 import org.gestionComercio.config.VersionAplicacion;
 import org.gestionComercio.controller.base.AbstractController;
 import org.gestionComercio.controller.licencia.CambiosLicencia;
+import org.gestionComercio.exception.ErroresInesperados;
 import org.gestionComercio.licencia.EstadoLicencia;
 import org.gestionComercio.manual.ManualUsuario;
 import org.gestionComercio.navigation.AppView;
@@ -27,6 +28,7 @@ import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.LicenciaService;
 import org.gestionComercio.service.LogoutService;
 import org.gestionComercio.service.impl.mercadopago.RecuperacionCobrosQr;
+import org.gestionComercio.version.ControlVersion;
 import org.springframework.context.annotation.Scope;
 import org.springframework.stereotype.Component;
 
@@ -45,6 +47,7 @@ public class DashboardController extends AbstractController {
     private final CambiosLicencia cambiosLicencia;
     private final RecuperacionCobrosQr recuperacionCobrosQr;
     private final ManualUsuario manualUsuario;
+    private final ControlVersion controlVersion;
 
     /** Referencia fuerte: se registra como WeakChangeListener para no retener el dashboard de sesiones anteriores. */
     private final ChangeListener<EstadoLicencia> alCambiarLicencia = (obs, anterior, estado) -> {
@@ -86,6 +89,12 @@ public class DashboardController extends AbstractController {
     private Button btnPrecios;
 
     @FXML
+    private Button btnPromociones;
+
+    @FXML
+    private Button btnListasPrecios;
+
+    @FXML
     private Button btnEtiquetas;
 
     @FXML
@@ -119,6 +128,9 @@ public class DashboardController extends AbstractController {
     private Button btnCompras;
 
     @FXML
+    private Button btnCuentaProveedor;
+
+    @FXML
     private Button btnReportes;
 
     @FXML
@@ -133,6 +145,10 @@ public class DashboardController extends AbstractController {
     @FXML
     private Label lblVersion;
 
+    /** Franja debajo del encabezado: otra PC ya usa una versión más nueva. */
+    @FXML
+    private Label lblActualizar;
+
     @FXML
     private Button btnAyuda;
 
@@ -145,8 +161,14 @@ public class DashboardController extends AbstractController {
 
         lblVersion.setText(VersionAplicacion.texto());
 
+        lblActualizar.textProperty().bind(controlVersion.avisoProperty());
+        lblActualizar.visibleProperty().bind(controlVersion.avisoProperty().isNotNull());
+        lblActualizar.managedProperty().bind(lblActualizar.visibleProperty());
+
         mostrarSiTieneAcceso(btnProductos, AppView.PRODUCTO_LIST);
         mostrarSiTieneAcceso(btnPrecios, AppView.ACTUALIZACION_PRECIOS);
+        mostrarSiTieneAcceso(btnPromociones, AppView.PROMOCION_LIST);
+        mostrarSiTieneAcceso(btnListasPrecios, AppView.LISTA_PRECIO_LIST);
         mostrarSiTieneAcceso(btnEtiquetas, AppView.ETIQUETAS);
         mostrarSiTieneAcceso(btnStock, AppView.STOCK_CONSULTA);
         mostrarSiTieneAcceso(btnMovimientos, AppView.MOVIMIENTO_HISTORIAL);
@@ -158,6 +180,7 @@ public class DashboardController extends AbstractController {
         mostrarSiTieneAcceso(btnCaja, AppView.CAJA);
         mostrarSiTieneAcceso(btnVentas, vistaDeVentas());
         mostrarSiTieneAcceso(btnCompras, vistaDeCompras());
+        mostrarSiTieneAcceso(btnCuentaProveedor, AppView.CUENTA_PROVEEDOR);
         mostrarSiTieneAcceso(btnReportes, AppView.REPORTES);
         mostrarSiTieneAcceso(btnConfiguracion, AppView.CONFIGURACION);
 
@@ -169,6 +192,7 @@ public class DashboardController extends AbstractController {
         try {
             mostrarEstadoLicencia(licenciaService.estado());
         } catch (RuntimeException e) {
+            ErroresInesperados.registrar("consultar el estado de la licencia", e);
             // Sin indicador.
         }
         cambiosLicencia.estadoProperty().addListener(new WeakChangeListener<>(alCambiarLicencia));
@@ -184,6 +208,8 @@ public class DashboardController extends AbstractController {
         botonesPorSeccion.put(AppView.INICIO, btnInicio);
         botonesPorSeccion.put(AppView.PRODUCTO_LIST, btnProductos);
         botonesPorSeccion.put(AppView.ACTUALIZACION_PRECIOS, btnPrecios);
+        botonesPorSeccion.put(AppView.PROMOCION_LIST, btnPromociones);
+        botonesPorSeccion.put(AppView.LISTA_PRECIO_LIST, btnListasPrecios);
         botonesPorSeccion.put(AppView.ETIQUETAS, btnEtiquetas);
         botonesPorSeccion.put(AppView.STOCK_CONSULTA, btnStock);
         botonesPorSeccion.put(AppView.MOVIMIENTO_HISTORIAL, btnMovimientos);
@@ -195,6 +221,7 @@ public class DashboardController extends AbstractController {
         botonesPorSeccion.put(AppView.CAJA, btnCaja);
         botonesPorSeccion.put(AppView.PUNTO_VENTA, btnVentas);
         botonesPorSeccion.put(AppView.COMPRA_LIST, btnCompras);
+        botonesPorSeccion.put(AppView.CUENTA_PROVEEDOR, btnCuentaProveedor);
         botonesPorSeccion.put(AppView.REPORTES, btnReportes);
         botonesPorSeccion.put(AppView.CONFIGURACION, btnConfiguracion);
         navigator.vistaActualProperty().addListener(new WeakChangeListener<>(alCambiarVista));
@@ -213,6 +240,9 @@ public class DashboardController extends AbstractController {
         btnProductos.setOnAction(e -> navigator.navigate(AppView.PRODUCTO_LIST));
 
         btnPrecios.setOnAction(e -> navigator.navigate(AppView.ACTUALIZACION_PRECIOS));
+
+        btnPromociones.setOnAction(e -> navigator.navigate(AppView.PROMOCION_LIST));
+        btnListasPrecios.setOnAction(e -> navigator.navigate(AppView.LISTA_PRECIO_LIST));
 
         btnEtiquetas.setOnAction(e -> navigator.navigate(AppView.ETIQUETAS));
 
@@ -235,6 +265,8 @@ public class DashboardController extends AbstractController {
         btnVentas.setOnAction(e -> navigator.navigate(vistaDeVentas()));
 
         btnCompras.setOnAction(e -> navigator.navigate(vistaDeCompras()));
+
+        btnCuentaProveedor.setOnAction(e -> navigator.navigate(AppView.CUENTA_PROVEEDOR));
 
         btnReportes.setOnAction(e -> navigator.navigate(AppView.REPORTES));
 
@@ -313,7 +345,11 @@ public class DashboardController extends AbstractController {
         if (navigator.puedeAcceder(AppView.PUNTO_VENTA)) {
             return AppView.PUNTO_VENTA;
         }
-        return navigator.puedeAcceder(AppView.VENTA_LIST) ? AppView.VENTA_LIST : AppView.FACTURACION_PENDIENTES;
+        if (navigator.puedeAcceder(AppView.VENTA_LIST)) {
+            return AppView.VENTA_LIST;
+        }
+        return navigator.puedeAcceder(AppView.PRESUPUESTO_LIST)
+                ? AppView.PRESUPUESTO_LIST : AppView.FACTURACION_PENDIENTES;
     }
 
     /** "Compras" abre el listado; quien sólo puede registrar compras va al formulario. */
@@ -391,17 +427,20 @@ public class DashboardController extends AbstractController {
 
         return switch (vista) {
             case INICIO, ACTUALIZACION_PRECIOS, ETIQUETAS, STOCK_CONSULTA, MOVIMIENTO_HISTORIAL,
-                 CUENTA_CORRIENTE, REPORTES, CONFIGURACION -> vista;
-            case PRODUCTO_LIST, PRODUCTO_FORM -> AppView.PRODUCTO_LIST;
+                 CUENTA_CORRIENTE, CUENTA_PROVEEDOR, REPORTES, CONFIGURACION -> vista;
+            case PRODUCTO_LIST, PRODUCTO_FORM, IMPORTACION_PRODUCTOS -> AppView.PRODUCTO_LIST;
+            case PROMOCION_LIST, PROMOCION_FORM -> AppView.PROMOCION_LIST;
+            case LISTA_PRECIO_LIST, LISTA_PRECIO_FORM -> AppView.LISTA_PRECIO_LIST;
             case CATEGORIA_LIST, CATEGORIA_FORM -> AppView.CATEGORIA_LIST;
             case MARCA_LIST, MARCA_FORM -> AppView.MARCA_LIST;
             case PROVEEDOR_LIST, PROVEEDOR_FORM -> AppView.PROVEEDOR_LIST;
             case CLIENTE_LIST, CLIENTE_FORM -> AppView.CLIENTE_LIST;
             case CAJA, CAJA_HISTORIAL -> AppView.CAJA;
-            case PUNTO_VENTA, VENTA_LIST, COBROS_QR, FACTURACION_PENDIENTES -> AppView.PUNTO_VENTA;
+            case PUNTO_VENTA, VENTA_LIST, PRESUPUESTO_LIST, COBROS_QR, FACTURACION_PENDIENTES -> AppView.PUNTO_VENTA;
             case COMPRA_LIST, COMPRA_FORM -> AppView.COMPRA_LIST;
             case ROL_LIST, ROL_FORM, USUARIO_LIST, USUARIO_FORM, EMPRESA_CONFIG, CONFIGURACION_SISTEMA,
-                 ETIQUETAS_CONFIG, FACTURACION_CONFIG, MERCADO_PAGO_CONFIG, LICENCIA, BACKUP -> AppView.CONFIGURACION;
+                 ETIQUETAS_CONFIG, FACTURACION_CONFIG, MERCADO_PAGO_CONFIG, CORREO_CONFIG, LICENCIA,
+                 BACKUP -> AppView.CONFIGURACION;
             default -> null;
         };
     }

@@ -55,6 +55,7 @@ public class UsuarioServiceImpl implements UsuarioService {
 
         usuario.setId(null);
         usuario.setPassword(passwordService.encode(dto.getPassword()));
+        usuario.setDebeCambiarPassword(true);
         usuario.setRol(buscarRolActivo(dto.getRolId()));
         usuario.setEmpresa(buscarUsuario(idUsuarioActual()).getEmpresa());
 
@@ -84,6 +85,8 @@ public class UsuarioServiceImpl implements UsuarioService {
 
         if (dto.getPassword() != null && !dto.getPassword().isEmpty()) {
             usuario.setPassword(passwordService.encode(dto.getPassword()));
+            // La que asigna otro es provisoria; la propia ya la eligió el usuario.
+            usuario.setDebeCambiarPassword(!esUsuarioActual(usuario.getId()));
         }
 
         return usuarioMapper.toDto(usuarioRepository.save(usuario));
@@ -198,6 +201,7 @@ public class UsuarioServiceImpl implements UsuarioService {
         }
 
         usuario.setPassword(passwordService.encode(passwordNueva));
+        usuario.setDebeCambiarPassword(false);
 
         usuarioRepository.save(usuario);
     }

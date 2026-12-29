@@ -1,5 +1,7 @@
 package org.gestionComercio.mercadopago;
 
+import java.math.BigDecimal;
+
 /**
  * Operaciones con las orders de cobro con QR de Mercado Pago. Separada de su
  * implementación ({@link ClienteMercadoPagoOrders}) para poder simularla en los tests.
@@ -32,5 +34,20 @@ public interface ClienteMercadoPago {
      * clave de idempotencia no reembolsa dos veces.
      */
     OrderMercadoPago reembolsar(CredencialMercadoPago credencial, String orderId, String claveIdempotencia);
+
+    /** El pago de la order y los reembolsos que ya tiene. */
+    ReembolsosOrder reembolsos(CredencialMercadoPago credencial, String orderId);
+
+    /**
+     * Pide devolver una parte de lo cobrado con una order. Mercado Pago sólo
+     * asegura por un tiempo que repetir la clave de idempotencia no devuelve
+     * dos veces: antes de repetir un pedido hay que mirar {@link #reembolsos}.
+     *
+     * @param order   el pago, de {@link #reembolsos}
+     * @param importe menor o igual que lo cobrado
+     * @return el reembolso recién pedido
+     */
+    ReembolsosOrder.Reembolso reembolsarParte(CredencialMercadoPago credencial, String orderId, ReembolsosOrder order,
+                                              BigDecimal importe, String claveIdempotencia);
 
 }

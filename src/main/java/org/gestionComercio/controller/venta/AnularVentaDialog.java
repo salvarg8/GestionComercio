@@ -15,6 +15,7 @@ import javafx.scene.layout.GridPane;
 import javafx.scene.layout.VBox;
 import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.exception.BusinessException;
+import org.gestionComercio.exception.ErroresInesperados;
 import org.gestionComercio.exception.ValidationException;
 import org.gestionComercio.service.VentaService;
 import org.gestionComercio.util.DateUtils;
@@ -102,12 +103,13 @@ class AnularVentaDialog {
 
         datos.addRow(0, new Label("Fecha:"), new Label(DateUtils.format(venta.getFecha())));
         datos.addRow(1, new Label("Cliente:"), new Label(Objects.toString(venta.getClienteNombre(), "")));
-        datos.addRow(2, new Label("Forma de pago:"), new Label(Objects.toString(venta.getFormaPago(), "")
+        datos.addRow(2, new Label("Forma de pago:"), new Label(VentaFormato.formaPago(venta)
                 + (venta.getCobroQr() == null ? "" : " (cobro con QR)")));
         datos.addRow(3, new Label("Total:"), total);
 
-        Label efectos = new Label(VentaFormato.efectosAnulacion(venta.getFormaPago(), venta.getTotal(),
-                venta.getCobroQr())
+        Label efectos = new Label((venta.esPagoCombinado()
+                ? VentaFormato.efectosAnulacionCombinada(venta.getPagos())
+                : VentaFormato.efectosAnulacion(venta.getFormaPago(), venta.getTotal(), venta.getCobroQr()))
                 + " La venta seguirá en el listado, marcada como anulada. Esta acción no se puede deshacer.");
         efectos.setWrapText(true);
         efectos.setMaxWidth(380);
@@ -146,6 +148,7 @@ class AnularVentaDialog {
 
         } catch (Exception ex) {
 
+            ErroresInesperados.registrar("anular la venta", ex);
             lblError.setText("No se pudo anular la venta. Si el problema persiste, comuníquese con soporte.");
             return false;
         }

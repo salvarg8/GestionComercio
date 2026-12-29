@@ -17,8 +17,14 @@ public enum TipoMovimientoCaja implements Descriptible {
     ANULACION_COBRO("Anulación de cobro", -1, false),
     /** Devolución del efectivo de una venta anulada. */
     ANULACION_VENTA("Anulación de venta", -1, false),
-    /** Pago en efectivo de una compra. */
+    /** Devolución del efectivo de los productos que un cliente devolvió. */
+    DEVOLUCION_VENTA("Devolución de venta", -1, false),
+
+    /** Pago en efectivo de una compra o de la cuenta de un proveedor. */
     PAGO_PROVEEDOR("Pago a proveedor", -1, false),
+    /** Reintegro del efectivo de un pago a proveedor anulado. */
+    ANULACION_PAGO_PROVEEDOR("Anulación de pago a proveedor", 1, false),
+
     /** Reintegro del efectivo pagado por una compra anulada. */
     ANULACION_COMPRA("Anulación de compra", 1, false),
     GASTO("Gasto", -1, true),

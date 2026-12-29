@@ -10,6 +10,7 @@ import org.apache.poi.ss.usermodel.HorizontalAlignment;
 import org.apache.poi.ss.usermodel.IndexedColors;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.VerticalAlignment;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.ss.util.WorkbookUtil;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -30,7 +31,8 @@ import java.util.Map;
 
 /**
  * Un {@link Reporte} en una planilla de Excel (.xlsx): encabezado con el
- * título, la empresa, el período y la fecha de generación; la tabla con
+ * título, la empresa, el período, la fecha de generación y la explicación de
+ * qué muestra; la tabla con
  * filtro automático y la fila de totales. Los importes, cantidades,
  * porcentajes y fechas se guardan como números y fechas de Excel (no como
  * texto), para poder sumarlos u ordenarlos en la planilla.
@@ -39,6 +41,9 @@ public final class ReporteExcel {
 
     /** Fila (base 0) con los títulos de las columnas. */
     static final int FILA_TITULOS = 5;
+
+    /** Fila (base 0) con la explicación de qué muestra el reporte. */
+    static final int FILA_DETALLE = 4;
 
     /** Ancho máximo de una columna, en caracteres. */
     private static final int ANCHO_MAXIMO = 60;
@@ -111,6 +116,34 @@ public final class ReporteExcel {
         for (int i = 0; i < columnas.size(); i++) {
             hoja.setColumnWidth(i, anchoColumna(i) * 256);
         }
+
+        escribirDetalle(hoja);
+    }
+
+    /** La explicación ocupa el ancho de la tabla, en los renglones que haga falta. */
+    private void escribirDetalle(Sheet hoja) {
+
+        String detalle = (reporte.aviso() == null ? "" : "ATENCIÓN: " + reporte.aviso() + " ")
+                + reporte.tipo().getDetalle();
+        int columnas = reporte.columnas().size();
+        int caracteres = 0;
+
+        for (int i = 0; i < columnas; i++) {
+            caracteres += anchoColumna(i);
+        }
+
+        CellStyle estilo = libro.createCellStyle();
+        estilo.setWrapText(true);
+        estilo.setVerticalAlignment(VerticalAlignment.TOP);
+        texto(hoja, FILA_DETALLE, detalle, estilo);
+
+        if (columnas > 1) {
+            hoja.addMergedRegion(new CellRangeAddress(FILA_DETALLE, FILA_DETALLE, 0, columnas - 1));
+        }
+
+        // Excel no calcula solo el alto de las celdas combinadas; un renglón más, por el corte entre palabras.
+        int renglones = detalle.length() / caracteres + 2;
+        hoja.getRow(FILA_DETALLE).setHeightInPoints(renglones * hoja.getDefaultRowHeightInPoints());
     }
 
     /**

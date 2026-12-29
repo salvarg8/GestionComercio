@@ -23,6 +23,8 @@
 
     <top>
 
+        <VBox>
+
         <!-- El título va encima, centrado en todo el ancho (no en el espacio que queda libre) -->
         <StackPane prefHeight="60"
                    minHeight="60"
@@ -89,6 +91,17 @@
 
         </StackPane>
 
+        <!-- Otra PC ya usa una versión más nueva: se ve en todas las pantallas hasta actualizar ésta -->
+        <Label fx:id="lblActualizar"
+               styleClass="form-warning"
+               maxWidth="Infinity"
+               alignment="CENTER"
+               wrapText="true"
+               visible="false"
+               managed="false"/>
+
+        </VBox>
+
     </top>
 
     <!-- ===================================================== -->
@@ -108,6 +121,10 @@
             <Button fx:id="btnProductos" maxWidth="Infinity" styleClass="menu-button" text="Productos" />
 
             <Button fx:id="btnPrecios" maxWidth="Infinity" styleClass="menu-button" text="Actualizar precios" />
+
+            <Button fx:id="btnListasPrecios" maxWidth="Infinity" styleClass="menu-button" text="Listas de precios" />
+
+            <Button fx:id="btnPromociones" maxWidth="Infinity" styleClass="menu-button" text="Promociones" />
 
             <Button fx:id="btnEtiquetas" maxWidth="Infinity" styleClass="menu-button" text="Etiquetas" />
 
@@ -130,6 +147,8 @@
             <Button fx:id="btnVentas" maxWidth="Infinity" styleClass="menu-button" text="Ventas" />
 
             <Button fx:id="btnCompras" maxWidth="Infinity" styleClass="menu-button" text="Compras" />
+
+            <Button fx:id="btnCuentaProveedor" maxWidth="Infinity" styleClass="menu-button" text="Cuenta de proveedores" />
 
             <Button fx:id="btnReportes" maxWidth="Infinity" styleClass="menu-button" text="Reportes" />
 

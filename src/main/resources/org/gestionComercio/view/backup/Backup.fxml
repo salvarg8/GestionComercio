@@ -10,6 +10,7 @@
 <?import javafx.scene.control.TableView?>
 <?import javafx.scene.control.TextField?>
 <?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
 <?import javafx.scene.layout.VBox?>
 
 <ScrollPane xmlns="http://javafx.com/javafx/21"
@@ -212,6 +213,82 @@
                             </children>
 
                         </HBox>
+
+                    </children>
+
+                </VBox>
+
+                <Separator/>
+
+                <!-- ============================================= -->
+                <!-- FUERA DE LA PC -->
+                <!-- ============================================= -->
+
+                <VBox spacing="8.0">
+
+                    <children>
+
+                        <Label text="Copia fuera de la PC" style="-fx-font-size: 16px; -fx-font-weight: bold;"/>
+
+                        <Label fx:id="lblExterna"
+                               styleClass="form-hint"
+                               wrapText="true"/>
+
+                        <Label fx:id="lblErrorExterna"
+                               styleClass="form-warning"
+                               wrapText="true"
+                               maxWidth="Infinity"
+                               visible="false"
+                               managed="false"/>
+
+                        <VBox fx:id="panelConfigurarExterna" spacing="8.0">
+
+                            <children>
+
+                                <Label text="Segunda carpeta (use una sólo para este comercio)"/>
+
+                                <HBox spacing="8">
+
+                                    <children>
+
+                                        <TextField fx:id="txtCarpetaExterna"
+                                                   HBox.hgrow="ALWAYS"
+                                                   editable="false"
+                                                   promptText="Sin copia fuera de la PC"/>
+
+                                        <Button fx:id="btnElegirCarpetaExterna"
+                                                styleClass="btn-secondary"
+                                                text="Elegir carpeta…"/>
+
+                                        <Button fx:id="btnQuitarExterna"
+                                                styleClass="btn-secondary"
+                                                text="Quitar"/>
+
+                                    </children>
+
+                                </HBox>
+
+                                <HBox spacing="8" alignment="CENTER_LEFT">
+
+                                    <children>
+
+                                        <Label text="Copias que se conservan ahí"/>
+
+                                        <TextField fx:id="txtRetencionExterna" prefWidth="70"/>
+
+                                        <Region HBox.hgrow="ALWAYS"/>
+
+                                        <Button fx:id="btnGuardarExterna"
+                                                styleClass="btn-primary"
+                                                text="Guardar y copiar ahora"/>
+
+                                    </children>
+
+                                </HBox>
+
+                            </children>
+
+                        </VBox>
 
                     </children>
 

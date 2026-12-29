@@ -15,6 +15,7 @@ import javafx.scene.control.TextField;
 import javafx.scene.control.TextFormatter;
 import javafx.scene.control.cell.TextFieldTableCell;
 import javafx.scene.input.KeyCode;
+import javafx.scene.layout.VBox;
 import javafx.util.StringConverter;
 import lombok.RequiredArgsConstructor;
 import org.gestionComercio.controller.base.AbstractController;
@@ -33,6 +34,7 @@ import org.gestionComercio.navigation.Navigator;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.CompraService;
 import org.gestionComercio.util.CantidadUtils;
+import org.gestionComercio.util.DateUtils;
 import org.gestionComercio.util.NumberUtils;
 import org.gestionComercio.util.dialog.Dialogs;
 import org.gestionComercio.validation.ValidationError;
@@ -97,6 +99,16 @@ public class CompraFormController extends AbstractController {
 
     @FXML
     private Label lblErrorFormaPago;
+
+    /** Sólo en cuenta corriente. */
+    @FXML
+    private VBox panelVencimiento;
+
+    @FXML
+    private DatePicker dpVencimiento;
+
+    @FXML
+    private Label lblErrorVencimiento;
 
     @FXML
     private CheckBox chkPendiente;
@@ -173,8 +185,9 @@ public class CompraFormController extends AbstractController {
 
         SelectorFecha.configurar(dpFecha);
         dpFecha.setValue(LocalDate.now());
+        SelectorFecha.configurar(dpVencimiento);
 
-        cmbFormaPago.getItems().setAll(FormaPago.values());
+        cmbFormaPago.getItems().setAll(FormaPago.deCompras());
         cmbFormaPago.setValue(FormaPago.TRANSFERENCIA);
 
         txtNumeroFactura.setTextFormatter(new TextFormatter<String>(cambio ->
@@ -184,13 +197,14 @@ public class CompraFormController extends AbstractController {
                 .registrar("numeroFactura", txtNumeroFactura, lblErrorNumeroFactura, txtNumeroFactura.textProperty())
                 .registrar("fecha", dpFecha, lblErrorFecha, dpFecha.valueProperty())
                 .registrar("formaPago", cmbFormaPago, lblErrorFormaPago, cmbFormaPago.valueProperty())
+                .registrar("fechaVencimiento", dpVencimiento, lblErrorVencimiento, dpVencimiento.valueProperty())
                 .registrar(CAMPO_DETALLES, tblRenglones, lblErrorDetalles);
 
         boolean puedeVerListado = navigator.puedeAcceder(AppView.COMPRA_LIST);
         btnListado.setVisible(puedeVerListado);
         btnListado.setManaged(puedeVerListado);
 
-        actualizarAvisoEfectivo();
+        actualizarFormaPago();
         refrescar();
 
         Platform.runLater(() -> cmbProveedor.getEditor().requestFocus());
@@ -204,7 +218,7 @@ public class CompraFormController extends AbstractController {
         txtCosto.setOnAction(e -> agregarDesdeBusqueda());
         btnAgregar.setOnAction(e -> agregarDesdeBusqueda());
 
-        cmbFormaPago.valueProperty().addListener((obs, o, n) -> actualizarAvisoEfectivo());
+        cmbFormaPago.valueProperty().addListener((obs, o, n) -> actualizarFormaPago());
 
         tblRenglones.setOnKeyPressed(e -> {
             Renglon seleccionado = tblRenglones.getSelectionModel().getSelectedItem();
@@ -282,7 +296,12 @@ public class CompraFormController extends AbstractController {
         };
     }
 
-    private void actualizarAvisoEfectivo() {
+    private void actualizarFormaPago() {
+
+        boolean aPagar = cmbFormaPago.getValue() == FormaPago.CUENTA_CORRIENTE;
+        panelVencimiento.setVisible(aPagar);
+        panelVencimiento.setManaged(aPagar);
+
         boolean efectivo = cmbFormaPago.getValue() == FormaPago.EFECTIVO;
         lblAvisoEfectivo.setVisible(efectivo);
         lblAvisoEfectivo.setManaged(efectivo);
@@ -516,6 +535,8 @@ public class CompraFormController extends AbstractController {
                 // La compra de hoy queda con la hora actual; una anterior, al comienzo de ese día.
                 .fecha(fecha.equals(LocalDate.now()) ? null : fecha.atStartOfDay())
                 .formaPago(cmbFormaPago.getValue())
+                .fechaVencimiento(cmbFormaPago.getValue() == FormaPago.CUENTA_CORRIENTE
+                        ? dpVencimiento.getValue() : null)
                 .estadoCompra(chkPendiente.isSelected() ? EstadoCompra.PENDIENTE : EstadoCompra.RECIBIDA)
                 .actualizarPreciosCompra(chkActualizarPrecios.isSelected())
                 .detalles(new ArrayList<>(renglones.toDetalles()))
@@ -540,6 +561,13 @@ public class CompraFormController extends AbstractController {
         if (compra.getFormaPago() == FormaPago.EFECTIVO && renglones.total().signum() > 0) {
             texto.append("\nSe registrará un pago de ").append(CompraFormato.importe(renglones.total()))
                     .append(" en su caja.");
+        }
+
+        if (compra.getFormaPago() == FormaPago.CUENTA_CORRIENTE && renglones.total().signum() > 0) {
+            texto.append("\nSe sumarán ").append(CompraFormato.importe(renglones.total()))
+                    .append(" a lo que se le debe al proveedor")
+                    .append(compra.getFechaVencimiento() == null ? ", sin vencimiento."
+                            : ", con vencimiento el " + DateUtils.format(compra.getFechaVencimiento()) + ".");
         }
 
         if (compra.isActualizarPreciosCompra() && renglones.hayCambiosDePrecio()) {
@@ -596,6 +624,7 @@ public class CompraFormController extends AbstractController {
         txtNumeroFactura.clear();
         dpFecha.setValue(LocalDate.now());
         cmbFormaPago.setValue(FormaPago.TRANSFERENCIA);
+        dpVencimiento.setValue(null);
         chkPendiente.setSelected(false);
         chkActualizarPrecios.setSelected(false);
         txtBuscar.clear();

@@ -98,6 +98,24 @@ class ProductoValidatorTest {
     }
 
     @Test
+    @DisplayName("el código de balanza va de 1 a 999999 y no se repite entre los activos")
+    void codigoBalanza() {
+        ProductoDto dto = valido();
+
+        for (int invalido : new int[]{0, 1_000_000}) {
+            dto.setCodigoBalanza(invalido);
+            assertTrue(tieneError(validator.validate(dto), "codigoBalanza", "entre 1 y 999999"));
+        }
+
+        dto.setCodigoBalanza(125);
+        when(productoRepository.findFirstByCodigoBalanzaAndEstadoRegistro(125, EstadoRegistro.ACTIVO))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(producto(9L, "Queso", EstadoRegistro.ACTIVO)));
+        assertFalse(validator.validate(dto).hasErrors());
+        assertTrue(tieneError(validator.validate(dto), "codigoBalanza", "Queso"));
+    }
+
+    @Test
     @DisplayName("un producto válido no tiene errores")
     void valido_sinErrores() {
         assertFalse(validator.validate(valido()).hasErrors());

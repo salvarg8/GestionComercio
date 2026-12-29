@@ -5,6 +5,9 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
@@ -76,6 +79,11 @@ public class Cliente extends BaseEntity {
      */
     @Column(precision = 12, scale = 2)
     private BigDecimal limiteCredito;
+
+    /** Null: paga el precio de venta. También si la lista está dada de baja. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "lista_precio_id")
+    private ListaPrecio listaPrecio;
 
     @Builder.Default
     @OneToMany(mappedBy = "cliente")

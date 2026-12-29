@@ -24,6 +24,7 @@ import org.gestionComercio.navigation.Navigator;
 import org.gestionComercio.service.CategoriaService;
 import org.gestionComercio.service.EtiquetaService;
 import org.gestionComercio.service.FormatoEtiquetaService;
+import org.gestionComercio.service.ListaPrecioService;
 import org.gestionComercio.service.MarcaService;
 import org.gestionComercio.service.ProveedorService;
 import org.gestionComercio.support.JavaFxPrueba;
@@ -100,7 +101,7 @@ class EtiquetasControllerTest {
                 .thenReturn(List.of(ProveedorDto.builder().id(1L).razonSocial("Proveedor SA").build()));
 
         return JavaFxPrueba.cargar(AppView.ETIQUETAS.getFxml(), tipo -> new EtiquetasController(etiquetaService,
-                formatoService, categorias, marcas, proveedores, impresoraLocal, mock(ImpresoraPdf.class),
+                formatoService, mock(ListaPrecioService.class), categorias, marcas, proveedores, impresoraLocal, mock(ImpresoraPdf.class),
                 mock(SalidaPdf.class), navigator));
     }
 

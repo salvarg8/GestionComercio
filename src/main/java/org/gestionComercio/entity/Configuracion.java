@@ -12,6 +12,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.SuperBuilder;
 import org.gestionComercio.enums.ComprobantePorDefecto;
+import org.gestionComercio.enums.ContenidoBalanza;
 import org.gestionComercio.enums.FormaPago;
 import org.gestionComercio.enums.FormatoTicket;
 import org.gestionComercio.enums.Redondeo;
@@ -78,5 +79,25 @@ public class Configuracion extends BaseEntity {
     /** Texto al pie de los comprobantes: horario, redes, políticas de cambio. */
     @Column(length = 500)
     private String pieComprobante;
+
+    /** Prefijo de las etiquetas de balanza; null si no se leen. El formato es el de {@code FormatoEtiquetaBalanza}. */
+    private Integer balanzaPrefijo;
+
+    @Column(nullable = false)
+    @Builder.Default
+    private Integer balanzaCodigoPosicion = 3;
+
+    @Column(nullable = false)
+    @Builder.Default
+    private Integer balanzaCodigoDigitos = 5;
+
+    @Column(nullable = false)
+    @Builder.Default
+    private Integer balanzaValorDigitos = 5;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 30)
+    @Builder.Default
+    private ContenidoBalanza balanzaContenido = ContenidoBalanza.PESO;
 
 }

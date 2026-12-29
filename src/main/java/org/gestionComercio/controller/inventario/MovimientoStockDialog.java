@@ -19,6 +19,7 @@ import org.gestionComercio.dto.inventario.StockProductoDto;
 import org.gestionComercio.entity.MovimientoInventario;
 import org.gestionComercio.enums.UnidadMedida;
 import org.gestionComercio.exception.BusinessException;
+import org.gestionComercio.exception.ErroresInesperados;
 import org.gestionComercio.service.InventarioService;
 import org.gestionComercio.util.CantidadUtils;
 import org.gestionComercio.util.NumberUtils;
@@ -309,6 +310,7 @@ public class MovimientoStockDialog {
 
         } catch (Exception ex) {
 
+            ErroresInesperados.registrar("registrar la " + operacion.name().toLowerCase() + " de stock", ex);
             lblError.setText("No se pudo registrar la " + operacion.name().toLowerCase()
                     + ". Si el problema persiste, comuníquese con soporte.");
             return false;

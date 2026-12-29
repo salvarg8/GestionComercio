@@ -18,6 +18,7 @@ import org.gestionComercio.entity.Compra;
 import org.gestionComercio.entity.DetalleCompra;
 import org.gestionComercio.entity.Empresa;
 import org.gestionComercio.entity.FormatoEtiqueta;
+import org.gestionComercio.entity.ListaPrecio;
 import org.gestionComercio.entity.Marca;
 import org.gestionComercio.entity.Producto;
 import org.gestionComercio.entity.Proveedor;
@@ -40,8 +41,10 @@ import org.gestionComercio.exception.AuthorizationException;
 import org.gestionComercio.exception.BusinessException;
 import org.gestionComercio.exception.EntityNotFoundException;
 import org.gestionComercio.exception.ValidationException;
+import org.gestionComercio.mapper.ConfiguracionMapperImpl;
 import org.gestionComercio.mapper.FormatoEtiquetaMapperImpl;
 import org.gestionComercio.mapper.ProductoMapperImpl;
+import org.gestionComercio.precio.PreciosVigentes;
 import org.gestionComercio.repository.ProductoRepository;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.EtiquetaService;
@@ -63,10 +66,12 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.text.NumberFormat;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -86,6 +91,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Import({
         PostgresTestcontainersConfig.class,
         EtiquetaServiceImpl.class,
+        PreciosVigentes.class,
+        ConfiguracionServiceImpl.class,
+        ConfiguracionMapperImpl.class,
         FormatoEtiquetaServiceImpl.class,
         FormatoEtiquetaMapperImpl.class,
         ProductoMapperImpl.class,
@@ -279,6 +287,36 @@ class EtiquetaServiceIntegrationTest {
     // ------------------------------------------------------------------
     // Generación de etiquetas
     // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("con una lista de precios se imprime el precio de la lista")
+    void conListaDePrecios() throws Exception {
+        Long id = crearProducto((String) null);
+        BigDecimal precio = producto(id).getPrecioVenta();
+        Long listaId = transaccion.execute(status -> {
+            ListaPrecio lista = ListaPrecio.builder()
+                    .nombre("Doble " + sufijo).porcentaje(new BigDecimal("100")).build();
+            entityManager.persist(lista);
+            return lista.getId();
+        });
+        SolicitudEtiquetas comun = solicitud(CodigoFaltante.GENERAR_EAN13, id);
+
+        assertThat(texto(etiquetaService.generar(comun).pdf())).contains(importe(precio));
+        assertThat(texto(etiquetaService.generar(new SolicitudEtiquetas(comun.formatoId(), comun.items(),
+                comun.codigoFaltante(), 1, listaId)).pdf())).contains(importe(precio.add(precio)));
+        assertThatThrownBy(() -> etiquetaService.generar(new SolicitudEtiquetas(comun.formatoId(), comun.items(),
+                comun.codigoFaltante(), 1, -1L))).isInstanceOf(EntityNotFoundException.class);
+    }
+
+    private static String texto(byte[] pdf) throws Exception {
+        try (PDDocument documento = Loader.loadPDF(pdf)) {
+            return new PDFTextStripper().getText(documento);
+        }
+    }
+
+    private static String importe(BigDecimal precio) {
+        return NumberFormat.getNumberInstance(Locale.of("es", "AR")).format(precio.longValue());
+    }
 
     @Test
     @DisplayName("un producto con código de barras se etiqueta con ese código, sin modificarlo")

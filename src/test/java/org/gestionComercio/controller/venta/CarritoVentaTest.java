@@ -4,12 +4,18 @@ import org.gestionComercio.controller.venta.CarritoVenta.Cobro;
 import org.gestionComercio.controller.venta.CarritoVenta.Renglon;
 import org.gestionComercio.dto.producto.ProductoDto;
 import org.gestionComercio.dto.venta.DetalleVentaDto;
+import org.gestionComercio.dto.venta.EtiquetaBalanzaDto;
 import org.gestionComercio.enums.Redondeo;
+import org.gestionComercio.enums.TipoPromocion;
 import org.gestionComercio.enums.UnidadMedida;
+import org.gestionComercio.precio.PreciosLista;
+import org.gestionComercio.promocion.ReglaPromocion;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -49,6 +55,76 @@ class CarritoVentaTest {
         assertThat(carrito.getRenglones()).hasSize(1);
         assertThat(primero.getCantidad()).isEqualByComparingTo("5");
         assertThat(primero.getSubtotal()).isEqualByComparingTo("7500");
+    }
+
+    @Test
+    @DisplayName("La promoción se aplica y se quita sola al cambiar la cantidad")
+    void promocionSegunCantidad() {
+        carrito.setPromociones(List.of(new ReglaPromocion(1L, "3x2", TipoPromocion.LLEVA_PAGA, null, 3, 2,
+                1L, null, null)));
+        Renglon renglon = carrito.agregar(producto(1L, "1000", "10", UnidadMedida.UNIDAD), bd("2"));
+        assertThat(renglon.importe().promocion()).isNull();
+
+        carrito.sumar(renglon, BigDecimal.ONE);
+        assertThat(renglon.importe().promocion()).isEqualTo("3x2");
+        assertThat(carrito.subtotal()).isEqualByComparingTo("2000");
+        assertThat(carrito.ahorro()).isEqualByComparingTo("1000");
+        assertThat(carrito.toDetalles().get(0).getDescuentoPromocion()).isEqualByComparingTo("1000");
+
+        carrito.sumar(renglon, BigDecimal.ONE.negate());
+        assertThat(carrito.subtotal()).isEqualByComparingTo("2000");
+        assertThat(carrito.ahorro()).isZero();
+    }
+
+    @Test
+    @DisplayName("Al cambiar de cliente se recalculan los precios ya cargados, y al volver quedan como estaban")
+    void listaDelCliente() {
+        ProductoDto gaseosa = producto(1L, "1000", "10", UnidadMedida.UNIDAD);
+        ProductoDto queso = producto(2L, "8000", "10", UnidadMedida.KILOGRAMO);
+        carrito.agregar(gaseosa, bd("2"));
+        carrito.agregar(new EtiquetaBalanzaDto(queso, bd("0.500"), bd("4001")));
+
+        carrito.setPrecios(new PreciosLista("Mayorista", bd("-10"), Redondeo.SIN_REDONDEO, Map.of(1L, bd("700"))));
+        assertThat(carrito.subtotal()).isEqualByComparingTo("5000");
+        assertThat(carrito.precioDe(gaseosa)).isEqualByComparingTo("700");
+        assertThat(carrito.toDetalles()).extracting(DetalleVentaDto::getPrecioUnitario)
+                .usingElementComparator(BigDecimal::compareTo).containsExactly(bd("700"), bd("7200"));
+
+        carrito.setPrecios(PreciosLista.SIN_LISTA);
+        assertThat(carrito.subtotal()).isEqualByComparingTo("6001");
+    }
+
+    @Test
+    @DisplayName("Una etiqueta con peso suma al renglón; cada una con importe es un renglón que vale ese importe")
+    void etiquetasDeBalanza() {
+        ProductoDto queso = producto(2L, "8990", "0.5", UnidadMedida.KILOGRAMO);
+
+        carrito.agregar(new EtiquetaBalanzaDto(queso, bd("0.200"), null));
+        carrito.agregar(new EtiquetaBalanzaDto(queso, bd("0.100"), null));
+        assertThat(carrito.getRenglones()).hasSize(1);
+
+        Renglon etiqueta = carrito.agregar(new EtiquetaBalanzaDto(queso, bd("0.137"), bd("1234")));
+        carrito.agregar(new EtiquetaBalanzaDto(queso, bd("0.137"), bd("1234")));
+
+        assertThat(carrito.getRenglones()).hasSize(3);
+        assertThat(etiqueta.getSubtotal()).isEqualByComparingTo("1234");
+        assertThat(carrito.toDetalles().get(0).getImporteEtiqueta()).isNull();
+        assertThat(carrito.toDetalles().get(1).getImporteEtiqueta()).isEqualByComparingTo("1234");
+
+        // Entre los tres suman 0,574 kg: el aviso de stock es uno solo.
+        assertThat(etiqueta.superaStock()).isTrue();
+        assertThat(etiqueta.cantidadEnVenta()).isEqualByComparingTo("0.574");
+        assertThat(carrito.sinStockSuficiente()).hasSize(1);
+
+        // Agregar a mano no toca los renglones de las etiquetas.
+        carrito.agregar(queso, bd("0.1"));
+        assertThat(carrito.getRenglones().get(0).getCantidad()).isEqualByComparingTo("0.4");
+
+        // Al corregir la cantidad vale cantidad × precio; si no cambia, sigue el importe.
+        carrito.cambiarCantidad(etiqueta, bd("0.1370"));
+        assertThat(etiqueta.getSubtotal()).isEqualByComparingTo("1234");
+        carrito.cambiarCantidad(etiqueta, bd("0.2"));
+        assertThat(etiqueta.getSubtotal()).isEqualByComparingTo("1798");
     }
 
     @Test
@@ -130,17 +206,17 @@ class CarritoVentaTest {
     }
 
     @Test
-    @DisplayName("toDetalles() envía sólo producto y cantidad")
+    @DisplayName("toDetalles() envía producto, cantidad y el precio que se mostró")
     void toDetalles() {
         carrito.agregar(producto(1L, "100", "10", UnidadMedida.UNIDAD), bd("2"));
         carrito.agregar(producto(2L, "8000", "10", UnidadMedida.KILOGRAMO), bd("0.5"));
 
         assertThat(carrito.toDetalles())
                 .extracting(DetalleVentaDto::getProductoId, d -> d.getCantidad().stripTrailingZeros().toPlainString(),
-                        DetalleVentaDto::getPrecioUnitario)
+                        d -> d.getPrecioUnitario().toPlainString())
                 .containsExactly(
-                        org.assertj.core.groups.Tuple.tuple(1L, "2", null),
-                        org.assertj.core.groups.Tuple.tuple(2L, "0.5", null));
+                        org.assertj.core.groups.Tuple.tuple(1L, "2", "100"),
+                        org.assertj.core.groups.Tuple.tuple(2L, "0.5", "8000"));
     }
 
     // ------------------------------------------------------------------

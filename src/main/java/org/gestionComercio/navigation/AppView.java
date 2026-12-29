@@ -52,6 +52,7 @@ public enum AppView {
             PermisoCodigo.CONFIGURACION_VER,
             PermisoCodigo.FACTURACION_CONFIGURAR,
             PermisoCodigo.MERCADO_PAGO_CONFIGURAR,
+            PermisoCodigo.CORREO_CONFIGURAR,
             PermisoCodigo.USUARIO_VER,
             PermisoCodigo.ROL_VER,
             PermisoCodigo.BACKUP_CREAR,
@@ -116,6 +117,51 @@ public enum AppView {
             false,
             PermisoCodigo.CATEGORIA_CREAR,
             PermisoCodigo.CATEGORIA_EDITAR
+    ),
+
+    PRESUPUESTO_LIST(
+            "/org/gestionComercio/view/presupuesto/PresupuestoList.fxml",
+            "Presupuestos",
+            NavigationType.CONTENT,
+            WindowMode.MAXIMIZED,
+            false,
+            PermisoCodigo.PRESUPUESTO_VER
+    ),
+
+    PROMOCION_LIST(
+            "/org/gestionComercio/view/promocion/PromocionList.fxml",
+            "Promociones",
+            NavigationType.CONTENT,
+            WindowMode.MAXIMIZED,
+            false,
+            PermisoCodigo.PROMOCION_VER
+    ),
+
+    PROMOCION_FORM(
+            "/org/gestionComercio/view/promocion/PromocionForm.fxml",
+            "Promoción",
+            NavigationType.CONTENT,
+            WindowMode.MAXIMIZED,
+            false,
+            PermisoCodigo.PROMOCION_GESTIONAR
+    ),
+
+    LISTA_PRECIO_LIST(
+            "/org/gestionComercio/view/listaprecio/ListaPrecioList.fxml",
+            "Listas de precios",
+            NavigationType.CONTENT,
+            WindowMode.MAXIMIZED,
+            false,
+            PermisoCodigo.LISTA_PRECIO_VER
+    ),
+
+    LISTA_PRECIO_FORM(
+            "/org/gestionComercio/view/listaprecio/ListaPrecioForm.fxml",
+            "Lista de precios",
+            NavigationType.CONTENT,
+            WindowMode.MAXIMIZED,
+            false,
+            PermisoCodigo.LISTA_PRECIO_GESTIONAR
     ),
 
     MARCA_LIST(
@@ -187,6 +233,16 @@ public enum AppView {
             WindowMode.MAXIMIZED,
             false,
             PermisoCodigo.CUENTA_CORRIENTE_VER
+    ),
+
+    /** Lo que se le debe a un proveedor. Acepta como dato el proveedor (o su ID). */
+    CUENTA_PROVEEDOR(
+            "/org/gestionComercio/view/cuentaproveedor/CuentaProveedor.fxml",
+            "Cuenta de proveedores",
+            NavigationType.CONTENT,
+            WindowMode.MAXIMIZED,
+            false,
+            PermisoCodigo.CUENTA_PROVEEDOR_VER
     ),
 
     PRODUCTO_LIST(
@@ -297,7 +353,10 @@ public enum AppView {
             PermisoCodigo.REPORTE_VENTAS,
             PermisoCodigo.REPORTE_INVENTARIO,
             PermisoCodigo.REPORTE_COMPRAS,
-            PermisoCodigo.REPORTE_CAJA
+            PermisoCodigo.REPORTE_CAJA,
+            PermisoCodigo.REPORTE_GANANCIA,
+            PermisoCodigo.REPORTE_CUENTA_CORRIENTE,
+            PermisoCodigo.REPORTE_CUENTA_PROVEEDOR
     ),
 
     /** Se ve con EMPRESA_VER; sin EMPRESA_EDITAR el formulario es de sólo lectura. */
@@ -321,6 +380,16 @@ public enum AppView {
             WindowMode.MAXIMIZED,
             false,
             PermisoCodigo.CONFIGURACION_VER
+    ),
+
+    /** Alta y actualización de productos desde una planilla de Excel, con vista previa. */
+    IMPORTACION_PRODUCTOS(
+            "/org/gestionComercio/view/producto/ImportacionProductos.fxml",
+            "Importar productos",
+            NavigationType.CONTENT,
+            WindowMode.MAXIMIZED,
+            false,
+            PermisoCodigo.PRODUCTO_IMPORTAR
     ),
 
     /** Actualización masiva de precios por porcentaje, con vista previa e historial. */
@@ -367,6 +436,15 @@ public enum AppView {
     ),
 
     /** Cobros con QR de Mercado Pago: habilitación, ambiente, Access Token, caja de esta PC y guía. */
+    CORREO_CONFIG(
+            "/org/gestionComercio/view/correo/CorreoConfig.fxml",
+            "Correo",
+            NavigationType.CONTENT,
+            WindowMode.MAXIMIZED,
+            false,
+            PermisoCodigo.CORREO_CONFIGURAR
+    ),
+
     MERCADO_PAGO_CONFIG(
             "/org/gestionComercio/view/mercadopago/MercadoPagoConfig.fxml",
             "Mercado Pago",

@@ -2,37 +2,59 @@ package org.gestionComercio.controller.venta;
 
 import org.gestionComercio.dto.producto.ProductoDto;
 import org.gestionComercio.dto.venta.DetalleVentaDto;
+import org.gestionComercio.dto.venta.EtiquetaBalanzaDto;
 import org.gestionComercio.entity.DetalleVenta;
 import org.gestionComercio.enums.Redondeo;
+import org.gestionComercio.precio.PreciosLista;
+import org.gestionComercio.promocion.ImporteRenglon;
+import org.gestionComercio.promocion.ImporteRenglon.ProductoVendido;
+import org.gestionComercio.promocion.ReglaPromocion;
 import org.gestionComercio.util.CantidadConUnidad;
 import org.gestionComercio.util.CantidadUtils;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Carrito del punto de venta: los renglones que se van cargando, con sus
  * subtotales y el total. No depende de JavaFX, así que se puede probar sin
  * abrir ventanas.
  *
- * <p>Los precios y el stock son los del producto al agregarlo; el precio
+ * <p>Los precios (con la lista del cliente, si tiene) y el stock son los del
+ * producto al agregarlo; el precio
  * definitivo y el control de stock los hace {@code VentaService} al confirmar.
- * Agregar un producto que ya está en el carrito suma la cantidad a su renglón.
+ * Agregar un producto que ya está en el carrito suma la cantidad a su renglón,
+ * salvo las etiquetas de balanza con importe: cada una es un renglón, que vale
+ * exactamente lo que dice la etiqueta.
  */
 class CarritoVenta {
 
     /** Un renglón del carrito. */
-    static final class Renglon {
+    final class Renglon {
 
         private final ProductoDto producto;
         private BigDecimal cantidad;
 
-        private Renglon(ProductoDto producto, BigDecimal cantidad) {
+        /** Lo que dice la etiqueta de balanza; null si vale cantidad × precio. */
+        private BigDecimal importeEtiqueta;
+
+        private Renglon(ProductoDto producto, BigDecimal cantidad, BigDecimal importeEtiqueta) {
             this.producto = producto;
             this.cantidad = cantidad;
+            this.importeEtiqueta = importeEtiqueta;
+        }
+
+        /** Al cambiar la cantidad a mano, deja de valer el importe de la etiqueta. */
+        private void setCantidad(BigDecimal cantidad) {
+            if (cantidad.compareTo(this.cantidad) != 0) {
+                this.cantidad = cantidad;
+                importeEtiqueta = null;
+            }
         }
 
         ProductoDto getProducto() {
@@ -44,23 +66,65 @@ class CarritoVenta {
         }
 
         BigDecimal getPrecioUnitario() {
-            return Objects.requireNonNullElse(producto.getPrecioVenta(), BigDecimal.ZERO);
+            return importe().precio();
         }
 
-        /** Cantidad × precio, redondeado a dos decimales como lo calcula el servicio. */
+        /** Lo que vale con la lista del cliente y la promoción que le corresponde, como lo calcula el servicio. */
+        ImporteRenglon importe() {
+            return ImporteRenglon.calcular(promociones, precios, new ProductoVendido(producto.getId(),
+                            producto.getCategoriaId(), producto.getMarcaId(), producto.getUnidadMedida()),
+                    cantidad, precioVenta(producto), importeEtiqueta);
+        }
+
+        /** Lo que se cobra: cantidad × precio o el importe de la etiqueta, menos la promoción. */
         BigDecimal getSubtotal() {
-            return DetalleVenta.calcularSubtotal(cantidad, getPrecioUnitario());
+            return importe().subtotal();
         }
 
-        /** @return true si el producto controla stock, no admite negativo y la cantidad supera lo disponible. */
+        /** La cantidad del producto en toda la venta: puede estar en varios renglones. */
+        BigDecimal cantidadEnVenta() {
+            return renglones.stream()
+                    .filter(r -> Objects.equals(r.producto.getId(), producto.getId()))
+                    .map(Renglon::getCantidad)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+        }
+
+        /** @return true si el producto controla stock, no admite negativo y lo que se vende supera lo disponible. */
         boolean superaStock() {
             return Boolean.TRUE.equals(producto.getManejaStock())
                     && !Boolean.TRUE.equals(producto.getPermiteStockNegativo())
-                    && cantidad.compareTo(Objects.requireNonNullElse(producto.getStock(), BigDecimal.ZERO)) > 0;
+                    && cantidadEnVenta().compareTo(Objects.requireNonNullElse(producto.getStock(), BigDecimal.ZERO)) > 0;
         }
     }
 
     private final List<Renglon> renglones = new ArrayList<>();
+
+    private List<ReglaPromocion> promociones = List.of();
+
+    private PreciosLista precios = PreciosLista.SIN_LISTA;
+
+    /** Las promociones vigentes: se aplican también a los renglones ya cargados. */
+    void setPromociones(List<ReglaPromocion> promociones) {
+        this.promociones = List.copyOf(promociones);
+    }
+
+    /** Los precios del cliente elegido: se aplican también a los renglones ya cargados. */
+    void setPrecios(PreciosLista precios) {
+        this.precios = precios;
+    }
+
+    PreciosLista getPrecios() {
+        return precios;
+    }
+
+    /** Lo que se le cobra al cliente elegido por el producto. */
+    BigDecimal precioDe(ProductoDto producto) {
+        return precios.precio(producto.getId(), precioVenta(producto));
+    }
+
+    private static BigDecimal precioVenta(ProductoDto producto) {
+        return Objects.requireNonNullElse(producto.getPrecioVenta(), BigDecimal.ZERO);
+    }
 
     List<Renglon> getRenglones() {
         return Collections.unmodifiableList(renglones);
@@ -86,11 +150,29 @@ class CarritoVenta {
         validar(producto, nueva);
 
         if (existente != null) {
-            existente.cantidad = nueva;
+            existente.setCantidad(nueva);
             return existente;
         }
 
-        Renglon renglon = new Renglon(producto, cantidad);
+        return agregarRenglon(new Renglon(producto, cantidad, null));
+    }
+
+    /**
+     * Agrega lo que dice una etiqueta de balanza.
+     *
+     * @throws IllegalArgumentException si la cantidad (o la suma resultante) no es válida
+     */
+    Renglon agregar(EtiquetaBalanzaDto etiqueta) {
+
+        if (etiqueta.importe() == null) {
+            return agregar(etiqueta.producto(), etiqueta.cantidad());
+        }
+
+        validar(etiqueta.producto(), etiqueta.cantidad());
+        return agregarRenglon(new Renglon(etiqueta.producto(), etiqueta.cantidad(), etiqueta.importe()));
+    }
+
+    private Renglon agregarRenglon(Renglon renglon) {
         renglones.add(renglon);
         return renglon;
     }
@@ -98,7 +180,7 @@ class CarritoVenta {
     /** @throws IllegalArgumentException si la cantidad no es válida para el producto */
     void cambiarCantidad(Renglon renglon, BigDecimal cantidad) {
         validar(renglon.producto, cantidad);
-        renglon.cantidad = cantidad;
+        renglon.setCantidad(cantidad);
     }
 
     /**
@@ -114,7 +196,7 @@ class CarritoVenta {
             throw new IllegalArgumentException(leida.error());
         }
 
-        renglon.cantidad = leida.cantidad();
+        renglon.setCantidad(leida.cantidad());
     }
 
     /**
@@ -131,7 +213,7 @@ class CarritoVenta {
             return false;
         }
 
-        renglon.cantidad = nueva;
+        renglon.setCantidad(nueva);
         return true;
     }
 
@@ -150,22 +232,39 @@ class CarritoVenta {
                 .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
     }
 
+    /** Lo que se ahorra por las promociones; ya está descontado del subtotal. */
+    BigDecimal ahorro() {
+        return renglones.stream()
+                .map(r -> r.importe().descuento())
+                .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+    }
+
     /** Subtotal − descuento (un descuento null se toma como cero). */
     BigDecimal total(BigDecimal descuento) {
         return subtotal().subtract(Objects.requireNonNullElse(descuento, BigDecimal.ZERO));
     }
 
-    /** Renglones cuya cantidad supera el stock que tenía el producto al agregarlo. */
+    /** Los productos que superan el stock que tenían al agregarlos: el primer renglón de cada uno. */
     List<Renglon> sinStockSuficiente() {
-        return renglones.stream().filter(Renglon::superaStock).toList();
+        Set<Long> vistos = new HashSet<>();
+        return renglones.stream()
+                .filter(Renglon::superaStock)
+                .filter(r -> vistos.add(r.producto.getId()))
+                .toList();
     }
 
-    /** Renglones para {@code VentaService}: sólo producto y cantidad. */
+    /**
+     * Renglones para {@code VentaService}: producto, cantidad, el precio y lo
+     * que descuenta la promoción que se mostraron y el importe si lo fija una etiqueta de balanza.
+     */
     List<DetalleVentaDto> toDetalles() {
         return renglones.stream()
                 .<DetalleVentaDto>map(r -> DetalleVentaDto.builder()
                         .productoId(r.producto.getId())
                         .cantidad(r.cantidad)
+                        .precioUnitario(r.getPrecioUnitario())
+                        .importeEtiqueta(r.importeEtiqueta)
+                        .descuentoPromocion(r.importe().descuento())
                         .build())
                 .toList();
     }
@@ -234,6 +333,11 @@ class CarritoVenta {
      * valida con {@link #errorCantidad}.
      */
     static CantidadLeida leerCantidad(ProductoDto producto, String texto) {
+        return leerCantidad(producto, texto, precioVenta(producto));
+    }
+
+    /** @param precio el que se le cobra al cliente, para el subtotal */
+    static CantidadLeida leerCantidad(ProductoDto producto, String texto, BigDecimal precio) {
 
         BigDecimal cantidad;
 
@@ -249,7 +353,6 @@ class CarritoVenta {
             return new CantidadLeida(null, null, error);
         }
 
-        BigDecimal precio = Objects.requireNonNullElse(producto.getPrecioVenta(), BigDecimal.ZERO);
         return new CantidadLeida(cantidad, DetalleVenta.calcularSubtotal(cantidad, precio), null);
     }
 
@@ -334,7 +437,7 @@ class CarritoVenta {
 
     private Renglon buscar(Long productoId) {
         return renglones.stream()
-                .filter(r -> Objects.equals(r.producto.getId(), productoId))
+                .filter(r -> r.importeEtiqueta == null && Objects.equals(r.producto.getId(), productoId))
                 .findFirst()
                 .orElse(null);
     }

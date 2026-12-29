@@ -344,6 +344,14 @@ final class DatosDePrueba {
                     .password(PASSWORD)
                     .build());
         }
+
+        // Para probar se usan con la contraseña documentada, sin el cambio obligatorio.
+        UsuarioRepository repositorio = ctx.getBean(UsuarioRepository.class);
+        for (UsuarioPrueba u : USUARIOS) {
+            Usuario usuario = repositorio.findByUsuario(u.usuario()).orElseThrow();
+            usuario.setDebeCambiarPassword(false);
+            repositorio.save(usuario);
+        }
     }
 
     private static RolDto rol(String nombre, String descripcion, Map<PermisoCodigo, Long> ids, Set<PermisoCodigo> codigos) {
@@ -362,7 +370,7 @@ final class DatosDePrueba {
 
     private static final Set<PermisoCodigo> REPOSITOR = EnumSet.of(
             PermisoCodigo.PRODUCTO_VER, PermisoCodigo.PRODUCTO_CREAR, PermisoCodigo.PRODUCTO_EDITAR,
-            PermisoCodigo.PRODUCTO_ACTUALIZAR_PRECIOS, PermisoCodigo.ETIQUETA_GENERAR,
+            PermisoCodigo.PRODUCTO_IMPORTAR, PermisoCodigo.PRODUCTO_ACTUALIZAR_PRECIOS, PermisoCodigo.ETIQUETA_GENERAR,
             PermisoCodigo.INVENTARIO_VER, PermisoCodigo.INVENTARIO_REGISTRAR_ENTRADA,
             PermisoCodigo.INVENTARIO_REGISTRAR_SALIDA, PermisoCodigo.INVENTARIO_AJUSTAR,
             PermisoCodigo.CATEGORIA_VER, PermisoCodigo.MARCA_VER, PermisoCodigo.PROVEEDOR_VER,
@@ -374,7 +382,10 @@ final class DatosDePrueba {
         Set<PermisoCodigo> permisos = EnumSet.copyOf(CAJERO);
         permisos.addAll(REPOSITOR);
         permisos.addAll(EnumSet.of(
-                PermisoCodigo.VENTA_ANULAR,
+                PermisoCodigo.PROMOCION_VER, PermisoCodigo.PROMOCION_GESTIONAR,
+                PermisoCodigo.LISTA_PRECIO_VER, PermisoCodigo.LISTA_PRECIO_GESTIONAR,
+                PermisoCodigo.VENTA_ANULAR, PermisoCodigo.VENTA_DEVOLVER,
+                PermisoCodigo.PRESUPUESTO_VER, PermisoCodigo.PRESUPUESTO_CREAR, PermisoCodigo.PRESUPUESTO_ANULAR,
                 PermisoCodigo.CAJA_VER_ABIERTAS_TODAS, PermisoCodigo.CAJA_VER_CERRADAS_TODAS,
                 PermisoCodigo.CAJA_ABRIR_OTRO_USUARIO, PermisoCodigo.CAJA_CERRAR_OTRO_USUARIO,
                 PermisoCodigo.CAJA_CONFIRMAR_RETIRO,
@@ -383,7 +394,10 @@ final class DatosDePrueba {
                 PermisoCodigo.CUENTA_CORRIENTE_RECARGO,
                 PermisoCodigo.COMPRA_ANULAR,
                 PermisoCodigo.REPORTE_VENTAS, PermisoCodigo.REPORTE_COMPRAS, PermisoCodigo.REPORTE_CAJA,
-                PermisoCodigo.REPORTE_CUENTA_CORRIENTE));
+                PermisoCodigo.CUENTA_PROVEEDOR_VER, PermisoCodigo.CUENTA_PROVEEDOR_REGISTRAR_PAGO,
+                PermisoCodigo.CUENTA_PROVEEDOR_ANULAR,
+                PermisoCodigo.REPORTE_CUENTA_CORRIENTE, PermisoCodigo.REPORTE_CUENTA_PROVEEDOR,
+                PermisoCodigo.REPORTE_LIBRO_IVA));
         return permisos;
     }
 

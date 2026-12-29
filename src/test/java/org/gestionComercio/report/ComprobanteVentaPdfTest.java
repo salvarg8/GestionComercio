@@ -9,9 +9,12 @@ import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.empresa.EmpresaDto;
+import org.gestionComercio.dto.presupuesto.PresupuestoDto;
 import org.gestionComercio.dto.venta.DetalleVentaDto;
+import org.gestionComercio.dto.venta.PagoVentaDto;
 import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.enums.CondicionIVA;
+import org.gestionComercio.enums.EstadoPresupuesto;
 import org.gestionComercio.enums.EstadoVenta;
 import org.gestionComercio.enums.FormaPago;
 import org.gestionComercio.enums.FormatoTicket;
@@ -22,6 +25,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -108,6 +112,69 @@ class ComprobanteVentaPdfTest {
                 .contains("Ana Pérez")
                 .contains(ComprobanteVentaPdf.LEYENDA_NO_FISCAL)
                 .doesNotContain(ComprobanteVentaPdf.ANULADA);
+    }
+
+    private static PresupuestoDto presupuesto(EstadoPresupuesto estado) {
+        boolean anulado = estado == EstadoPresupuesto.ANULADO;
+        return new PresupuestoDto(12L, LocalDateTime.of(2026, 11, 20, 10, 30), LocalDate.of(2026, 12, 5), null,
+                VentaDto.CONSUMIDOR_FINAL, null, "Ana Pérez", new BigDecimal("4500.00"), new BigDecimal("500.00"),
+                new BigDecimal("4000.00"), "Entrega en 48 horas", estado, null, null,
+                anulado ? LocalDateTime.of(2026, 11, 21, 9, 0) : null, anulado ? "No lo aceptó" : null,
+                anulado ? "Ana Pérez" : null, List.of(renglon("Gaseosa cola 2,25 L", "3", "1500.00")));
+    }
+
+    @Test
+    @DisplayName("El presupuesto muestra su validez y observaciones, y que no es válido como factura")
+    void presupuesto() throws IOException {
+
+        assertThat(texto(ComprobanteVentaPdf.generarPresupuesto(
+                presupuesto(EstadoPresupuesto.PENDIENTE), empresa(), null, null)))
+                .contains("PRESUPUESTO", "N° 00000012", "05/12/2026", "Gaseosa cola 2,25 L", "4.000,00",
+                        "Entrega en 48 horas", ComprobanteVentaPdf.LEYENDA_NO_FISCAL)
+                .doesNotContain("Forma de pago", "ANULADO");
+
+        assertThat(texto(ComprobanteVentaPdf.generarPresupuesto(
+                presupuesto(EstadoPresupuesto.ANULADO), empresa(), null, null)))
+                .contains("ANULADO", "No lo aceptó");
+    }
+
+    @Test
+    @DisplayName("El A4 y el ticket muestran la promoción de cada renglón y lo que se ahorró")
+    void promociones() throws IOException {
+        DetalleVentaDto conPromocion = renglon("Yerba", "3", "1500.00");
+        conPromocion.setSubtotal(new BigDecimal("3000.00"));
+        conPromocion.setPromocion("3x2 en yerbas de todas las marcas del local");
+        conPromocion.setDescuentoPromocion(new BigDecimal("1500.00"));
+        VentaDto venta = venta(List.of(conPromocion, renglon("Pan", "1", "1500.00")));
+
+        byte[] a4 = ComprobanteVentaPdf.generar(venta, empresa(), null);
+        venta.setTipoComprobante(TipoComprobante.TICKET);
+        byte[] ticket = ComprobanteVentaPdf.generar(venta, empresa(), null, formato(FormatoTicket.TERMICO_58));
+
+        for (byte[] pdf : List.of(a4, ticket)) {
+            assertThat(texto(pdf)).contains("3x2 en yerbas").contains("4.500,00").containsPattern("-\\$.?1\\.500,00")
+                    .contains("Ahorro por promociones");
+        }
+    }
+
+    @Test
+    @DisplayName("Con pago combinado, el A4 y el ticket muestran cada forma de pago con su importe")
+    void pagoCombinado() throws IOException {
+        VentaDto venta = venta(List.of(renglon("Yerba", "1", "4500.00")));
+        venta.setFormaPago(null);
+        venta.setPagos(List.of(new PagoVentaDto(FormaPago.EFECTIVO, new BigDecimal("1500")),
+                new PagoVentaDto(FormaPago.TARJETA_CREDITO, new BigDecimal("2500"))));
+
+        byte[] a4 = ComprobanteVentaPdf.generar(venta, empresa(), null);
+        venta.setTipoComprobante(TipoComprobante.TICKET);
+        byte[] ticket = ComprobanteVentaPdf.generar(venta, empresa(), null, formato(FormatoTicket.TERMICO_58));
+
+        for (byte[] pdf : List.of(a4, ticket)) {
+            assertThat(texto(pdf))
+                    .containsIgnoringCase("Forma de pago: combinada")
+                    .contains("Efectivo").contains("1.500,00")
+                    .contains(FormaPago.TARJETA_CREDITO.getDescripcion()).contains("2.500,00");
+        }
     }
 
     @Test

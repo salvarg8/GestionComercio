@@ -18,6 +18,7 @@ import org.gestionComercio.controller.base.AbstractController;
 import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.enums.FiltroEstado;
 import org.gestionComercio.enums.PermisoCodigo;
+import org.gestionComercio.exception.ErroresInesperados;
 import org.gestionComercio.navigation.AppView;
 import org.gestionComercio.navigation.Navigator;
 import org.gestionComercio.security.SesionUsuario;
@@ -251,6 +252,7 @@ public class ClienteListController extends AbstractController {
             try {
                 saldos = cuentaCorrienteService.saldos();
             } catch (RuntimeException e) {
+                ErroresInesperados.registrar("consultar los saldos de los clientes", e);
                 // Sin saldos la columna queda vacía; el listado se muestra igual.
                 saldos = Map.of();
             }

@@ -6,6 +6,7 @@ import org.gestionComercio.entity.Categoria;
 import org.gestionComercio.entity.Configuracion;
 import org.gestionComercio.entity.Usuario;
 import org.gestionComercio.enums.ComprobantePorDefecto;
+import org.gestionComercio.enums.ContenidoBalanza;
 import org.gestionComercio.enums.FormaPago;
 import org.gestionComercio.enums.FormatoTicket;
 import org.gestionComercio.enums.PermisoCodigo;
@@ -127,6 +128,29 @@ class ConfiguracionServiceImplTest {
         dto = ConfiguracionDto.porDefecto();
         dto.setPieComprobante("  Horario: 9 a 20 h\n@comercio  ");
         assertThat(servicio.actualizar(dto).getPieComprobante()).isEqualTo("Horario: 9 a 20 h\n@comercio");
+    }
+
+    @Test
+    @DisplayName("Guarda el formato de la balanza, rechaza uno imposible y lo limpia si no se usa")
+    void balanza() {
+        ConfiguracionDto dto = ConfiguracionDto.porDefecto();
+        dto.setBalanzaPrefijo(24);
+        dto.setBalanzaCodigoDigitos(4);
+        dto.setBalanzaValorDigitos(6);
+        dto.setBalanzaContenido(ContenidoBalanza.IMPORTE);
+
+        assertThat(servicio.actualizar(dto).getBalanzaPrefijo()).isEqualTo(24);
+        assertThat(guardada.getBalanzaContenido()).isEqualTo(ContenidoBalanza.IMPORTE);
+
+        dto.setBalanzaCodigoDigitos(6);
+        assertThatThrownBy(() -> servicio.actualizar(dto))
+                .isInstanceOfSatisfying(ValidationException.class, e ->
+                        assertThat(e.getValidationResult().getErrors())
+                                .extracting(err -> err.getField()).containsExactly("balanza"));
+
+        dto.setBalanzaPrefijo(null);
+        assertThat(servicio.actualizar(dto).getBalanzaCodigoDigitos()).isEqualTo(5);
+        assertThat(guardada.getBalanzaPrefijo()).isNull();
     }
 
     @Test

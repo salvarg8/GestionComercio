@@ -17,6 +17,7 @@ import javafx.scene.layout.VBox;
 import org.gestionComercio.dto.venta.AutorizacionCredito;
 import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.exception.BusinessException;
+import org.gestionComercio.exception.ErroresInesperados;
 import org.gestionComercio.exception.LimiteCreditoExcedidoException;
 import org.gestionComercio.service.VentaService;
 import org.gestionComercio.util.CurrencyUtils;
@@ -179,6 +180,7 @@ class AutorizarLimiteCreditoDialog {
 
         } catch (Exception ex) {
 
+            ErroresInesperados.registrar("registrar la venta con límite de crédito autorizado", ex);
             lblError.setText("No se pudo registrar la venta. Si el problema persiste, comuníquese con soporte.");
             return false;
         }

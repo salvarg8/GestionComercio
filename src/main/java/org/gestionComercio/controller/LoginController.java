@@ -18,11 +18,13 @@ import org.gestionComercio.navigation.Navigator;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.AuthenticationService;
 import org.gestionComercio.service.LicenciaService;
+import org.gestionComercio.service.RecuperacionPasswordService;
 import org.gestionComercio.util.dialog.Dialogs;
 import org.springframework.context.annotation.Scope;
 import org.springframework.stereotype.Component;
 
 import java.util.Collections;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -49,27 +51,24 @@ public class LoginController extends AbstractController {
     private final SesionUsuario sesionUsuario;
     private final Navigator navigator;
     private final LicenciaService licenciaService;
+    private final RecuperacionPasswordService recuperacionPassword;
 
     public LoginController(
             AuthenticationService authenticationService,
             SesionUsuario sesionUsuario,
             Navigator navigator,
-            LicenciaService licenciaService) {
+            LicenciaService licenciaService,
+            RecuperacionPasswordService recuperacionPassword) {
 
         this.authenticationService = authenticationService;
         this.sesionUsuario = sesionUsuario;
         this.navigator = navigator;
         this.licenciaService = licenciaService;
-        System.out.println("Constructor -> " + this);
-
+        this.recuperacionPassword = recuperacionPassword;
     }
 
     @FXML
     protected void initializeBindings() {
-        System.out.println("initialize");
-        System.out.println(txtPassword);
-        System.out.println(txtPasswordVisible);
-
         txtPasswordVisible.textProperty().bindBidirectional(txtPassword.textProperty());
 
         lblVersion.setText(VersionAplicacion.texto());
@@ -87,7 +86,15 @@ public class LoginController extends AbstractController {
     private void ingresar() {
 
         try {
-            avisarLicencia(performLogin(txtUsuario.getText(), txtPassword.getText()));
+            Optional<EstadoLicencia> licencia = performLogin(txtUsuario.getText(), txtPassword.getText());
+
+            if (licencia.isEmpty()) {
+                // Canceló el cambio de contraseña: sigue en el login, sin sesión.
+                txtPassword.clear();
+                txtPassword.requestFocus();
+                return;
+            }
+            avisarLicencia(licencia.get());
 
         } catch (AuthenticationException e) {
 
@@ -98,12 +105,32 @@ public class LoginController extends AbstractController {
         }
     }
 
+    @FXML
+    private void recuperarPassword() {
+        new RecuperarPasswordDialog(recuperacionPassword, txtUsuario.getText()).mostrar().ifPresent(usuario -> {
+            txtUsuario.setText(usuario);
+            txtPassword.clear();
+            txtPassword.requestFocus();
+        });
+    }
+
     /**
-     * Lógica de autenticación.
+     * Lógica de autenticación. Con el cambio de contraseña pendiente no se
+     * inicia la sesión hasta completarlo.
+     *
+     * @return el estado de la licencia, o vacío si no se ingresó porque se canceló el cambio
      */
-    EstadoLicencia performLogin(String username, String password) {
+    Optional<EstadoLicencia> performLogin(String username, String password) {
 
         Usuario usuario = authenticationService.authenticate(username, password);
+
+        if (authenticationService.debeCambiarPassword(usuario, password)) {
+            Optional<Usuario> actualizado = pedirPasswordNueva(username, password);
+            if (actualizado.isEmpty()) {
+                return Optional.empty();
+            }
+            usuario = actualizado.get();
+        }
 
         // Sin una licencia que permita operar, la sesión queda con los permisos de consulta.
         EstadoLicencia licencia = licenciaService.verificarAlIniciarSesion();
@@ -112,7 +139,12 @@ public class LoginController extends AbstractController {
 
         navigator.navigate(AppView.DASHBOARD);
 
-        return licencia;
+        return Optional.of(licencia);
+    }
+
+    /** Muestra la ventana del cambio obligatorio. Vacío si se canceló. */
+    Optional<Usuario> pedirPasswordNueva(String username, String password) {
+        return new CambioPasswordObligatorioDialog(authenticationService, username, password).mostrar();
     }
 
     /** Al quedar en modo sólo consulta se avisa una vez, al entrar; los demás avisos están en Inicio. */

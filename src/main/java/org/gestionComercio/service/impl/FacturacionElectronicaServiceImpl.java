@@ -147,7 +147,7 @@ public class FacturacionElectronicaServiceImpl implements FacturacionElectronica
 
         // COBRO_QR_RESOLVER: quien registra la venta de un cobro con QR pide su CAE.
         sesionUsuario.requerirAlgunPermiso(PermisoCodigo.VENTA_CREAR, PermisoCodigo.VENTA_ANULAR,
-                PermisoCodigo.FACTURACION_REINTENTAR, PermisoCodigo.COBRO_QR_RESOLVER);
+                PermisoCodigo.VENTA_DEVOLVER, PermisoCodigo.FACTURACION_REINTENTAR, PermisoCodigo.COBRO_QR_RESOLVER);
 
         if (ventaId == null) {
             throw new BusinessException("La venta es obligatoria.");

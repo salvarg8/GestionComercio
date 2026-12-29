@@ -22,6 +22,8 @@ import javafx.stage.Stage;
 import javafx.stage.Window;
 import org.gestionComercio.navigation.AppView;
 import org.gestionComercio.navigation.Navigator;
+import org.gestionComercio.service.AuthenticationService;
+import org.gestionComercio.validation.PasswordPolicy;
 import org.springframework.context.ApplicationContext;
 
 import javax.imageio.ImageIO;
@@ -111,9 +113,13 @@ final class GuionCapturas {
                 && ventana.getScene().lookup("#btnIngresar") != null), 60_000, "el login");
         esperar(ESPERA_PANTALLA);
 
+        // Con la contraseña inicial, el login pediría cambiarla.
+        ctx.getBean(AuthenticationService.class)
+                .cambiarPasswordPendiente("admin", PasswordPolicy.INICIAL, "capturas");
+
         fx(() -> {
             this.<TextField>nodo("txtUsuario").setText("admin");
-            this.<PasswordField>nodo("txtPassword").setText("admin123");
+            this.<PasswordField>nodo("txtPassword").setText("capturas");
         });
         esperar(300);
         capturar("login", () -> fx(() -> guardar(ventana.getScene().getRoot(), "login")));

@@ -25,6 +25,7 @@ import org.gestionComercio.dto.venta.ResumenVentas;
 import org.gestionComercio.dto.venta.VentasPorCaja;
 import org.gestionComercio.enums.EstadoCaja;
 import org.gestionComercio.enums.PermisoCodigo;
+import org.gestionComercio.exception.ErroresInesperados;
 import org.gestionComercio.licencia.EstadoLicencia;
 import org.gestionComercio.navigation.AppView;
 import org.gestionComercio.navigation.Navigator;
@@ -32,7 +33,9 @@ import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.CajaService;
 import org.gestionComercio.service.CobroQrService;
 import org.gestionComercio.service.ConfiguracionArcaService;
+import org.gestionComercio.service.ConfiguracionCorreoService;
 import org.gestionComercio.service.ConsultaStockService;
+import org.gestionComercio.service.CopiaExternaService;
 import org.gestionComercio.service.FacturacionElectronicaService;
 import org.gestionComercio.service.LicenciaService;
 import org.gestionComercio.service.VentaService;
@@ -185,6 +188,8 @@ public class InicioController extends AbstractController {
     private final FacturacionElectronicaService facturacion;
     private final LicenciaService licenciaService;
     private final CobroQrService cobroQrService;
+    private final CopiaExternaService copiaExternaService;
+    private final ConfiguracionCorreoService configuracionCorreo;
 
     /** Ve las ventas de todas las cajas (VENTA_VER). */
     private boolean veVentasDeTodos;
@@ -197,6 +202,7 @@ public class InicioController extends AbstractController {
     private boolean veCertificadoArca;
     private boolean vePendientesCae;
     private boolean veCobrosQr;
+    private boolean veBackup;
 
     @Override
     protected void initializeComponents() {
@@ -210,6 +216,7 @@ public class InicioController extends AbstractController {
         veCertificadoArca = navigator.puedeAcceder(AppView.FACTURACION_CONFIG);
         vePendientesCae = navigator.puedeAcceder(AppView.FACTURACION_PENDIENTES);
         veCobrosQr = navigator.puedeAcceder(AppView.COBROS_QR);
+        veBackup = navigator.puedeAcceder(AppView.BACKUP);
 
         configurarTarjetasDeVentas();
         configurarTablaVentasPorCaja();
@@ -302,7 +309,8 @@ public class InicioController extends AbstractController {
      * Avisa el estado de la licencia si hay algo que avisar, si el certificado
      * de ARCA está vencido o por vencer
      * (FACTURACION_CONFIGURAR) y si hay comprobantes sin CAE
-     * (FACTURACION_REINTENTAR). Un error al consultar no se muestra: son avisos.
+     * (FACTURACION_REINTENTAR), cobros con QR sin resolver, o si la copia de
+     * seguridad fuera de la PC falla o quedó vieja. Un error al consultar no se muestra: son avisos.
      */
     private void mostrarAvisos() {
 
@@ -317,6 +325,7 @@ public class InicioController extends AbstractController {
                         "Ver licencia", navigator.puedeAcceder(AppView.LICENCIA) ? AppView.LICENCIA : null));
             }
         } catch (RuntimeException e) {
+            ErroresInesperados.registrar("consultar la licencia para los avisos", e);
             // Sin aviso.
         }
 
@@ -334,6 +343,7 @@ public class InicioController extends AbstractController {
                             "Renovar certificado", AppView.FACTURACION_CONFIG));
                 }
             } catch (RuntimeException e) {
+                ErroresInesperados.registrar("consultar el certificado de ARCA para los avisos", e);
                 // Sin aviso.
             }
         }
@@ -348,6 +358,7 @@ public class InicioController extends AbstractController {
                             "form-warning", "Ver pendientes", AppView.FACTURACION_PENDIENTES));
                 }
             } catch (RuntimeException e) {
+                ErroresInesperados.registrar("consultar los comprobantes sin CAE para los avisos", e);
                 // Sin aviso.
             }
         }
@@ -356,6 +367,31 @@ public class InicioController extends AbstractController {
             try {
                 avisoCobrosQr(cobroQrService.listarSinResolver()).ifPresent(avisos::add);
             } catch (RuntimeException e) {
+                ErroresInesperados.registrar("consultar los cobros con QR para los avisos", e);
+                // Sin aviso.
+            }
+        }
+
+        if (veBackup) {
+            try {
+                copiaExternaService.obtener().aviso(LocalDateTime.now()).ifPresent(texto ->
+                        avisos.add(aviso(texto, "form-warning", "Ver copias", AppView.BACKUP)));
+            } catch (RuntimeException e) {
+                ErroresInesperados.registrar("consultar la copia externa para los avisos", e);
+                // Sin aviso.
+            }
+        }
+
+        String email = sesionUsuario.getUsuario().getEmail();
+
+        if (email == null || email.isBlank()) {
+            try {
+                if (configuracionCorreo.habilitado()) {
+                    avisos.add(aviso("Cargue su email en Mi perfil: sin él no puede recuperar la contraseña si la "
+                            + "olvida.", "form-warning", "Ir a Mi perfil", AppView.MI_PERFIL));
+                }
+            } catch (RuntimeException e) {
+                ErroresInesperados.registrar("consultar el correo para los avisos", e);
                 // Sin aviso.
             }
         }

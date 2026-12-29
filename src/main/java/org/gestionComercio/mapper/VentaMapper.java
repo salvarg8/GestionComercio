@@ -1,7 +1,9 @@
 package org.gestionComercio.mapper;
 
+import org.gestionComercio.dto.venta.PagoVentaDto;
 import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.entity.Cliente;
+import org.gestionComercio.entity.PagoVenta;
 import org.gestionComercio.entity.Usuario;
 import org.gestionComercio.entity.Venta;
 import org.mapstruct.IterableMapping;
@@ -56,6 +58,11 @@ public interface VentaMapper {
 
     @IterableMapping(qualifiedByName = "resumen")
     List<VentaDto> toResumenList(List<Venta> entities);
+
+    default PagoVentaDto toPagoDto(PagoVenta entity) {
+        return entity == null ? null : new PagoVentaDto(entity.getFormaPago(), entity.getImporte(),
+                entity.getDevolucion() == null ? null : entity.getDevolucion().getId());
+    }
 
     /** "Apellido, Nombre", sólo el nombre (razón social) si no tiene apellido, o consumidor final. */
     default String nombreCliente(Cliente cliente) {

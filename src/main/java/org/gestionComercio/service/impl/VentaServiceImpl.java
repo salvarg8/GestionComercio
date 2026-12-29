@@ -1,6 +1,8 @@
 package org.gestionComercio.service.impl;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.gestionComercio.balanza.FormatoEtiquetaBalanza;
 import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.caja.EstadoEfectivoCaja;
 import org.gestionComercio.dto.configuracion.ConfiguracionDto;
@@ -9,6 +11,8 @@ import org.gestionComercio.dto.mercadopago.CobroQrDto;
 import org.gestionComercio.dto.producto.ProductoDto;
 import org.gestionComercio.dto.venta.AutorizacionCredito;
 import org.gestionComercio.dto.venta.DetalleVentaDto;
+import org.gestionComercio.dto.venta.EtiquetaBalanzaDto;
+import org.gestionComercio.dto.venta.PagoVentaDto;
 import org.gestionComercio.dto.venta.ResumenVentas;
 import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.dto.venta.VentasPorCaja;
@@ -18,6 +22,7 @@ import org.gestionComercio.entity.CobroQr;
 import org.gestionComercio.entity.ComprobanteArca;
 import org.gestionComercio.entity.DetalleCobroQr;
 import org.gestionComercio.entity.DetalleVenta;
+import org.gestionComercio.entity.Devolucion;
 import org.gestionComercio.entity.MovimientoCaja;
 import org.gestionComercio.entity.Producto;
 import org.gestionComercio.entity.Usuario;
@@ -32,20 +37,30 @@ import org.gestionComercio.enums.PermisoCodigo;
 import org.gestionComercio.enums.Redondeo;
 import org.gestionComercio.enums.TipoComprobante;
 import org.gestionComercio.enums.TipoMovimientoCaja;
+import org.gestionComercio.enums.UnidadMedida;
 import org.gestionComercio.exception.BusinessException;
 import org.gestionComercio.exception.EntityNotFoundException;
 import org.gestionComercio.exception.LimiteCreditoExcedidoException;
 import org.gestionComercio.exception.ValidationException;
 import org.gestionComercio.mapper.ClienteMapper;
+import org.gestionComercio.mapper.ComprobanteArcaMapper;
 import org.gestionComercio.mapper.ProductoMapper;
 import org.gestionComercio.mapper.VentaMapper;
+import org.gestionComercio.precio.PreciosLista;
+import org.gestionComercio.precio.PreciosVigentes;
+import org.gestionComercio.promocion.ImporteRenglon;
+import org.gestionComercio.promocion.ImporteRenglon.ProductoVendido;
+import org.gestionComercio.promocion.ReglaPromocion;
 import org.gestionComercio.repository.CajaRepository;
 import org.gestionComercio.repository.ClienteRepository;
 import org.gestionComercio.repository.CobroQrRepository;
+import org.gestionComercio.repository.DevolucionRepository;
 import org.gestionComercio.repository.MovimientoCajaRepository;
 import org.gestionComercio.repository.MovimientoCuentaCorrienteRepository;
 import org.gestionComercio.repository.NumeradorComprobanteRepository;
+import org.gestionComercio.repository.PresupuestoRepository;
 import org.gestionComercio.repository.ProductoRepository;
+import org.gestionComercio.repository.PromocionRepository;
 import org.gestionComercio.repository.VentaRepository;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.util.DateUtils;
@@ -81,6 +96,7 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 @Transactional(rollbackFor = Exception.class)
+@Slf4j
 public class VentaServiceImpl implements VentaService {
 
     /** Largo de las columnas de texto (motivos y descripciones). */
@@ -105,6 +121,11 @@ public class VentaServiceImpl implements VentaService {
     private final LibroCuentaCorriente libroCuentaCorriente;
     private final MovimientoCuentaCorrienteRepository movimientoCuentaCorrienteRepository;
     private final AutorizadorEncargado autorizadorEncargado;
+    private final DevolucionRepository devolucionRepository;
+    private final PromocionRepository promocionRepository;
+    private final PreciosVigentes preciosVigentes;
+    private final PresupuestoRepository presupuestoRepository;
+    private final ComprobanteArcaMapper comprobanteArcaMapper;
 
     @Override
     public VentaDto registrar(VentaDto dto) {
@@ -150,7 +171,20 @@ public class VentaServiceImpl implements VentaService {
 
         venta.setUsuarioAutorizacionCredito(controlarLimiteCredito(venta, autorizacion));
 
-        return ventaMapper.toDto(guardar(venta));
+        // Antes de convertir el presupuesto: esa actualización vacía el contexto de persistencia.
+        VentaDto guardada = ventaMapper.toDto(guardar(venta));
+
+        if (dto.getPresupuestoId() != null) {
+
+            // Si otra venta lo convirtió a la vez, ésta se revierte entera.
+            if (presupuestoRepository.convertir(dto.getPresupuestoId(), guardada.getId(), usuario.getId()) == 0) {
+                throw new BusinessException("El presupuesto ya se convirtió en otra venta o fue anulado.");
+            }
+
+            guardada.setPresupuestoId(dto.getPresupuestoId());
+        }
+
+        return guardada;
     }
 
     /**
@@ -214,6 +248,8 @@ public class VentaServiceImpl implements VentaService {
         // No se controla el efectivo de la caja: un cobro con QR no le suma efectivo.
         Venta venta = guardar(armarVenta(cobro, cajaDeLaVenta(cobro)));
 
+        Long presupuestoId = cobro.getPresupuesto() == null ? null : cobro.getPresupuesto().getId();
+
         // Antes de asignar la venta al cobro: esa actualización vacía el contexto de persistencia.
         VentaDto guardada = ventaMapper.toDto(venta);
 
@@ -223,12 +259,24 @@ public class VentaServiceImpl implements VentaService {
                     + " no está acreditado o ya tiene una venta registrada.");
         }
 
+        if (presupuestoId != null) {
+
+            // El cliente ya pagó: si mientras tanto se convirtió en otra venta o se anuló, ésta queda sin presupuesto.
+            if (presupuestoRepository.convertir(presupuestoId, guardada.getId(),
+                    sesionUsuario.getUsuario().getId()) == 1) {
+                guardada.setPresupuestoId(presupuestoId);
+            } else {
+                log.warn("La venta {} se cobró con el presupuesto {}, que ya no estaba pendiente.",
+                        guardada.getId(), presupuestoId);
+            }
+        }
+
         return guardada;
     }
 
     /**
      * Numera (salvo las facturas), guarda la venta, registra su factura, la
-     * salida de stock y, si es en efectivo con caja, el ingreso en la caja. Una
+     * salida de stock y, con caja, el ingreso de lo cobrado en efectivo. Una
      * venta en cuenta corriente no mueve caja: suma su total a la cuenta del
      * cliente (y queda PAGADA si el saldo a favor del cliente la cubre).
      *
@@ -253,14 +301,15 @@ public class VentaServiceImpl implements VentaService {
                 OrigenMovimientoInventario.VENTA, venta.getId(), lineasDeInventario(venta), referencia);
 
         Caja caja = venta.getCaja();
+        BigDecimal efectivo = venta.pagadoCon(FormaPago.EFECTIVO);
 
-        if (caja != null && venta.getFormaPago() == FormaPago.EFECTIVO && venta.getTotal().signum() > 0) {
+        if (caja != null && efectivo.signum() > 0) {
 
             movimientoCajaRepository.save(MovimientoCaja.builder()
                     .fecha(venta.getFecha())
                     .tipo(TipoMovimientoCaja.VENTA)
                     .descripcion(referencia)
-                    .importe(venta.getTotal())
+                    .importe(efectivo)
                     .caja(caja)
                     .usuario(venta.getUsuario())
                     .build());
@@ -310,6 +359,11 @@ public class VentaServiceImpl implements VentaService {
                     + ".");
         }
 
+        if (devolucionRepository.existsByVentaId(ventaId)) {
+            throw new BusinessException("La " + referencia + " tiene devoluciones: no se puede anular entera. "
+                    + "Para dejarla sin efecto, registre la devolución de lo que queda.");
+        }
+
         Usuario usuario = sesionUsuario.getUsuario();
 
         // Si estaba facturada: nota de crédito pendiente, o se cancela la factura no enviada.
@@ -318,9 +372,10 @@ public class VentaServiceImpl implements VentaService {
 
         // Primero la caja: si no se puede devolver el efectivo, no se toca nada.
         // Una venta registrada sin caja no ingresó efectivo a ninguna, así que no se devuelve de una.
-        boolean devuelveEfectivo = venta.getCaja() != null
-                && venta.getFormaPago() == FormaPago.EFECTIVO && venta.getTotal().signum() > 0;
-        Caja caja = devuelveEfectivo ? cajaParaDevolucion(venta, usuario) : null;
+        // De un pago combinado, por la caja vuelve sólo la parte en efectivo.
+        BigDecimal efectivo = venta.pagadoCon(FormaPago.EFECTIVO);
+        boolean devuelveEfectivo = venta.getCaja() != null && efectivo.signum() > 0;
+        Caja caja = devuelveEfectivo ? cajaParaDevolucion(venta, efectivo, usuario) : null;
 
         inventarioComprobanteService.revertir(OrigenMovimientoInventario.VENTA, venta.getId(),
                 recortar("Anulación de " + referencia + ": " + motivoAnulacion));
@@ -333,7 +388,7 @@ public class VentaServiceImpl implements VentaService {
                     .fecha(ahora)
                     .tipo(TipoMovimientoCaja.ANULACION_VENTA)
                     .descripcion("Anulación de " + referencia)
-                    .importe(venta.getTotal())
+                    .importe(efectivo)
                     .caja(caja)
                     .usuario(usuario)
                     .build());
@@ -407,6 +462,12 @@ public class VentaServiceImpl implements VentaService {
         venta.setCobroQr(cobroQrRepository.findByVentaId(id)
                 .map(c -> CobroQrServiceImpl.toDto(c, false))
                 .orElse(null));
+
+        venta.setPresupuestoId(presupuestoRepository.findIdPorVenta(id).orElse(null));
+
+        venta.setDevoluciones(devolucionRepository.findByVentaIdOrderByIdAsc(id).stream()
+                .map(d -> DevolucionServiceImpl.toDto(d, comprobanteArcaMapper))
+                .collect(Collectors.toCollection(ArrayList::new)));
 
         return venta;
     }
@@ -490,7 +551,7 @@ public class VentaServiceImpl implements VentaService {
         List<VentasPorCaja> ventas = new ArrayList<>(ventaRepository.totalizarPorCaja(desde, hasta, usuarioId));
         ventas.addAll(ventaRepository.totalizarSinCaja(desde, hasta, usuarioId));
 
-        return ventas;
+        return DescuentoDevoluciones.porCaja(ventas, devolucionRepository.buscar(desde, hasta), usuarioId);
     }
 
     // ------------------------------------------------------------------
@@ -516,6 +577,27 @@ public class VentaServiceImpl implements VentaService {
                 .findFirstByUsuarioIdAndEstadoCajaOrderByFechaAperturaDesc(
                         sesionUsuario.getUsuario().getId(), EstadoCaja.ABIERTA)
                 .flatMap(controlEfectivoCaja::estado);
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public List<ReglaPromocion> promocionesVigentes() {
+        sesionUsuario.requerirPermiso(PermisoCodigo.VENTA_CREAR);
+        return promocionRepository.reglasDeHoy();
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public PreciosLista preciosDelCliente(Long clienteId) {
+        sesionUsuario.requerirPermiso(PermisoCodigo.VENTA_CREAR);
+        return preciosVigentes.deCliente(clienteId);
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public PreciosLista preciosDelPresupuesto(Long clienteId, Long presupuestoId) {
+        sesionUsuario.requerirPermiso(PermisoCodigo.VENTA_CREAR);
+        return preciosVigentes.deVenta(clienteId, presupuestoId);
     }
 
     @Transactional(readOnly = true)
@@ -560,6 +642,59 @@ public class VentaServiceImpl implements VentaService {
 
     @Transactional(readOnly = true)
     @Override
+    public Optional<EtiquetaBalanzaDto> leerEtiquetaBalanza(String codigo) {
+
+        sesionUsuario.requerirPermiso(PermisoCodigo.VENTA_CREAR);
+
+        String limpio = codigo == null ? "" : codigo.trim();
+
+        return FormatoEtiquetaBalanza.de(configuracionService.vigente())
+                .filter(formato -> formato.esEtiqueta(limpio))
+                .map(formato -> leerEtiqueta(formato, limpio));
+    }
+
+    private EtiquetaBalanzaDto leerEtiqueta(FormatoEtiquetaBalanza formato, String codigo) {
+
+        FormatoEtiquetaBalanza.Lectura lectura;
+
+        try {
+            lectura = formato.leer(codigo);
+        } catch (IllegalArgumentException e) {
+            throw new BusinessException(e.getMessage());
+        }
+
+        ProductoDto producto = productoRepository
+                .findFirstByCodigoBalanzaAndEstadoRegistro(lectura.codigo(), EstadoRegistro.ACTIVO)
+                .map(productoMapper::toDto)
+                .orElseThrow(() -> new BusinessException("La etiqueta de balanza es del código " + lectura.codigo()
+                        + ", que no corresponde a ningún producto. Cárguelo en \"Código de balanza\" del producto."));
+
+        UnidadMedida unidad = producto.getUnidadMedida();
+
+        if (lectura.peso() != null) {
+
+            if (!UnidadMedida.KILOGRAMO.convertibleA(unidad)) {
+                throw new BusinessException("La etiqueta trae un peso, pero \"" + producto.getNombre()
+                        + "\" se vende por " + unidad.getDescripcion().toLowerCase() + ".");
+            }
+
+            return new EtiquetaBalanzaDto(producto, UnidadMedida.KILOGRAMO.convertir(lectura.peso(), unidad), null);
+        }
+
+        BigDecimal cantidad = FormatoEtiquetaBalanza.cantidadPara(
+                lectura.importe(), producto.getPrecioVenta(), unidad);
+
+        if (cantidad == null) {
+            throw new BusinessException("El importe de la etiqueta (" + CurrencyUtils.format(lectura.importe())
+                    + ") no corresponde al precio de \"" + producto.getNombre() + "\" ("
+                    + CurrencyUtils.format(producto.getPrecioVenta()) + ").");
+        }
+
+        return new EtiquetaBalanzaDto(producto, cantidad, lectura.importe());
+    }
+
+    @Transactional(readOnly = true)
+    @Override
     public List<ClienteDto> listarClientes() {
 
         sesionUsuario.requerirPermiso(PermisoCodigo.VENTA_CREAR);
@@ -596,7 +731,7 @@ public class VentaServiceImpl implements VentaService {
      * "Ticket N° 00000012", "Factura B N° 0003-00000123", o para una factura
      * todavía sin número, "Factura B (venta 45)".
      */
-    private static String referencia(Venta venta) {
+    static String referencia(Venta venta) {
 
         if (!venta.getTipoComprobante().esFactura()) {
             return TipoComprobante.formatear(venta.getTipoComprobante(), venta.getNumeroComprobante());
@@ -609,7 +744,7 @@ public class VentaServiceImpl implements VentaService {
                 : venta.getTipoComprobante().getDescripcion() + " (venta " + venta.getId() + ")";
     }
 
-    private static String recortar(String texto) {
+    static String recortar(String texto) {
         return texto.length() <= TEXTO_MAX ? texto : texto.substring(0, TEXTO_MAX - 1) + "…";
     }
 
@@ -618,7 +753,7 @@ public class VentaServiceImpl implements VentaService {
      * la de la venta si sigue abierta, o la caja abierta del usuario que anula.
      * Controla que el efectivo de esa caja alcance para devolver el total.
      */
-    private Caja cajaParaDevolucion(Venta venta, Usuario usuario) {
+    private Caja cajaParaDevolucion(Venta venta, BigDecimal efectivo, Usuario usuario) {
 
         Caja caja = venta.getCaja().getEstadoCaja() == EstadoCaja.ABIERTA
                 ? venta.getCaja()
@@ -627,20 +762,29 @@ public class VentaServiceImpl implements VentaService {
                 .orElseThrow(() -> new BusinessException("La venta se cobró en efectivo y su caja ya está "
                         + "cerrada. Abra una caja para registrar la devolución del efectivo."));
 
-        BigDecimal saldo = movimientoCajaRepository.findByCajaIdOrderByFechaAscIdAsc(caja.getId()).stream()
-                .map(m -> m.getImporte().multiply(BigDecimal.valueOf(m.getTipo().getSigno())))
-                .reduce(caja.getSaldoInicial(), BigDecimal::add);
+        BigDecimal saldo = saldo(caja, movimientoCajaRepository);
 
-        if (venta.getTotal().compareTo(saldo) > 0) {
-            throw new BusinessException("No hay efectivo suficiente en caja para devolver la venta: total "
-                    + CurrencyUtils.format(venta.getTotal()) + ", saldo en caja "
+        if (efectivo.compareTo(saldo) > 0) {
+            throw new BusinessException("No hay efectivo suficiente en caja para devolver la venta: "
+                    + (venta.getFormaPago() == null ? "parte en efectivo " : "total ")
+                    + CurrencyUtils.format(efectivo) + ", saldo en caja "
                     + CurrencyUtils.format(saldo) + ".");
         }
 
         return caja;
     }
 
-    /** Sin tipo = ticket; descuento vacío = sin descuento; lista de renglones nunca nula. */
+    /** El efectivo que tiene que haber en la caja según sus movimientos. */
+    static BigDecimal saldo(Caja caja, MovimientoCajaRepository movimientos) {
+        return movimientos.findByCajaIdOrderByFechaAscIdAsc(caja.getId()).stream()
+                .map(m -> m.getImporte().multiply(BigDecimal.valueOf(m.getTipo().getSigno())))
+                .reduce(caja.getSaldoInicial(), BigDecimal::add);
+    }
+
+    /**
+     * Sin tipo = ticket; descuento vacío = sin descuento; listas nunca nulas.
+     * Con pagos, la forma de pago de la venta sale de ellos.
+     */
     private void normalizar(VentaDto dto) {
 
         if (dto.getTipoComprobante() == null) {
@@ -654,11 +798,20 @@ public class VentaServiceImpl implements VentaService {
         if (dto.getDetalles() == null) {
             dto.setDetalles(new ArrayList<>());
         }
+
+        if (dto.getPagos() == null) {
+            dto.setPagos(new ArrayList<>());
+        }
+
+        if (!dto.getPagos().isEmpty()) {
+            PagoVentaDto unico = dto.getPagos().size() == 1 ? dto.getPagos().get(0) : null;
+            dto.setFormaPago(unico == null ? null : unico.formaPago());
+        }
     }
 
     /**
-     * Arma la venta ya validada con el precio actual de cada producto y calcula
-     * los totales. El total se redondea hacia abajo según la configuración y
+     * Arma la venta ya validada con el precio actual de cada producto (el de la
+     * lista del cliente, si tiene) y calcula los totales. El total se redondea hacia abajo según la configuración y
      * la diferencia se suma al descuento.
      *
      * @param caja null si se vende sin caja
@@ -684,24 +837,31 @@ public class VentaServiceImpl implements VentaService {
                 .caja(caja)
                 .build();
 
+        PreciosLista precios = preciosVigentes.deVenta(dto.getClienteId(), dto.getPresupuestoId());
+        venta.setListaPrecios(precios.nombre());
+
+        List<ReglaPromocion> promociones = promocionRepository.reglasDeHoy();
         BigDecimal subtotal = BigDecimal.ZERO.setScale(2);
 
         for (DetalleVentaDto renglon : dto.getDetalles()) {
 
             Producto producto = productos.get(renglon.getProductoId());
             BigDecimal cantidad = CantidadUtils.normalizar(renglon.getCantidad());
-            BigDecimal precio = producto.getPrecioVenta().setScale(2);
-            BigDecimal importe = DetalleVenta.calcularSubtotal(cantidad, precio);
+            ImporteRenglon importe = ImporteRenglon.calcular(promociones, precios, ProductoVendido.de(producto),
+                    cantidad, producto.getPrecioVenta().setScale(2), renglon.getImporteEtiqueta());
 
             venta.getDetalles().add(DetalleVenta.builder()
                     .venta(venta)
                     .producto(producto)
                     .cantidad(cantidad)
-                    .precioUnitario(precio)
-                    .subtotal(importe)
+                    .precioUnitario(importe.precio())
+                    .costoUnitario(DetalleVenta.costoDe(producto))
+                    .subtotal(importe.subtotal())
+                    .promocion(importe.promocion())
+                    .descuentoPromocion(importe.descuento())
                     .build());
 
-            subtotal = subtotal.add(importe);
+            subtotal = subtotal.add(importe.subtotal());
         }
 
         BigDecimal descuento = dto.getDescuento().setScale(2);
@@ -717,7 +877,61 @@ public class VentaServiceImpl implements VentaService {
                 ? EstadoVenta.PENDIENTE
                 : EstadoVenta.PAGADA);
 
+        agregarPagos(venta, dto.getPagos());
+
         return venta;
+    }
+
+    /**
+     * Sin pagos indicados, uno por el total con la forma de pago de la venta. Si
+     * se indicaron, tienen que sumar exactamente el total: no lo hacen, por
+     * ejemplo, si cambió un precio mientras se cobraba.
+     */
+    private void agregarPagos(Venta venta, List<PagoVentaDto> pagos) {
+
+        if (pagos.isEmpty()) {
+            venta.agregarPago(venta.getFormaPago(), venta.getTotal());
+            return;
+        }
+
+        BigDecimal suma = pagos.stream().map(PagoVentaDto::importe).reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        if (suma.compareTo(venta.getTotal()) != 0) {
+            throw new BusinessException("Los pagos suman " + CurrencyUtils.format(suma)
+                    + " y el total de la venta es " + CurrencyUtils.format(venta.getTotal())
+                    + ". Si cambió algún precio, vuelva a cargar los productos.");
+        }
+
+        pagos.forEach(p -> venta.agregarPago(p.formaPago(), p.importe().setScale(2), creditoUsado(p)));
+    }
+
+    /**
+     * La devolución cuyo crédito se usa en el pago, bloqueada para que otra
+     * venta no use a la vez el mismo saldo.
+     *
+     * @return null si el pago no usa el crédito de una devolución
+     */
+    private Devolucion creditoUsado(PagoVentaDto pago) {
+
+        if (pago.formaPago() != FormaPago.CREDITO_DEVOLUCION) {
+            return null;
+        }
+
+        Devolucion devolucion = devolucionRepository.findParaModificar(pago.devolucionId())
+                .orElseThrow(() -> new EntityNotFoundException(
+                        "No existe la devolución N° " + pago.devolucionId() + "."));
+
+        BigDecimal saldo = devolucion.reintegradoCon(FormaPago.CREDITO_DEVOLUCION)
+                .subtract(devolucionRepository.creditoUsado(devolucion.getId()));
+
+        if (pago.importe().compareTo(saldo) > 0) {
+            throw new BusinessException(saldo.signum() <= 0
+                    ? "La devolución N° " + devolucion.getId() + " no tiene saldo a favor."
+                    : "A la devolución N° " + devolucion.getId() + " le quedan " + CurrencyUtils.format(saldo)
+                            + " a favor y se quieren usar " + CurrencyUtils.format(pago.importe()) + ".");
+        }
+
+        return devolucion;
     }
 
     /**
@@ -752,6 +966,7 @@ public class VentaServiceImpl implements VentaService {
      * Arma la venta de un cobro con QR acreditado con lo que se cobró: los
      * renglones con su precio, el descuento y el total del cobro (no los
      * precios actuales), su cliente, comprobante y vendedor (quien lo cobró).
+     * El costo es el del momento de registrarla, como en cualquier venta.
      */
     private static Venta armarVenta(CobroQr cobro, Caja caja) {
 
@@ -760,6 +975,7 @@ public class VentaServiceImpl implements VentaService {
                 .tipoComprobante(cobro.getTipoComprobante())
                 .formaPago(FormaPago.MERCADO_PAGO)
                 .cliente(cobro.getCliente())
+                .listaPrecios(cobro.getListaPrecios())
                 .usuario(cobro.getUsuario())
                 .caja(caja)
                 .estadoVenta(EstadoVenta.PAGADA)
@@ -768,13 +984,18 @@ public class VentaServiceImpl implements VentaService {
                 .total(cobro.getImporte())
                 .build();
 
+        venta.agregarPago(FormaPago.MERCADO_PAGO, cobro.getImporte());
+
         for (DetalleCobroQr renglon : cobro.getDetalles()) {
             venta.getDetalles().add(DetalleVenta.builder()
                     .venta(venta)
                     .producto(renglon.getProducto())
                     .cantidad(renglon.getCantidad())
                     .precioUnitario(renglon.getPrecioUnitario())
+                    .costoUnitario(DetalleVenta.costoDe(renglon.getProducto()))
                     .subtotal(renglon.getSubtotal())
+                    .promocion(renglon.getPromocion())
+                    .descuentoPromocion(renglon.getDescuentoPromocion())
                     .build());
         }
 

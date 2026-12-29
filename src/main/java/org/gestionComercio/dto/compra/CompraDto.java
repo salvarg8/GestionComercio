@@ -11,6 +11,7 @@ import org.gestionComercio.enums.EstadoCompra;
 import org.gestionComercio.enums.FormaPago;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -43,6 +44,9 @@ public class CompraDto extends BaseDto {
     private String proveedorNombre;
 
     private FormaPago formaPago;
+
+    /** Hasta cuándo hay que pagarla; opcional, sólo en cuenta corriente. */
+    private LocalDate fechaVencimiento;
 
     /** Suma de los subtotales de los renglones. */
     private BigDecimal subtotal;

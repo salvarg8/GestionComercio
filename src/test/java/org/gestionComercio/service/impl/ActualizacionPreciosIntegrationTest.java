@@ -8,6 +8,8 @@ import org.gestionComercio.dto.producto.FiltroActualizacionPrecios;
 import org.gestionComercio.dto.producto.PrecioActualizadoDto;
 import org.gestionComercio.entity.Categoria;
 import org.gestionComercio.entity.Empresa;
+import org.gestionComercio.entity.ListaPrecio;
+import org.gestionComercio.entity.ListaPrecioProducto;
 import org.gestionComercio.entity.Marca;
 import org.gestionComercio.entity.Producto;
 import org.gestionComercio.entity.Proveedor;
@@ -161,6 +163,45 @@ class ActualizacionPreciosIntegrationTest {
         });
 
         assertThat(producto(cola).getPrecioVenta()).isEqualByComparingTo("1000");
+    }
+
+    @Test
+    @DisplayName("Con los precios fijos de las listas, también se actualizan, quedan en el historial y cambian la versión")
+    void fijosDeListas() {
+        Long cola = crearProducto("Cola", bebidas, "800.00", "1000.00", EstadoRegistro.ACTIVO);
+        Long listaId = transaccion.execute(status -> {
+            ListaPrecio lista = ListaPrecio.builder().nombre("Mayorista " + sufijo).porcentaje(BigDecimal.ZERO).build();
+            lista.getProductos().add(ListaPrecioProducto.builder().lista(lista)
+                    .producto(entityManager.find(Producto.class, cola)).precio(new BigDecimal("900.00")).build());
+            entityManager.persist(lista);
+            return lista.getId();
+        });
+
+        FiltroActualizacionPrecios sinListas = bebidas("10", PrecioActualizado.VENTA, null);
+        FiltroActualizacionPrecios conListas = new FiltroActualizacionPrecios(BigDecimal.TEN,
+                PrecioActualizado.VENTA, null, bebidas.getId(), null, null, true);
+
+        assertThat(servicio.hayFijosEnListas()).isTrue();
+        assertThat(servicio.previsualizar(sinListas)).hasSize(1);
+        assertThatThrownBy(() -> servicio.aplicar(conListas, servicio.previsualizar(sinListas)))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("vista previa");
+
+        ActualizacionPrecioDto registro = servicio.aplicar(conListas, servicio.previsualizar(conListas));
+
+        assertThat(registro.cantidadProductos()).isEqualTo(1);
+        assertThat(registro.filtro()).endsWith("con sus precios fijos en las listas");
+        assertThat(producto(cola).getPrecioVenta()).isEqualByComparingTo("1100");
+        transaccion.executeWithoutResult(status -> {
+            ListaPrecio lista = entityManager.find(ListaPrecio.class, listaId);
+            assertThat(lista.getProductos().get(0).getPrecio()).isEqualByComparingTo("990");
+            assertThat(lista.getVersion()).isEqualTo(1);
+        });
+        assertThat(servicio.detalle(registro.id())).extracting(PrecioActualizadoDto::lista)
+                .containsExactly(null, "Mayorista " + sufijo);
+
+        // Al actualizar sólo el precio de compra no se tocan.
+        assertThat(servicio.previsualizar(new FiltroActualizacionPrecios(BigDecimal.TEN, PrecioActualizado.COMPRA,
+                null, bebidas.getId(), null, null, true))).hasSize(1);
     }
 
     @Test

@@ -5,6 +5,7 @@ import org.gestionComercio.enums.TipoMovimientoCuentaCorriente;
 
 import java.math.BigDecimal;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -26,7 +27,8 @@ import java.util.stream.Collectors;
  * <p>No guarda nada: se recalcula con el libro completo después de cada
  * operación. Así, anular un pago vuelve a dejar pendientes las ventas que ya
  * no alcanza a cubrir, y anular una venta libera lo que tenía imputado para
- * las siguientes (o lo deja como saldo a favor).
+ * las siguientes (o lo deja como saldo a favor). Lo mismo pasa con la parte de
+ * una venta que el cliente devolvió.
  */
 final class ImputacionCuentaCorriente {
 
@@ -83,6 +85,13 @@ final class ImputacionCuentaCorriente {
                 .map(m -> m.importe().negate())
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
+        // Lo devuelto de cada venta achica esa deuda; no es un pago que pueda cubrir otra.
+        Map<Long, BigDecimal> devuelto = new HashMap<>();
+
+        vigentes.stream()
+                .filter(m -> m.tipo() == TipoMovimientoCuentaCorriente.DEVOLUCION_VENTA)
+                .forEach(m -> devuelto.merge(m.ventaId(), m.importe().negate(), BigDecimal::add));
+
         Map<Long, BigDecimal> pendientePorVenta = new LinkedHashMap<>();
 
         // Las deudas (ventas y recargos), de la más vieja a la más nueva.
@@ -92,12 +101,15 @@ final class ImputacionCuentaCorriente {
                 continue;
             }
 
-            BigDecimal imputado = deuda.importe().min(disponible);
+            BigDecimal importe = deuda.tipo() == TipoMovimientoCuentaCorriente.VENTA
+                    ? deuda.importe().subtract(devuelto.getOrDefault(deuda.ventaId(), BigDecimal.ZERO))
+                    : deuda.importe();
+            BigDecimal imputado = importe.min(disponible);
             disponible = disponible.subtract(imputado);
 
             if (deuda.tipo() == TipoMovimientoCuentaCorriente.VENTA) {
                 Long ventaId = Objects.requireNonNull(deuda.ventaId(), "Movimiento de venta sin venta.");
-                pendientePorVenta.put(ventaId, deuda.importe().subtract(imputado));
+                pendientePorVenta.put(ventaId, importe.subtract(imputado));
             }
         }
 

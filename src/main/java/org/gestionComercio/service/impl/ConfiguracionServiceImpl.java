@@ -1,6 +1,7 @@
 package org.gestionComercio.service.impl;
 
 import lombok.RequiredArgsConstructor;
+import org.gestionComercio.balanza.FormatoEtiquetaBalanza;
 import org.gestionComercio.dto.configuracion.ConfiguracionDto;
 import org.gestionComercio.dto.configuracion.DatosInicialesResultado;
 import org.gestionComercio.entity.Categoria;
@@ -140,6 +141,26 @@ public class ConfiguracionServiceImpl implements ConfiguracionService {
         if (dto.getImprimirLogo() == null) {
             dto.setImprimirLogo(defecto.getImprimirLogo());
         }
+        if (dto.getBalanzaCodigoPosicion() == null) {
+            dto.setBalanzaCodigoPosicion(defecto.getBalanzaCodigoPosicion());
+        }
+        if (dto.getBalanzaCodigoDigitos() == null) {
+            dto.setBalanzaCodigoDigitos(defecto.getBalanzaCodigoDigitos());
+        }
+        if (dto.getBalanzaValorDigitos() == null) {
+            dto.setBalanzaValorDigitos(defecto.getBalanzaValorDigitos());
+        }
+        if (dto.getBalanzaContenido() == null) {
+            dto.setBalanzaContenido(defecto.getBalanzaContenido());
+        }
+
+        // Sin balanza, un formato a medio cargar no molesta: vuelve al de siempre.
+        if (dto.getBalanzaPrefijo() == null) {
+            dto.setBalanzaCodigoPosicion(defecto.getBalanzaCodigoPosicion());
+            dto.setBalanzaCodigoDigitos(defecto.getBalanzaCodigoDigitos());
+            dto.setBalanzaValorDigitos(defecto.getBalanzaValorDigitos());
+            dto.setBalanzaContenido(defecto.getBalanzaContenido());
+        }
 
         String pie = dto.getPieComprobante() == null ? "" : dto.getPieComprobante().strip();
         dto.setPieComprobante(pie.isEmpty() ? null : pie);
@@ -158,6 +179,9 @@ public class ConfiguracionServiceImpl implements ConfiguracionService {
             result.addError("pieComprobante",
                     "El texto de pie no puede superar los " + ConfiguracionDto.PIE_MAX + " caracteres.");
         }
+
+        FormatoEtiquetaBalanza.de(dto).map(FormatoEtiquetaBalanza::error)
+                .ifPresent(error -> result.addError("balanza", error));
 
         if (result.hasErrors()) {
             throw new ValidationException(result);

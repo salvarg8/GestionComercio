@@ -90,7 +90,9 @@ public class InventarioComprobanteServiceImpl implements InventarioComprobanteSe
                     + " ya registró sus movimientos de stock.");
         }
 
-        Map<Long, Producto> productos = registrador.cargarProductos(cantidades.keySet(), true);
+        Map<Long, Producto> productos = registrador.cargarProductos(cantidades.keySet(),
+                // Se puede devolver un producto que se dio de baja después de venderlo.
+                origen != OrigenMovimientoInventario.DEVOLUCION);
 
         List<Supplier<MovimientoInventario>> creadores = new ArrayList<>();
 

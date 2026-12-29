@@ -2,6 +2,8 @@ package org.gestionComercio.controller.venta;
 
 import javafx.scene.control.Label;
 import org.gestionComercio.dto.mercadopago.CobroQrDto;
+import org.gestionComercio.dto.venta.DevolucionDto;
+import org.gestionComercio.dto.venta.PagoVentaDto;
 import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.enums.EstadoCobroQr;
 import org.gestionComercio.enums.EstadoVenta;
@@ -12,7 +14,9 @@ import org.gestionComercio.util.CurrencyUtils;
 import org.gestionComercio.util.NumberUtils;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 /**
  * Formato y validaciones que comparten las pantallas de ventas. Las funciones
@@ -124,6 +128,10 @@ final class VentaFormato {
                     + "devuelva el dinero desde Mercado Pago, por fuera del sistema.";
         }
 
+        if (formaPago == FormaPago.CREDITO_DEVOLUCION) {
+            return stock + sinCaja + " El crédito de la devolución con que se pagó vuelve a quedar a favor del cliente.";
+        }
+
         if (formaPago == FormaPago.CUENTA_CORRIENTE) {
             return stock + sinCaja + (total != null && total.signum() > 0
                     ? " Se descuentan " + importe(total) + " de la cuenta corriente del cliente: lo que ya haya "
@@ -137,6 +145,41 @@ final class VentaFormato {
         }
 
         return stock + sinCaja;
+    }
+
+    /** La forma de pago; si se combinaron varias, una por renglón con su importe. */
+    static String formaPago(VentaDto venta) {
+
+        if (!venta.esPagoCombinado()) {
+            return venta.getFormaPagoDescripcion();
+        }
+
+        return venta.getPagos().stream()
+                .map(p -> p.formaPago().getDescripcion() + ": " + importe(p.importe()))
+                .collect(Collectors.joining("\n"));
+    }
+
+    /** Qué pasa al anular una venta con pago combinado: cada parte se devuelve según su forma de pago. */
+    static String efectosAnulacionCombinada(List<PagoVentaDto> pagos) {
+
+        BigDecimal efectivo = pagos.stream()
+                .filter(p -> p.formaPago() == FormaPago.EFECTIVO)
+                .map(PagoVentaDto::importe)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        boolean conCredito = pagos.stream().anyMatch(p -> p.formaPago() == FormaPago.CREDITO_DEVOLUCION);
+
+        String resto = pagos.stream()
+                .filter(p -> p.formaPago() != FormaPago.EFECTIVO && p.formaPago() != FormaPago.CREDITO_DEVOLUCION)
+                .map(p -> importe(p.importe()) + " (" + p.formaPago().getDescripcion().toLowerCase() + ")")
+                .collect(Collectors.joining(" y "));
+
+        return "Los productos vendidos vuelven al stock."
+                + (efectivo.signum() > 0
+                        ? " Se registrará un egreso de " + importe(efectivo) + " en caja para devolver el efectivo."
+                        : " No se registra ningún movimiento de caja.")
+                + (conCredito ? " El crédito de la devolución que se usó vuelve a quedar a favor del cliente." : "")
+                + (resto.isEmpty() ? "" : " Si corresponde devolver " + resto + ", hágalo por fuera del sistema.");
     }
 
     /**
@@ -221,6 +264,34 @@ final class VentaFormato {
     static boolean reembolsoPorEnviar(VentaDto venta) {
         return venta != null && venta.getCobroQr() != null
                 && venta.getCobroQr().getEstado() == EstadoCobroQr.REEMBOLSO_EN_PROCESO;
+    }
+
+    /** Cómo va el reembolso por Mercado Pago de una devolución. */
+    static String reembolso(DevolucionDto devolucion) {
+
+        String importe = importe(devolucion.reintegradoCon(FormaPago.MERCADO_PAGO));
+        String detalle = devolucion.mensajeReembolso() == null ? "" : " " + devolucion.mensajeReembolso();
+
+        return switch (devolucion.estadoReembolso()) {
+            case DEVUELTO -> "Mercado Pago devolvió " + importe + " al cliente.";
+            case EN_PROCESO -> "Mercado Pago recibió el pedido de reembolso de " + importe
+                    + " y todavía no lo terminó. Consúltelo desde el detalle de la venta." + detalle;
+            case PENDIENTE, RECHAZADO -> "Falta que Mercado Pago devuelva " + importe + "." + detalle
+                    + " Se puede volver a pedir desde el detalle de la venta.";
+        };
+    }
+
+    /** El estado de la venta; si está pagada y el cliente devolvió algo, "Con devolución". */
+    static Label badgeEstado(VentaDto venta) {
+
+        Label badge = badgeEstado(venta.getEstadoVenta());
+
+        if (venta.getEstadoVenta() == EstadoVenta.PAGADA && venta.tieneDevoluciones()) {
+            badge.setText("Con devolución");
+            badge.getStyleClass().setAll("label", "estado-badge", "movimiento-ajuste");
+        }
+
+        return badge;
     }
 
     static Label badgeEstado(EstadoVenta estado) {

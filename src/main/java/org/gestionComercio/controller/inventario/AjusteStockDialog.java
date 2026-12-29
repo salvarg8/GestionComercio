@@ -21,6 +21,7 @@ import org.gestionComercio.entity.MovimientoInventario;
 import org.gestionComercio.enums.MotivoAjusteInventario;
 import org.gestionComercio.enums.UnidadMedida;
 import org.gestionComercio.exception.BusinessException;
+import org.gestionComercio.exception.ErroresInesperados;
 import org.gestionComercio.service.InventarioService;
 import org.gestionComercio.util.CantidadUtils;
 import org.gestionComercio.util.NumberUtils;
@@ -268,6 +269,7 @@ public class AjusteStockDialog {
 
         } catch (Exception ex) {
 
+            ErroresInesperados.registrar("registrar el ajuste de stock", ex);
             lblError.setText("No se pudo registrar el ajuste. Si el problema persiste, comuníquese con soporte.");
             return false;
         }

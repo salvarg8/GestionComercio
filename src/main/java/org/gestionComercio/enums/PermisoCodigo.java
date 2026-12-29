@@ -41,8 +41,20 @@ public enum PermisoCodigo {
     PRODUCTO_EDITAR("Productos", "Editar productos"),
     PRODUCTO_DAR_BAJA("Productos", "Dar de baja productos"),
     PRODUCTO_HABILITAR("Productos", "Volver a habilitar productos dados de baja"),
+    PRODUCTO_IMPORTAR("Productos",
+            "Importar productos desde Excel (crea y edita productos, crea las categorías, marcas y proveedores "
+                    + "que falten y registra el stock inicial)"),
     PRODUCTO_ACTUALIZAR_PRECIOS("Productos",
             "Actualizar los precios de muchos productos a la vez por porcentaje y ver el historial"),
+
+    // Promociones
+    PROMOCION_VER("Promociones", "Ver promociones"),
+    PROMOCION_GESTIONAR("Promociones", "Crear, editar, dar de baja y volver a habilitar promociones"),
+
+    // Listas de precios
+    LISTA_PRECIO_VER("Listas de precios", "Ver listas de precios"),
+    LISTA_PRECIO_GESTIONAR("Listas de precios",
+            "Crear, editar, dar de baja y volver a habilitar listas de precios, y asignarlas a los clientes"),
 
     // Etiquetas (los formatos se administran con CONFIGURACION_EDITAR)
     ETIQUETA_GENERAR("Etiquetas",
@@ -91,6 +103,10 @@ public enum PermisoCodigo {
     VENTA_VER("Ventas", "Ver ventas"),
     VENTA_CREAR("Ventas", "Crear ventas"),
     VENTA_ANULAR("Ventas", "Anular ventas"),
+    VENTA_DEVOLVER("Ventas", "Registrar devoluciones y cambios de productos vendidos"),
+    PRESUPUESTO_VER("Presupuestos", "Ver presupuestos y cargarlos en el punto de venta para convertirlos en venta"),
+    PRESUPUESTO_CREAR("Presupuestos", "Crear presupuestos desde el punto de venta"),
+    PRESUPUESTO_ANULAR("Presupuestos", "Anular presupuestos"),
 
     // Cuenta corriente de clientes
     CUENTA_CORRIENTE_VER("Cuenta corriente",
@@ -111,6 +127,7 @@ public enum PermisoCodigo {
             "Ver los comprobantes pendientes de CAE y reintentar su autorización en ARCA"),
 
     // Cobros con QR
+    CORREO_CONFIGURAR("Configuración", "Configurar la cuenta de correo con que se recupera la contraseña"),
     MERCADO_PAGO_CONFIGURAR("Cobros con QR",
             "Configurar los cobros con QR de Mercado Pago: Access Token, caja y habilitación"),
     COBRO_QR_RESOLVER("Cobros con QR",
@@ -121,12 +138,23 @@ public enum PermisoCodigo {
     COMPRA_CREAR("Compras", "Registrar y recibir compras"),
     COMPRA_ANULAR("Compras", "Anular compras"),
 
+    // Cuenta corriente de proveedores
+    CUENTA_PROVEEDOR_VER("Cuenta de proveedores",
+            "Ver lo que se les debe a los proveedores y los movimientos de sus cuentas"),
+    CUENTA_PROVEEDOR_REGISTRAR_PAGO("Cuenta de proveedores",
+            "Registrar pagos a proveedores (en efectivo, el dinero sale de la caja) y cargar deudas anteriores"),
+    CUENTA_PROVEEDOR_ANULAR("Cuenta de proveedores",
+            "Anular pagos a proveedores y deudas anteriores (el efectivo vuelve a la caja)"),
+
     // Reportes
     REPORTE_VENTAS("Reportes", "Reportes de ventas por período, forma de pago y usuario, y productos más vendidos"),
     REPORTE_INVENTARIO("Reportes", "Reportes de valorización del inventario y de productos con stock bajo o sin stock"),
     REPORTE_COMPRAS("Reportes", "Reporte de compras por proveedor"),
     REPORTE_CAJA("Reportes", "Reporte de movimientos de caja de todos los usuarios"),
+    REPORTE_GANANCIA("Reportes", "Reportes de ganancia por producto y por categoría (muestran los costos)"),
     REPORTE_CUENTA_CORRIENTE("Reportes", "Reporte de deudores de cuenta corriente y antigüedad de la deuda"),
+    REPORTE_LIBRO_IVA("Reportes", "Libro IVA ventas: comprobantes electrónicos autorizados, para el contador"),
+    REPORTE_CUENTA_PROVEEDOR("Reportes", "Reporte de deuda con proveedores, vencida y por vencer"),
 
     // Copias de seguridad
     BACKUP_CREAR("Copias de seguridad", "Crear copias de seguridad de la base de datos"),

@@ -16,6 +16,7 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import org.gestionComercio.config.conexion.DatosConexion;
+import org.gestionComercio.exception.ErroresInesperados;
 import org.gestionComercio.util.dialog.Dialogs;
 
 import java.nio.file.Path;
@@ -175,6 +176,7 @@ public final class ConexionDialog {
             try {
                 resultado = conector.conectar(datos);
             } catch (RuntimeException ex) {
+                ErroresInesperados.registrar("iniciar la aplicación desde la pantalla de conexión", ex);
                 resultado = Optional.of("No se pudo iniciar la aplicación: " + ex.getMessage());
             }
             Optional<String> error = resultado;

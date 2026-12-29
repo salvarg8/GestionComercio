@@ -1,8 +1,10 @@
 package org.gestionComercio.repository;
 
+import jakarta.persistence.LockModeType;
 import org.gestionComercio.entity.Proveedor;
 import org.gestionComercio.enums.EstadoRegistro;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -35,6 +37,11 @@ public interface ProveedorRepository extends JpaRepository<Proveedor, Long> {
     List<Proveedor> findByEstadoRegistroOrderByRazonSocialAsc(EstadoRegistro estadoRegistro);
 
     Optional<Proveedor> findByIdAndEstadoRegistro(Long id, EstadoRegistro estadoRegistro);
+
+    /** Bloqueado hasta el fin de la transacción: los movimientos de su cuenta se registran de a uno. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Proveedor p where p.id = :id")
+    Optional<Proveedor> findParaModificar(@Param("id") Long id);
 
     long countByEstadoRegistro(EstadoRegistro estadoRegistro);
 

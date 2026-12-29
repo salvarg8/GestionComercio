@@ -7,8 +7,18 @@ package org.gestionComercio.dto.reporte;
  *
  * @param titulo  encabezado
  * @param formato tipo de dato de sus celdas
+ * @param completa true si su texto no se puede cortar (por ejemplo, un CUIT)
  */
-public record ColumnaReporte(String titulo, FormatoDato formato) {
+public record ColumnaReporte(String titulo, FormatoDato formato, boolean completa) {
+
+    public ColumnaReporte(String titulo, FormatoDato formato) {
+        this(titulo, formato, false);
+    }
+
+    /** Texto que se muestra siempre entero, aunque se achiquen las demás columnas. */
+    public static ColumnaReporte textoCompleto(String titulo) {
+        return new ColumnaReporte(titulo, FormatoDato.TEXTO, true);
+    }
 
     public static ColumnaReporte texto(String titulo) {
         return new ColumnaReporte(titulo, FormatoDato.TEXTO);
@@ -20,6 +30,6 @@ public record ColumnaReporte(String titulo, FormatoDato formato) {
 
     /** Las columnas de texto se pueden achicar (cortando el texto) o agrandar para ocupar el ancho disponible. */
     public boolean esAjustable() {
-        return formato == FormatoDato.TEXTO;
+        return formato == FormatoDato.TEXTO && !completa;
     }
 }

@@ -1,5 +1,6 @@
 package org.gestionComercio.backup;
 
+import org.gestionComercio.version.ControlVersion;
 import org.springframework.boot.autoconfigure.flyway.FlywayMigrationStrategy;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -31,6 +32,7 @@ public class BackupConfig {
                 throw new RestauracionEnCursoException();
             }
             flyway.migrate();
+            ControlVersion.revisarAlArrancar(flyway);
         };
     }
 }

@@ -1,5 +1,7 @@
 package org.gestionComercio.enums;
 
+import java.util.Arrays;
+
 public enum FormaPago implements Descriptible {
 
     EFECTIVO("Efectivo"),
@@ -7,7 +9,10 @@ public enum FormaPago implements Descriptible {
     TARJETA_CREDITO("Tarjeta de crédito"),
     TRANSFERENCIA("Transferencia"),
     MERCADO_PAGO("Mercado Pago"),
-    CUENTA_CORRIENTE("Cuenta corriente");
+    CUENTA_CORRIENTE("Cuenta corriente"),
+
+    /** Lo devuelto de otra venta, usado como pago (un cambio). No se elige: sale de una devolución. */
+    CREDITO_DEVOLUCION("Crédito por devolución");
 
     private final String descripcion;
 
@@ -27,6 +32,11 @@ public enum FormaPago implements Descriptible {
      */
     public static FormaPago[] delPuntoDeVenta() {
         return new FormaPago[]{EFECTIVO, TARJETA_DEBITO, TARJETA_CREDITO, TRANSFERENCIA, MERCADO_PAGO};
+    }
+
+    /** Con las que se puede pagar una compra: todas menos el crédito por devolución. */
+    public static FormaPago[] deCompras() {
+        return Arrays.stream(values()).filter(f -> f != CREDITO_DEVOLUCION).toArray(FormaPago[]::new);
     }
 
     @Override

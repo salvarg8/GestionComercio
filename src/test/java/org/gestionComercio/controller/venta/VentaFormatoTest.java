@@ -1,6 +1,7 @@
 package org.gestionComercio.controller.venta;
 
 import org.gestionComercio.dto.mercadopago.CobroQrDto;
+import org.gestionComercio.dto.venta.PagoVentaDto;
 import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.enums.EstadoCobroQr;
 import org.gestionComercio.enums.EstadoVenta;
@@ -10,6 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -183,4 +185,20 @@ class VentaFormatoTest {
         assertThatThrownBy(() -> VentaFormato.leerImporte("99999999999", "X")).hasMessageContaining("máximo");
     }
 
+    @Test
+    @DisplayName("Al anular un pago combinado, el efectivo vuelve por la caja y el resto por fuera")
+    void anulacionCombinada() {
+        String efectos = VentaFormato.efectosAnulacionCombinada(List.of(
+                new PagoVentaDto(FormaPago.EFECTIVO, new BigDecimal("1000")),
+                new PagoVentaDto(FormaPago.TRANSFERENCIA, new BigDecimal("500"))));
+
+        assertThat(efectos)
+                .contains("egreso de " + VentaFormato.importe(new BigDecimal("1000")))
+                .contains("devolver " + VentaFormato.importe(new BigDecimal("500")) + " (transferencia)");
+
+        assertThat(VentaFormato.efectosAnulacionCombinada(List.of(
+                new PagoVentaDto(FormaPago.TARJETA_DEBITO, BigDecimal.ONE),
+                new PagoVentaDto(FormaPago.TRANSFERENCIA, BigDecimal.ONE))))
+                .contains("No se registra ningún movimiento de caja");
+    }
 }

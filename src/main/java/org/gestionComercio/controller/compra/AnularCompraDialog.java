@@ -14,7 +14,9 @@ import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.VBox;
 import org.gestionComercio.dto.compra.CompraDto;
+import org.gestionComercio.enums.FormaPago;
 import org.gestionComercio.exception.BusinessException;
+import org.gestionComercio.exception.ErroresInesperados;
 import org.gestionComercio.exception.ValidationException;
 import org.gestionComercio.service.CompraService;
 import org.gestionComercio.util.DateUtils;
@@ -106,6 +108,9 @@ class AnularCompraDialog {
 
         Label efectos = new Label(CompraFormato.efectosAnulacion(
                 compra.getEstadoCompra(), compra.getCajaId() != null, compra.getTotal())
+                + (compra.getFormaPago() == FormaPago.CUENTA_CORRIENTE
+                        ? " Si sumó deuda a la cuenta del proveedor, se descuenta; lo que ya se haya pagado queda a favor."
+                        : "")
                 + " La compra seguirá en el listado, marcada como anulada. Esta acción no se puede deshacer.");
         efectos.setWrapText(true);
         efectos.setMaxWidth(380);
@@ -144,6 +149,7 @@ class AnularCompraDialog {
 
         } catch (Exception ex) {
 
+            ErroresInesperados.registrar("anular la compra", ex);
             lblError.setText("No se pudo anular la compra. Si el problema persiste, comuníquese con soporte.");
             return false;
         }

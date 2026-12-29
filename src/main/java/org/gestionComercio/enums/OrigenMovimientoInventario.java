@@ -12,7 +12,9 @@ public enum OrigenMovimientoInventario implements Descriptible {
 
     VENTA("Venta"),
 
-    COMPRA("Compra");
+    COMPRA("Compra"),
+    /** Productos devueltos por un cliente que vuelven al stock. */
+    DEVOLUCION("Devolución");
 
     private final String descripcion;
 

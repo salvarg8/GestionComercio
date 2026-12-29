@@ -97,6 +97,65 @@
                 <Separator/>
 
                 <!-- ============================================= -->
+                <!-- BALANZA -->
+                <!-- ============================================= -->
+
+                <Label text="Balanza" style="-fx-font-size: 16px; -fx-font-weight: bold;"/>
+
+                <VBox spacing="5.0">
+                    <children>
+                        <CheckBox fx:id="chkBalanza" text="Leer en el punto de venta las etiquetas que imprime la balanza"/>
+                        <Label text="Al escanear la etiqueta se agrega el producto con su peso o importe. Cada producto tiene que tener cargado su código de balanza."
+                               styleClass="form-hint"
+                               wrapText="true"/>
+                    </children>
+                </VBox>
+
+                <HBox fx:id="boxBalanza" spacing="15.0">
+                    <children>
+                        <VBox spacing="5.0" HBox.hgrow="ALWAYS">
+                            <children>
+                                <Label text="Empieza con"/>
+                                <ComboBox fx:id="cmbBalanzaPrefijo" maxWidth="Infinity"/>
+                            </children>
+                        </VBox>
+                        <VBox spacing="5.0" HBox.hgrow="ALWAYS">
+                            <children>
+                                <Label text="El código empieza en el dígito"/>
+                                <ComboBox fx:id="cmbBalanzaPosicion" maxWidth="Infinity"/>
+                            </children>
+                        </VBox>
+                        <VBox spacing="5.0" HBox.hgrow="ALWAYS">
+                            <children>
+                                <Label text="Dígitos del código"/>
+                                <ComboBox fx:id="cmbBalanzaCodigoDigitos" maxWidth="Infinity"/>
+                            </children>
+                        </VBox>
+                        <VBox spacing="5.0" HBox.hgrow="ALWAYS">
+                            <children>
+                                <Label text="Dígitos del valor"/>
+                                <ComboBox fx:id="cmbBalanzaValorDigitos" maxWidth="Infinity"/>
+                            </children>
+                        </VBox>
+                        <VBox spacing="5.0" HBox.hgrow="ALWAYS">
+                            <children>
+                                <Label text="El valor es"/>
+                                <ComboBox fx:id="cmbBalanzaContenido" maxWidth="Infinity"/>
+                            </children>
+                        </VBox>
+                    </children>
+                </HBox>
+
+                <Label fx:id="lblBalanzaFormato" styleClass="form-hint" wrapText="true"/>
+                <Label fx:id="lblErrorBalanza"
+                       styleClass="field-error-label"
+                       wrapText="true"
+                       visible="false"
+                       managed="false"/>
+
+                <Separator/>
+
+                <!-- ============================================= -->
                 <!-- PRODUCTOS -->
                 <!-- ============================================= -->
 

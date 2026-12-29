@@ -1,6 +1,7 @@
 package org.gestionComercio.validation;
 
 import org.gestionComercio.dto.venta.DetalleVentaDto;
+import org.gestionComercio.dto.venta.PagoVentaDto;
 import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.entity.Cliente;
 import org.gestionComercio.entity.Producto;
@@ -8,8 +9,12 @@ import org.gestionComercio.enums.EstadoRegistro;
 import org.gestionComercio.enums.FormaPago;
 import org.gestionComercio.enums.TipoComprobante;
 import org.gestionComercio.enums.UnidadMedida;
+import org.gestionComercio.precio.PreciosLista;
+import org.gestionComercio.precio.PreciosVigentes;
 import org.gestionComercio.repository.ClienteRepository;
+import org.gestionComercio.repository.PresupuestoRepository;
 import org.gestionComercio.repository.ProductoRepository;
+import org.gestionComercio.repository.PromocionRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -40,6 +45,15 @@ class VentaValidatorTest {
     @Mock
     private ClienteRepository clienteRepository;
 
+    @Mock
+    private PromocionRepository promocionRepository;
+
+    @Mock
+    private PreciosVigentes preciosVigentes;
+
+    @Mock
+    private PresupuestoRepository presupuestoRepository;
+
     @InjectMocks
     private VentaValidator validator;
 
@@ -50,6 +64,8 @@ class VentaValidatorTest {
         productos.put(1L, producto(1L, "Gaseosa", "1500.00", UnidadMedida.UNIDAD, EstadoRegistro.ACTIVO));
         productos.put(2L, producto(2L, "Queso", "8000.00", UnidadMedida.KILOGRAMO, EstadoRegistro.ACTIVO));
         productos.put(3L, producto(3L, "Discontinuado", "100.00", UnidadMedida.UNIDAD, EstadoRegistro.INACTIVO));
+
+        lenient().when(preciosVigentes.deVenta(any(), any())).thenReturn(PreciosLista.SIN_LISTA);
 
         lenient().when(productoRepository.findAllById(any())).thenAnswer(inv -> {
             Collection<Long> ids = inv.getArgument(0);
@@ -94,12 +110,49 @@ class VentaValidatorTest {
     }
 
     @Test
+    @DisplayName("Con lista de precios, el precio mostrado tiene que ser el que se cobra")
+    void precioDeLista() {
+        when(preciosVigentes.deVenta(null, null)).thenReturn(
+                new PreciosLista("Mayorista", new BigDecimal("-10"), null, Map.of()));
+        DetalleVentaDto alDia = renglon(1L, "1");
+        alDia.setPrecioUnitario(new BigDecimal("1350"));
+        DetalleVentaDto viejo = renglon(2L, "1");
+        viejo.setPrecioUnitario(new BigDecimal("8000"));
+
+        assertThat(campos(validator.validate(venta(alDia, viejo)))).containsExactly("detalles[1].precioUnitario");
+
+        // Se mostró con lista y ya no la tiene.
+        when(preciosVigentes.deVenta(null, null)).thenReturn(PreciosLista.SIN_LISTA);
+        VentaDto dto = venta(alDia);
+        assertThat(validator.validate(dto).isValid()).isTrue();
+        dto.setListaPrecios("Mayorista");
+        assertThat(campos(validator.validate(dto))).containsExactly("detalles[0].precioUnitario");
+    }
+
+    @Test
     @DisplayName("Un remito es un comprobante válido del punto de venta")
     void remitoValido() {
         VentaDto dto = venta(renglon(1L, "1"));
         dto.setTipoComprobante(TipoComprobante.REMITO);
 
         assertThat(validator.validate(dto).isValid()).isTrue();
+    }
+
+    @Test
+    @DisplayName("Con pagos no hace falta la forma de pago; cada uno necesita la suya y un importe")
+    void pagosCombinados() {
+        VentaDto dto = venta(renglon(1L, "1"));
+        dto.setFormaPago(null);
+        dto.setPagos(List.of(new PagoVentaDto(FormaPago.EFECTIVO, new BigDecimal("10")),
+                new PagoVentaDto(FormaPago.TRANSFERENCIA, new BigDecimal("5.50"))));
+        assertThat(validator.validate(dto).isValid()).isTrue();
+
+        dto.setPagos(List.of(new PagoVentaDto(null, BigDecimal.TEN),
+                new PagoVentaDto(FormaPago.EFECTIVO, BigDecimal.ZERO),
+                new PagoVentaDto(FormaPago.EFECTIVO, new BigDecimal("1.005")),
+                new PagoVentaDto(FormaPago.CUENTA_CORRIENTE, BigDecimal.TEN)));
+        assertThat(campos(validator.validate(dto))).containsExactly(
+                "pagos[0].formaPago", "pagos[1].importe", "pagos[2].importe", "pagos[3].formaPago");
     }
 
     @Test

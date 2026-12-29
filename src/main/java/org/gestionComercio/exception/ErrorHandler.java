@@ -25,11 +25,11 @@ public class ErrorHandler {
             return;
         }
 
+        ErroresInesperados.registrar("al abrir una pantalla", e);
+
         ExceptionDialog.error(
                 "Ocurrió un error inesperado.\n\n" +
                         "Si el problema persiste comuníquese con soporte.");
-
-        e.printStackTrace();
 
     }
 

@@ -16,6 +16,7 @@ import org.gestionComercio.dto.configuracion.ConfiguracionDto;
 import org.gestionComercio.dto.producto.ProductoDto;
 import org.gestionComercio.enums.AlicuotaIVA;
 import org.gestionComercio.enums.UnidadMedida;
+import org.gestionComercio.exception.ErroresInesperados;
 import org.gestionComercio.exception.ValidationException;
 import org.gestionComercio.navigation.AppView;
 import org.gestionComercio.navigation.DataReceiver;
@@ -65,6 +66,12 @@ public class ProductoFormController extends AbstractController implements DataRe
 
     @FXML
     private Label lblErrorCodigoBarras;
+
+    @FXML
+    private TextField txtCodigoBalanza;
+
+    @FXML
+    private Label lblErrorCodigoBalanza;
 
     @FXML
     private TextField txtNombre;
@@ -174,6 +181,7 @@ public class ProductoFormController extends AbstractController implements DataRe
         errores
                 .registrar("codigo", txtCodigo, lblErrorCodigo, txtCodigo.textProperty())
                 .registrar("codigoBarras", txtCodigoBarras, lblErrorCodigoBarras, txtCodigoBarras.textProperty())
+                .registrar("codigoBalanza", txtCodigoBalanza, lblErrorCodigoBalanza, txtCodigoBalanza.textProperty())
                 .registrar("nombre", txtNombre, lblErrorNombre, txtNombre.textProperty())
                 .registrar("descripcion", txtDescripcion, lblErrorDescripcion, txtDescripcion.textProperty())
                 .registrar("categoriaId", cmbCategoria, lblErrorCategoria, cmbCategoria.valueProperty())
@@ -192,6 +200,7 @@ public class ProductoFormController extends AbstractController implements DataRe
         try {
             configuracion = configuracionService.vigente();
         } catch (RuntimeException e) {
+            ErroresInesperados.registrar("consultar la configuración para un producto nuevo", e);
             // Se usan los valores por defecto del sistema.
         }
 
@@ -264,6 +273,7 @@ public class ProductoFormController extends AbstractController implements DataRe
         lblTitulo.setText("Editar producto");
         txtCodigo.setText(producto.getCodigo());
         txtCodigoBarras.setText(producto.getCodigoBarras());
+        txtCodigoBalanza.setText(Objects.toString(producto.getCodigoBalanza(), ""));
         txtNombre.setText(producto.getNombre());
         txtDescripcion.setText(producto.getDescripcion());
         txtPrecioCompra.setText(NumberUtils.formatDecimalEditable(producto.getPrecioCompra()));
@@ -407,6 +417,7 @@ public class ProductoFormController extends AbstractController implements DataRe
                 .version(productoActual != null ? productoActual.getVersion() : null)
                 .codigo(txtCodigo.getText())
                 .codigoBarras(txtCodigoBarras.getText())
+                .codigoBalanza(leerCodigoBalanza(erroresDeFormato))
                 .nombre(txtNombre.getText())
                 .descripcion(txtDescripcion.getText())
                 .categoriaId(idSeleccionado(cmbCategoria))
@@ -434,6 +445,23 @@ public class ProductoFormController extends AbstractController implements DataRe
             erroresDeFormato.addError(field, "Ingrese un " + nombre + " válido. Ej.: 1234,50");
             return null;
         }
+    }
+
+    /** El rango y que no esté repetido los valida el servicio. */
+    private Integer leerCodigoBalanza(ValidationResult erroresDeFormato) {
+
+        String texto = txtCodigoBalanza.getText() == null ? "" : txtCodigoBalanza.getText().trim();
+
+        if (texto.isEmpty()) {
+            return null;
+        }
+
+        if (!texto.matches("\\d{1,9}")) {
+            erroresDeFormato.addError("codigoBalanza", "El código de balanza lleva sólo números. Ej.: 125");
+            return null;
+        }
+
+        return Integer.valueOf(texto);
     }
 
     /** Si la unidad admite decimales o no lo valida el servicio. */

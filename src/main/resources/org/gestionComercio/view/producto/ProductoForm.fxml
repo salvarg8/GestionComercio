@@ -85,6 +85,25 @@
 
                         </VBox>
 
+                        <VBox spacing="5.0" prefWidth="190" minWidth="190" maxWidth="190">
+
+                            <children>
+
+                                <Label text="Código de balanza"/>
+
+                                <TextField fx:id="txtCodigoBalanza"
+                                           promptText="Opcional. Ej.: 125"/>
+
+                                <Label fx:id="lblErrorCodigoBalanza"
+                                       styleClass="field-error-label"
+                                       wrapText="true"
+                                       visible="false"
+                                       managed="false"/>
+
+                            </children>
+
+                        </VBox>
+
                     </children>
 
                 </HBox>

@@ -57,6 +57,11 @@ class ImputacionCuentaCorrienteTest {
                 cliente, new BigDecimal(importe), FormaPago.EFECTIVO, "Pago", usuario));
     }
 
+    private MovimientoCuentaCorriente devolucion(long ventaId, String importe) {
+        Venta venta = Venta.builder().id(ventaId).formaPago(FormaPago.CUENTA_CORRIENTE).cliente(cliente).build();
+        return registrar(MovimientoCuentaCorriente.devolucion(venta, new BigDecimal(importe), "Devolución", usuario));
+    }
+
     private MovimientoCuentaCorriente recargo(String importe) {
         return registrar(MovimientoCuentaCorriente.recargo(cliente, new BigDecimal(importe), "Recargo", usuario));
     }
@@ -82,6 +87,29 @@ class ImputacionCuentaCorrienteTest {
         assertThat(r.pagadas()).isEmpty();
         assertThat(r.pendientePorVenta().get(1L)).isEqualByComparingTo("1000");
         assertThat(r.saldoAFavor()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    @DisplayName("lo devuelto achica la deuda de su venta y no paga otra; si ya estaba pagada, queda a favor")
+    void devoluciones() {
+
+        venta(1, "1000");
+        venta(2, "500");
+        devolucion(2, "200");
+
+        ImputacionCuentaCorriente.Resultado r = imputar();
+
+        assertThat(r.pendientePorVenta().get(1L)).isEqualByComparingTo("1000");
+        assertThat(r.pendientePorVenta().get(2L)).isEqualByComparingTo("300");
+        assertThat(r.saldoAFavor()).isEqualByComparingTo("0");
+
+        pago("1300");
+        assertThat(imputar().pagadas()).containsExactly(1L, 2L);
+
+        devolucion(1, "400");
+        r = imputar();
+        assertThat(r.pagadas()).containsExactly(1L, 2L);
+        assertThat(r.saldoAFavor()).isEqualByComparingTo("400");
     }
 
     @Test

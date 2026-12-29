@@ -12,6 +12,7 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import org.gestionComercio.dto.caja.CajaDto;
 import org.gestionComercio.exception.BusinessException;
+import org.gestionComercio.exception.ErroresInesperados;
 import org.gestionComercio.service.CajaService;
 import org.gestionComercio.util.DateUtils;
 import org.gestionComercio.util.dialog.Dialogs;
@@ -96,6 +97,7 @@ class CajasAbiertasDialog {
 
         } catch (Exception ex) {
 
+            ErroresInesperados.registrar("consultar las cajas abiertas", ex);
             Dialogs.error("Cajas abiertas",
                     "No se pudieron consultar las cajas abiertas. Si el problema persiste, comuníquese con soporte.");
         }

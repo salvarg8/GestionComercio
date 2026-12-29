@@ -28,6 +28,8 @@ public enum PestanaConfiguracion {
 
     MERCADO_PAGO("Mercado Pago", AppView.MERCADO_PAGO_CONFIG),
 
+    CORREO("Correo", AppView.CORREO_CONFIG),
+
     USUARIOS("Usuarios y roles", AppView.USUARIO_LIST, AppView.ROL_LIST),
 
     BACKUP("Copias de seguridad", AppView.BACKUP),

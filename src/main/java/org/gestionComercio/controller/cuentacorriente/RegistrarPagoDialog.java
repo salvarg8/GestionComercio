@@ -20,6 +20,7 @@ import org.gestionComercio.dto.cuentacorriente.MovimientoCuentaCorrienteDto;
 import org.gestionComercio.dto.cuentacorriente.PagoCuentaCorrienteDto;
 import org.gestionComercio.enums.FormaPago;
 import org.gestionComercio.exception.BusinessException;
+import org.gestionComercio.exception.ErroresInesperados;
 import org.gestionComercio.exception.ValidationException;
 import org.gestionComercio.service.CuentaCorrienteService;
 import org.gestionComercio.util.NumberUtils;
@@ -210,6 +211,7 @@ class RegistrarPagoDialog {
 
         } catch (Exception ex) {
 
+            ErroresInesperados.registrar("registrar el pago", ex);
             lblError.setText("No se pudo registrar el pago. Si el problema persiste, comuníquese con soporte.");
             return false;
         }

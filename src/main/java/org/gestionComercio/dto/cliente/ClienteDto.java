@@ -45,6 +45,12 @@ public class ClienteDto extends BaseDto {
      */
     private BigDecimal limiteCredito;
 
+    /** Null: paga el precio de venta. Cambiarla requiere LISTA_PRECIO_GESTIONAR. */
+    private Long listaPrecioId;
+
+    /** Sólo lectura. */
+    private String listaPrecioNombre;
+
     /** Sólo lectura: el estado se cambia con darDeBaja/habilitar, nunca al guardar. */
     private EstadoRegistro estadoRegistro;
 

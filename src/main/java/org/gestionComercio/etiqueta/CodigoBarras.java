@@ -116,7 +116,7 @@ public final class CodigoBarras {
      * verificador: desde la derecha, los dígitos se multiplican
      * alternadamente por 3 y por 1.
      */
-    static int digitoVerificador(String digitos) {
+    public static int digitoVerificador(String digitos) {
 
         int suma = 0;
 

@@ -30,7 +30,7 @@ import java.util.Objects;
  *
  * <p>El {@code importe} lleva el signo de su tipo
  * ({@link TipoMovimientoCuentaCorriente}): positivo en una venta, un recargo o
- * la anulación de un pago; negativo en un pago o la anulación de una venta.
+ * la anulación de un pago; negativo en un pago o la anulación o devolución de una venta.
  * Las fábricas reciben siempre el importe en positivo y le ponen el signo.
  *
  * <p>Los movimientos son inmutables: se crean con {@link #venta},
@@ -67,7 +67,7 @@ public class MovimientoCuentaCorriente extends BaseEntity {
     @Column(nullable = false, updatable = false, length = DESCRIPCION_MAX)
     private String descripcion;
 
-    /** La venta, en el movimiento de la venta y en su anulación; null en los demás. */
+    /** La venta, en el movimiento de la venta, en su anulación y en sus devoluciones; null en los demás. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "venta_id", updatable = false)
     private Venta venta;
@@ -160,6 +160,23 @@ public class MovimientoCuentaCorriente extends BaseEntity {
 
         return armar(cliente, TipoMovimientoCuentaCorriente.RECARGO, positivo(importe), descripcion,
                 null, null, null, usuario);
+    }
+
+    /**
+     * Lo que se descuenta de la deuda por productos que el cliente devolvió de
+     * una venta en cuenta corriente.
+     *
+     * @param importe lo devuelto, en positivo
+     * @throws IllegalArgumentException si algún dato no es válido
+     */
+    public static MovimientoCuentaCorriente devolucion(
+            Venta venta, BigDecimal importe, String descripcion, Usuario usuario) {
+
+        Objects.requireNonNull(venta, "La venta es obligatoria.");
+        requerir(venta.getCliente() != null, "Una venta en cuenta corriente debe tener cliente.");
+
+        return armar(venta.getCliente(), TipoMovimientoCuentaCorriente.DEVOLUCION_VENTA, positivo(importe).negate(),
+                descripcion, venta, null, null, usuario);
     }
 
     /**

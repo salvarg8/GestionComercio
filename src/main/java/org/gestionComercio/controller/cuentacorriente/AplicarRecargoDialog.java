@@ -18,6 +18,7 @@ import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.cuentacorriente.MovimientoCuentaCorrienteDto;
 import org.gestionComercio.dto.cuentacorriente.RecargoCuentaCorrienteDto;
 import org.gestionComercio.exception.BusinessException;
+import org.gestionComercio.exception.ErroresInesperados;
 import org.gestionComercio.service.CuentaCorrienteService;
 import org.gestionComercio.util.NumberUtils;
 import org.gestionComercio.util.dialog.Dialogs;
@@ -193,6 +194,7 @@ class AplicarRecargoDialog {
 
         } catch (Exception ex) {
 
+            ErroresInesperados.registrar("aplicar el recargo", ex);
             lblError.setText("No se pudo aplicar el recargo. Si el problema persiste, comuníquese con soporte.");
             return false;
         }

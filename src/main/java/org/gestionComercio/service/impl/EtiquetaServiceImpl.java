@@ -24,6 +24,8 @@ import org.gestionComercio.exception.EntityNotFoundException;
 import org.gestionComercio.exception.ValidationException;
 import org.gestionComercio.mapper.FormatoEtiquetaMapper;
 import org.gestionComercio.mapper.ProductoMapper;
+import org.gestionComercio.precio.PreciosLista;
+import org.gestionComercio.precio.PreciosVigentes;
 import org.gestionComercio.report.EtiquetasPdf;
 import org.gestionComercio.repository.ActualizacionPrecioRepository;
 import org.gestionComercio.repository.CompraRepository;
@@ -72,6 +74,7 @@ public class EtiquetaServiceImpl implements EtiquetaService {
     private final ProductoMapper productoMapper;
     private final CompraRepository compraRepository;
     private final ActualizacionPrecioRepository actualizacionPrecioRepository;
+    private final PreciosVigentes preciosVigentes;
     private final SesionUsuario sesionUsuario;
 
     /** Producto de las etiquetas de muestra: nombre largo y precio con miles, el caso más exigente. */
@@ -157,6 +160,7 @@ public class EtiquetaServiceImpl implements EtiquetaService {
                 + " (" + porcentaje(actualizacion.getPorcentaje()) + ", " + actualizacion.getFiltro() + ")";
 
         List<Producto> cambiaron = actualizacion.getDetalles().stream()
+                .filter(d -> d.getListaPrecios() == null)
                 .filter(d -> d.getPrecioVentaNuevo().compareTo(d.getPrecioVentaAnterior()) != 0)
                 .map(ActualizacionPrecioDetalle::getProducto)
                 .distinct()
@@ -252,6 +256,7 @@ public class EtiquetaServiceImpl implements EtiquetaService {
         DisenoEtiqueta diseno = DisenoEtiqueta.de(formato.getAncho().doubleValue(), formato.getAlto().doubleValue(),
                 formato.esTermico());
 
+        PreciosLista precios = preciosVigentes.deLista(solicitud.listaPrecioId());
         List<EtiquetasPdf.Etiqueta> etiquetas = new ArrayList<>();
         List<EtiquetasGeneradas.CodigoAsignado> codigosAsignados = new ArrayList<>();
         List<String> problemas = new ArrayList<>();
@@ -265,7 +270,7 @@ public class EtiquetaServiceImpl implements EtiquetaService {
 
             codigo.ifPresent(c -> {
                 EtiquetasPdf.Etiqueta etiqueta = new EtiquetasPdf.Etiqueta(producto.getNombre(),
-                        producto.getPrecioVenta(), c);
+                        precios.precio(producto.getId(), producto.getPrecioVenta()), c);
                 for (int i = 0; i < item.getValue(); i++) {
                     etiquetas.add(etiqueta);
                 }

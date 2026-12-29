@@ -51,6 +51,18 @@ import org.gestionComercio.exception.ValidationException;
 import org.gestionComercio.arca.AlmacenClaveEnMemoria;
 import org.gestionComercio.arca.ArcaConfig;
 import org.gestionComercio.arca.ClaveCertificadoArca;
+import org.gestionComercio.dto.configuracion.ConfiguracionDto;
+import org.gestionComercio.dto.presupuesto.PresupuestoDto;
+import org.gestionComercio.dto.venta.EtiquetaBalanzaDto;
+import org.gestionComercio.dto.venta.PagoVentaDto;
+import org.gestionComercio.entity.ListaPrecio;
+import org.gestionComercio.entity.ListaPrecioProducto;
+import org.gestionComercio.entity.Presupuesto;
+import org.gestionComercio.entity.Promocion;
+import org.gestionComercio.enums.ContenidoBalanza;
+import org.gestionComercio.enums.EstadoPresupuesto;
+import org.gestionComercio.enums.TipoPromocion;
+import org.gestionComercio.etiqueta.CodigoBarras;
 import org.gestionComercio.mapper.ClienteMapperImpl;
 import org.gestionComercio.mapper.ComprobanteArcaMapperImpl;
 import org.gestionComercio.mapper.ConfiguracionMapperImpl;
@@ -69,6 +81,10 @@ import org.gestionComercio.service.CuentaCorrienteService;
 import org.gestionComercio.service.InventarioService;
 import org.gestionComercio.service.VentaService;
 import org.gestionComercio.licencia.ModulosTodosHabilitados;
+import org.gestionComercio.precio.PreciosVigentes;
+import org.gestionComercio.promocion.ReglaPromocion;
+import org.gestionComercio.service.ConfiguracionService;
+import org.gestionComercio.service.PresupuestoService;
 import org.gestionComercio.service.impl.arca.ConfiguracionArcaVigente;
 import org.gestionComercio.service.impl.arca.EmisionComprobantesArca;
 import org.gestionComercio.support.PostgresTestcontainersConfig;
@@ -97,6 +113,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -115,8 +132,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Import({
         PostgresTestcontainersConfig.class,
         VentaServiceImpl.class,
+        PresupuestoServiceImpl.class,
         AutorizadorEncargado.class,
         AuthenticationServiceImpl.class,
+        IntentosIngreso.class,
         BCryptPasswordService.class,
         ControlEfectivoCaja.class,
         ConfiguracionServiceImpl.class,
@@ -125,6 +144,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         ComprobanteVentaServiceImpl.class,
         EmpresaMapperImpl.class,
         VentaValidator.class,
+        PreciosVigentes.class,
         EmisionComprobantesArca.class,
         ConfiguracionArcaVigente.class,
         ModulosTodosHabilitados.class,
@@ -154,6 +174,9 @@ class VentaServiceIntegrationTest {
     private VentaService ventaService;
 
     @Autowired
+    private PresupuestoService presupuestoService;
+
+    @Autowired
     private ComprobanteVentaService comprobanteVentaService;
 
     @Autowired
@@ -161,6 +184,9 @@ class VentaServiceIntegrationTest {
 
     @Autowired
     private InventarioService inventarioService;
+
+    @Autowired
+    private ConfiguracionService configuracionService;
 
     @Autowired
     private VentaRepository ventaRepository;
@@ -288,6 +314,264 @@ class VentaServiceIntegrationTest {
     }
 
     // ------------------------------------------------------------------
+    // Etiquetas de balanza
+    // ------------------------------------------------------------------
+
+    /** Un código de balanza que no usa otro test, y el producto que lo tiene. */
+    private int asignarCodigoBalanza(Long productoId) {
+        int codigo = (int) (SECUENCIA.incrementAndGet() % 90_000) + 10_000;
+        transaccion.executeWithoutResult(status ->
+                entityManager.find(Producto.class, productoId).setCodigoBalanza(codigo));
+        return codigo;
+    }
+
+    private static String etiqueta(int codigo, int valor) {
+        String sinVerificador = "27" + String.format("%05d%05d", codigo, valor);
+        return sinVerificador + CodigoBarras.digitoVerificador(sinVerificador);
+    }
+
+    /** La configuración es una sola para toda la base: al terminar vuelve a quedar sin balanza. */
+    private void conBalanza(ContenidoBalanza contenido, Runnable prueba) {
+        ConfiguracionDto configuracion = configuracionService.obtener();
+        configuracion.setBalanzaPrefijo(27);
+        configuracion.setBalanzaContenido(contenido);
+        configuracionService.actualizar(configuracion);
+        try {
+            prueba.run();
+        } finally {
+            configuracion.setBalanzaPrefijo(null);
+            configuracionService.actualizar(configuracion);
+        }
+    }
+
+    private static DetalleVentaDto renglon(EtiquetaBalanzaDto etiqueta) {
+        return DetalleVentaDto.builder().productoId(etiqueta.producto().getId())
+                .cantidad(etiqueta.cantidad()).importeEtiqueta(etiqueta.importe()).build();
+    }
+
+    @Test
+    @DisplayName("Una etiqueta con peso da la cantidad en la unidad del producto")
+    void etiquetaConPeso() {
+        Long queso = crearProducto("Queso", "8000.00", "5", UnidadMedida.KILOGRAMO, true);
+        Long pan = crearProducto("Pan", "10.00", "5000", UnidadMedida.GRAMO, true);
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        int codigoQueso = asignarCodigoBalanza(queso);
+        int codigoPan = asignarCodigoBalanza(pan);
+        int codigoGaseosa = asignarCodigoBalanza(gaseosa);
+
+        assertThat(ventaService.leerEtiquetaBalanza(etiqueta(codigoQueso, 375))).isEmpty();
+
+        conBalanza(ContenidoBalanza.PESO, () -> {
+
+            EtiquetaBalanzaDto leida = ventaService.leerEtiquetaBalanza(etiqueta(codigoQueso, 375)).orElseThrow();
+            assertThat(leida.producto().getId()).isEqualTo(queso);
+            assertThat(leida.cantidad()).isEqualByComparingTo("0.375");
+            assertThat(leida.importe()).isNull();
+
+            assertThat(ventaService.leerEtiquetaBalanza(etiqueta(codigoPan, 375)).orElseThrow().cantidad())
+                    .isEqualByComparingTo("375");
+            assertThatThrownBy(() -> ventaService.leerEtiquetaBalanza(etiqueta(codigoGaseosa, 375)))
+                    .isInstanceOf(BusinessException.class).hasMessageContaining("se vende por unidad");
+            assertThatThrownBy(() -> ventaService.leerEtiquetaBalanza(etiqueta(1, 375)))
+                    .isInstanceOf(BusinessException.class).hasMessageContaining("ningún producto");
+            assertThat(ventaService.leerEtiquetaBalanza("7790001000011")).isEmpty();
+        });
+    }
+
+    @Test
+    @DisplayName("Una etiqueta con importe se vende exactamente por ese importe, también repetida")
+    void etiquetaConImporte() {
+        abrirCaja();
+        Long queso = crearProducto("Queso", "8990.00", "5", UnidadMedida.KILOGRAMO, true);
+        int codigo = asignarCodigoBalanza(queso);
+
+        conBalanza(ContenidoBalanza.IMPORTE, () -> {
+
+            EtiquetaBalanzaDto leida = ventaService.leerEtiquetaBalanza(etiqueta(codigo, 1234)).orElseThrow();
+            assertThat(leida.cantidad()).isEqualByComparingTo("0.137");
+
+            VentaDto guardada = ventaService.registrar(venta(FormaPago.EFECTIVO, renglon(leida), renglon(leida)));
+
+            // 0,137 × 8990 daría 1231,63.
+            assertThat(guardada.getTotal()).isEqualByComparingTo("2468");
+            assertThat(guardada.getDetalles()).extracting(DetalleVentaDto::getSubtotal)
+                    .usingElementComparator(BigDecimal::compareTo)
+                    .containsExactly(new BigDecimal("1234"), new BigDecimal("1234"));
+            assertThat(stockDe(queso)).isEqualByComparingTo("4.726");
+        });
+    }
+
+    @Test
+    @DisplayName("No se registra un importe de etiqueta que no corresponde a la cantidad con el precio actual")
+    void importeDeEtiquetaQueNoCorresponde() {
+        abrirCaja();
+        Long queso = crearProducto("Queso", "8990.00", "5", UnidadMedida.KILOGRAMO, true);
+        DetalleVentaDto alterado = renglon(queso, "0.500");
+        alterado.setImporteEtiqueta(new BigDecimal("1234"));
+
+        assertThatThrownBy(() -> ventaService.registrar(venta(FormaPago.EFECTIVO, alterado)))
+                .isInstanceOfSatisfying(ValidationException.class, e ->
+                        assertThat(e.getValidationResult().getErrors())
+                                .extracting(err -> err.getField()).containsExactly("detalles[0].importeEtiqueta"));
+        assertThat(stockDe(queso)).isEqualByComparingTo("5");
+    }
+
+    // ------------------------------------------------------------------
+    // Listas de precios
+    // ------------------------------------------------------------------
+
+    /** Una lista del 10 % menos, con un precio fijo para el producto, asignada al cliente. */
+    private Long crearLista(Long clienteId, Long productoId, String fijo) {
+        return transaccion.execute(status -> {
+            ListaPrecio lista = ListaPrecio.builder()
+                    .nombre("Mayorista " + sufijo).porcentaje(new BigDecimal("-10")).build();
+            lista.getProductos().add(ListaPrecioProducto.builder().lista(lista)
+                    .producto(entityManager.find(Producto.class, productoId)).precio(new BigDecimal(fijo)).build());
+            entityManager.persist(lista);
+            entityManager.find(Cliente.class, clienteId).setListaPrecio(lista);
+            return lista.getId();
+        });
+    }
+
+    @Test
+    @DisplayName("Cobra los precios de la lista del cliente; cambiarla no altera la venta registrada")
+    void listaDePrecios() {
+        abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1000.00", "10", UnidadMedida.UNIDAD, true);
+        Long yerba = crearProducto("Yerba", "3000.00", "10", UnidadMedida.UNIDAD, true);
+        Long clienteId = crearCliente(EstadoRegistro.ACTIVO);
+        Long listaId = crearLista(clienteId, gaseosa, "650.00");
+
+        assertThat(ventaService.preciosDelCliente(clienteId).nombre()).isEqualTo("Mayorista " + sufijo);
+        assertThat(ventaService.listarClientes()).filteredOn(c -> c.getId().equals(clienteId))
+                .singleElement().satisfies(c -> assertThat(c.getListaPrecioId()).isEqualTo(listaId));
+
+        VentaDto dto = venta(FormaPago.EFECTIVO, renglon(gaseosa, "2"), renglon(yerba, "1"));
+        dto.setClienteId(clienteId);
+        VentaDto guardada = ventaService.registrar(dto);
+
+        transaccion.executeWithoutResult(s -> {
+            ListaPrecio lista = entityManager.find(ListaPrecio.class, listaId);
+            lista.setNombre("Otra " + sufijo);
+            lista.setPorcentaje(new BigDecimal("50"));
+            lista.getProductos().get(0).setEstadoRegistro(EstadoRegistro.INACTIVO);
+        });
+
+        VentaDto leida = ventaService.obtener(guardada.getId());
+        assertThat(leida.getListaPrecios()).isEqualTo("Mayorista " + sufijo);
+        assertThat(leida.getTotal()).isEqualByComparingTo("4000");
+        assertThat(leida.getDetalles()).extracting(DetalleVentaDto::getPrecioUnitario)
+                .usingElementComparator(BigDecimal::compareTo)
+                .containsExactly(new BigDecimal("650"), new BigDecimal("2700"));
+
+        // Con la lista cambiada: sin el precio fijo, 1000 + 50 %.
+        assertThat(ventaService.preciosDelCliente(clienteId).precio(gaseosa, new BigDecimal("1000.00")))
+                .isEqualByComparingTo("1500");
+
+        // Dada de baja, y a consumidor final: el precio de venta.
+        transaccion.executeWithoutResult(s ->
+                entityManager.find(ListaPrecio.class, listaId).setEstadoRegistro(EstadoRegistro.INACTIVO));
+        dto = venta(FormaPago.EFECTIVO, renglon(gaseosa, "1"));
+        dto.setClienteId(clienteId);
+        guardada = ventaService.registrar(dto);
+        assertThat(guardada.getTotal()).isEqualByComparingTo("1000");
+        assertThat(guardada.getListaPrecios()).isNull();
+        assertThat(ventaService.registrar(venta(FormaPago.EFECTIVO, renglon(yerba, "1"))).getTotal())
+                .isEqualByComparingTo("3000");
+    }
+
+    // ------------------------------------------------------------------
+    // Promociones
+    // ------------------------------------------------------------------
+
+    /** Una promoción sobre el producto (o sobre la marca de los productos del test, con producto null). */
+    private Promocion crearPromocion(String nombre, TipoPromocion tipo, String porcentaje, Long productoId,
+                                     LocalDate desde, LocalDate hasta) {
+        return transaccion.execute(status -> {
+            Promocion promocion = Promocion.builder()
+                    .nombre(nombre).tipo(tipo).desde(desde).hasta(hasta)
+                    .porcentaje(porcentaje == null ? null : new BigDecimal(porcentaje))
+                    .lleva(porcentaje == null ? 2 : null).paga(porcentaje == null ? 1 : null)
+                    .producto(productoId == null ? null : entityManager.find(Producto.class, productoId))
+                    .marca(productoId == null ? entityManager.merge(marca) : null)
+                    .build();
+            entityManager.persist(promocion);
+            return promocion;
+        });
+    }
+
+    @Test
+    @DisplayName("Aplica sola la promoción vigente más conveniente, sin acumular, y cobra el importe ya descontado")
+    void promocionMasConveniente() {
+        Long cajaId = abrirCaja();
+        LocalDate hoy = LocalDate.now();
+        Long gaseosa = crearProducto("Gaseosa", "1000.00", "10", UnidadMedida.UNIDAD, true);
+        Long queso = crearProducto("Queso", "8000.00", "5", UnidadMedida.KILOGRAMO, true);
+        crearPromocion("2x1", TipoPromocion.LLEVA_PAGA, null, gaseosa, hoy, hoy);
+        crearPromocion("10 de la marca", TipoPromocion.PORCENTAJE, "10", null, hoy.minusDays(1), null);
+        crearPromocion("Vencida", TipoPromocion.PORCENTAJE, "90", gaseosa, hoy.minusDays(9), hoy.minusDays(1));
+        crearPromocion("Futura", TipoPromocion.PORCENTAJE, "90", gaseosa, hoy.plusDays(1), null);
+        Promocion deBaja = crearPromocion("De baja", TipoPromocion.PORCENTAJE, "90", gaseosa, hoy, null);
+        transaccion.executeWithoutResult(s ->
+                entityManager.merge(deBaja).setEstadoRegistro(EstadoRegistro.INACTIVO));
+
+        VentaDto dto = venta(FormaPago.EFECTIVO, renglon(gaseosa, "3"), renglon(queso, "0.5"));
+        dto.setDescuento(new BigDecimal("100"));
+        VentaDto guardada = ventaService.obtener(ventaService.registrar(dto).getId());
+
+        // 3000 − 1000 (2x1, mejor que el 10 %) + 4000 − 400 (10 %) − 100 de descuento
+        assertThat(guardada.getSubtotal()).isEqualByComparingTo("5600");
+        assertThat(guardada.getTotal()).isEqualByComparingTo("5500");
+        assertThat(guardada.ahorroPorPromociones()).isEqualByComparingTo("1400");
+        assertThat(guardada.getDetalles()).extracting(DetalleVentaDto::getPromocion)
+                .containsExactly("2x1", "10 de la marca");
+        assertThat(guardada.getDetalles().get(0).getSubtotal()).isEqualByComparingTo("2000");
+        assertThat(guardada.getDetalles().get(0).getPrecioUnitario()).isEqualByComparingTo("1000");
+        assertThat(movimientosDeCaja(cajaId).get(0).getImporte()).isEqualByComparingTo("5500");
+        assertThat(stockDe(gaseosa)).isEqualByComparingTo("7");
+    }
+
+    @Test
+    @DisplayName("Cambiar la promoción no altera la venta registrada, y la siguiente usa la nueva")
+    void cambiarPromocionNoAlteraVentas() {
+        abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1000.00", "10", UnidadMedida.UNIDAD, true);
+        Promocion promocion = crearPromocion("Diez", TipoPromocion.PORCENTAJE, "10", gaseosa, LocalDate.now(), null);
+        VentaDto antes = ventaService.registrar(venta(FormaPago.EFECTIVO, renglon(gaseosa, "1")));
+
+        transaccion.executeWithoutResult(s -> {
+            Promocion p = entityManager.merge(promocion);
+            p.setNombre("Veinte");
+            p.setPorcentaje(new BigDecimal("20"));
+        });
+
+        VentaDto leida = ventaService.obtener(antes.getId());
+        assertThat(leida.getTotal()).isEqualByComparingTo("900");
+        assertThat(leida.getDetalles().get(0).getPromocion()).isEqualTo("Diez");
+        assertThat(ventaService.registrar(venta(FormaPago.EFECTIVO, renglon(gaseosa, "1"))).getTotal())
+                .isEqualByComparingTo("800");
+    }
+
+    @Test
+    @DisplayName("Si la promoción que vio el cliente ya no corresponde, no se registra la venta")
+    void promocionDistintaDeLaMostrada() {
+        abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1000.00", "10", UnidadMedida.UNIDAD, true);
+        DetalleVentaDto renglon = renglon(gaseosa, "2");
+        renglon.setDescuentoPromocion(new BigDecimal("1000"));
+
+        assertThatThrownBy(() -> ventaService.registrar(venta(FormaPago.EFECTIVO, renglon)))
+                .isInstanceOfSatisfying(ValidationException.class, e ->
+                        assertThat(e.getValidationResult().getErrors()).extracting(err -> err.getField())
+                                .containsExactly("detalles[0].descuentoPromocion"));
+
+        crearPromocion("2x1", TipoPromocion.LLEVA_PAGA, null, gaseosa, LocalDate.now(), null);
+        assertThat(ventaService.promocionesVigentes()).extracting(ReglaPromocion::productoId).contains(gaseosa);
+        assertThat(ventaService.registrar(venta(FormaPago.EFECTIVO, renglon)).getTotal())
+                .isEqualByComparingTo("1000");
+    }
+
+    // ------------------------------------------------------------------
     // Registro
     // ------------------------------------------------------------------
 
@@ -358,6 +642,82 @@ class VentaServiceIntegrationTest {
         assertThat(guardada.getCajaId()).isEqualTo(cajaId);
         assertThat(movimientosDeCaja(cajaId)).isEmpty();
         assertThat(stockDe(gaseosa)).isEqualByComparingTo("9");
+    }
+
+    private static VentaDto ventaCombinada(List<PagoVentaDto> pagos, DetalleVentaDto... renglones) {
+        VentaDto venta = venta(null, renglones);
+        venta.setPagos(pagos);
+        return venta;
+    }
+
+    private static PagoVentaDto pago(FormaPago formaPago, String importe) {
+        return new PagoVentaDto(formaPago, new BigDecimal(importe));
+    }
+
+    @Test
+    @DisplayName("Con pago combinado, a la caja entra sólo el efectivo; al anular vuelve sólo esa parte")
+    void pagoCombinado() {
+        Long cajaId = abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+
+        VentaDto guardada = ventaService.registrar(ventaCombinada(
+                List.of(pago(FormaPago.EFECTIVO, "1000"), pago(FormaPago.TARJETA_DEBITO, "2000")),
+                renglon(gaseosa, "2")));
+
+        VentaDto leida = ventaService.obtener(guardada.getId());
+        assertThat(leida.getFormaPago()).isNull();
+        assertThat(leida.getEstadoVenta()).isEqualTo(EstadoVenta.PAGADA);
+        assertThat(leida.esPagoCombinado()).isTrue();
+        assertThat(leida.getFormaPagoDescripcion()).isEqualTo("Efectivo + "
+                + FormaPago.TARJETA_DEBITO.getDescripcion());
+        assertThat(leida.getPagos()).extracting(PagoVentaDto::formaPago)
+                .containsExactly(FormaPago.EFECTIVO, FormaPago.TARJETA_DEBITO);
+
+        ventaService.anular(guardada.getId(), "Error en la carga");
+
+        List<MovimientoCaja> movimientos = movimientosDeCaja(cajaId);
+        assertThat(movimientos).extracting(MovimientoCaja::getTipo)
+                .containsExactly(TipoMovimientoCaja.VENTA, TipoMovimientoCaja.ANULACION_VENTA);
+        assertThat(movimientos).allSatisfy(m -> assertThat(m.getImporte()).isEqualByComparingTo("1000"));
+        assertThat(stockDe(gaseosa)).isEqualByComparingTo("10");
+    }
+
+    @Test
+    @DisplayName("Un pago combinado que no suma el total se rechaza y no guarda nada")
+    void pagoCombinadoIncompleto() {
+        Long cajaId = abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+
+        for (String resto : List.of("1999.99", "2000.01")) {
+            VentaDto venta = ventaCombinada(
+                    List.of(pago(FormaPago.EFECTIVO, "1000"), pago(FormaPago.TARJETA_DEBITO, resto)),
+                    renglon(gaseosa, "2"));
+
+            assertThatThrownBy(() -> ventaService.registrar(venta))
+                    .isInstanceOf(BusinessException.class)
+                    .hasMessageContaining("Los pagos suman");
+        }
+
+        assertThat(stockDe(gaseosa)).isEqualByComparingTo("10");
+        assertThat(movimientosDeCaja(cajaId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Una venta con una sola forma de pago guarda un pago por el total")
+    void pagoUnico() {
+        abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+
+        VentaDto directa = ventaService.registrar(venta(FormaPago.TRANSFERENCIA, renglon(gaseosa, "2")));
+        VentaDto conUnPago = ventaService.registrar(ventaCombinada(
+                List.of(pago(FormaPago.TRANSFERENCIA, "3000")), renglon(gaseosa, "2")));
+
+        for (VentaDto venta : List.of(directa, conUnPago)) {
+            assertThat(venta.getFormaPago()).isEqualTo(FormaPago.TRANSFERENCIA);
+            assertThat(venta.esPagoCombinado()).isFalse();
+            assertThat(venta.getPagos()).singleElement()
+                    .satisfies(p -> assertThat(p.importe()).isEqualByComparingTo("3000"));
+        }
     }
 
     @Test
@@ -1767,9 +2127,15 @@ class VentaServiceIntegrationTest {
         Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
         Long cobroId = crearCobroQr(EstadoCobroQr.ACREDITADO, cajaId, gaseosa);
 
-        // Cambio de precio durante la espera: no cambia el importe de la venta.
-        transaccion.executeWithoutResult(status ->
-                entityManager.find(Producto.class, gaseosa).setPrecioVenta(new BigDecimal("9999.00")));
+        // Cambio de precio durante la espera: no cambia el importe de la venta. Tampoco una promoción
+        // nueva: queda la del cobro.
+        transaccion.executeWithoutResult(status -> {
+            entityManager.find(Producto.class, gaseosa).setPrecioVenta(new BigDecimal("9999.00"));
+            DetalleCobroQr detalle = entityManager.find(CobroQr.class, cobroId).getDetalles().get(0);
+            detalle.setPromocion("La del cobro");
+            detalle.setDescuentoPromocion(new BigDecimal("300.00"));
+        });
+        crearPromocion("Nueva", TipoPromocion.PORCENTAJE, "50", gaseosa, LocalDate.now(), null);
 
         VentaDto guardada = ventaService.registrarCobroQr(cobroId);
 
@@ -1785,11 +2151,50 @@ class VentaServiceIntegrationTest {
         assertThat(guardada.getDetalles()).singleElement().satisfies(d -> {
             assertThat(d.getPrecioUnitario()).isEqualByComparingTo("1500");
             assertThat(d.getCantidad()).isEqualByComparingTo("2");
+            assertThat(d.getPromocion()).isEqualTo("La del cobro");
+            assertThat(d.getDescuentoPromocion()).isEqualByComparingTo("300");
         });
 
         assertThat(stockDe(gaseosa)).isEqualByComparingTo("8");
         assertThat(movimientosDeCaja(cajaId)).isEmpty();
         assertThat(ventaDelCobro(cobroId)).isEqualTo(guardada.getId());
+    }
+
+    private void cambiarCosto(Long productoId, String costo) {
+        transaccion.executeWithoutResult(status ->
+                entityManager.find(Producto.class, productoId).setPrecioCompra(new BigDecimal(costo)));
+    }
+
+    /** El costo no está en el DTO: se lee de la base. */
+    private List<BigDecimal> costosDe(Long ventaId) {
+        return transaccion.execute(status -> entityManager.createQuery(
+                "select d.costoUnitario from DetalleVenta d where d.venta.id = :id order by d.id", BigDecimal.class)
+                .setParameter("id", ventaId).getResultList());
+    }
+
+    @Test
+    @DisplayName("Toda venta guarda el costo del momento, que no cambia con el precio de compra; sin costo queda vacío")
+    void costoCongelado() {
+        Long cajaId = abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        Long sinCosto = crearProducto("Hielo", "500.00", "10", UnidadMedida.UNIDAD, true);
+        cambiarCosto(gaseosa, "900.50");
+
+        Long contado = ventaService.registrar(
+                venta(FormaPago.EFECTIVO, renglon(gaseosa, "1"), renglon(sinCosto, "1"))).getId();
+
+        VentaDto fiada = venta(FormaPago.CUENTA_CORRIENTE, renglon(gaseosa, "1"));
+        fiada.setClienteId(crearCliente(EstadoRegistro.ACTIVO));
+        Long cuentaCorriente = ventaService.registrar(fiada).getId();
+
+        Long qr = ventaService.registrarCobroQr(crearCobroQr(EstadoCobroQr.ACREDITADO, cajaId, gaseosa)).getId();
+
+        cambiarCosto(gaseosa, "1200.00");
+        cambiarCosto(sinCosto, "300.00");
+
+        assertThat(costosDe(contado)).containsExactly(new BigDecimal("900.50"), null);
+        assertThat(costosDe(cuentaCorriente)).containsExactly(new BigDecimal("900.50"));
+        assertThat(costosDe(qr)).containsExactly(new BigDecimal("900.50"));
     }
 
     @Test
@@ -2060,6 +2465,244 @@ class VentaServiceIntegrationTest {
                 .hasMessageContaining("ya está anulada");
 
         assertThat(cobroLeido(cobroId).getClaveReembolso()).isEqualTo(clave);
+    }
+
+    // ------------------------------------------------------------------
+    // Presupuestos
+    // ------------------------------------------------------------------
+
+    private static final LocalDate EN_UNA_SEMANA = LocalDate.now().plusDays(7);
+
+    private void cambiarPrecio(Long productoId, String precio) {
+        transaccion.executeWithoutResult(status ->
+                entityManager.find(Producto.class, productoId).setPrecioVenta(new BigDecimal(precio)));
+    }
+
+    private void vencer(Long presupuestoId) {
+        transaccion.executeWithoutResult(status ->
+                entityManager.find(Presupuesto.class, presupuestoId).setValidoHasta(LocalDate.now().minusDays(1)));
+    }
+
+    private static VentaDto ventaDe(PresupuestoDto presupuesto, DetalleVentaDto... renglones) {
+        VentaDto venta = venta(FormaPago.EFECTIVO, renglones);
+        venta.setPresupuestoId(presupuesto.id());
+        venta.setClienteId(presupuesto.clienteId());
+        return venta;
+    }
+
+    @Test
+    @DisplayName("Un presupuesto se guarda sin caja ni stock y no mueve stock, caja ni cuenta corriente")
+    void presupuestoNoMueveNada() throws Exception {
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "1", UnidadMedida.UNIDAD, true);
+        Long clienteId = crearCliente(EstadoRegistro.ACTIVO);
+        VentaDto carrito = venta(null, renglon(gaseosa, "4"));
+        carrito.setClienteId(clienteId);
+        carrito.setDescuento(new BigDecimal("500"));
+
+        PresupuestoDto guardado = presupuestoService.guardar(carrito, EN_UNA_SEMANA, " Entrega en 48 horas ");
+
+        assertThat(guardado.estado()).isEqualTo(EstadoPresupuesto.PENDIENTE);
+        assertThat(guardado.total()).isEqualByComparingTo("5500");
+        assertThat(guardado.observaciones()).isEqualTo("Entrega en 48 horas");
+        assertThat(stockDe(gaseosa)).isEqualByComparingTo("1");
+        assertThat(cuentaCorrienteService.saldo(clienteId)).isEqualByComparingTo("0");
+
+        assertThat(presupuestoService.listar(LocalDate.now(), LocalDate.now(), EstadoPresupuesto.PENDIENTE))
+                .extracting(PresupuestoDto::id).contains(guardado.id());
+        assertThat(textoPdf(presupuestoService.generarPdf(guardado.id())))
+                .contains("PRESUPUESTO", "Documento no válido como factura", "Entrega en 48 horas");
+    }
+
+    @Test
+    @DisplayName("Dentro de la validez se respetan los precios y promociones ofrecidos; queda convertido y vinculado")
+    void convertirPresupuesto() {
+        Long cajaId = abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1000.00", "10", UnidadMedida.UNIDAD, true);
+        Long yerba = crearProducto("Yerba", "3000.00", "10", UnidadMedida.UNIDAD, true);
+        Long promocion = crearPromocion("Oferta", TipoPromocion.PORCENTAJE, "10", gaseosa, LocalDate.now(), null).getId();
+        PresupuestoDto presupuesto = presupuestoService.guardar(
+                venta(null, renglon(gaseosa, "2"), renglon(yerba, "1")), EN_UNA_SEMANA, null);
+        assertThat(presupuesto.total()).isEqualByComparingTo("4800");
+
+        cambiarPrecio(gaseosa, "5000.00");
+        cambiarPrecio(yerba, "9000.00");
+        transaccion.executeWithoutResult(status ->
+                entityManager.find(Promocion.class, promocion).setEstadoRegistro(EstadoRegistro.INACTIVO));
+
+        assertThat(ventaService.preciosDelPresupuesto(null, presupuesto.id()).esPresupuesto()).isTrue();
+
+        VentaDto venta = ventaService.registrar(ventaDe(presupuesto, renglon(gaseosa, "2"), renglon(yerba, "1")));
+
+        assertThat(venta.getTotal()).isEqualByComparingTo("4800");
+        assertThat(venta.getDetalles().get(0).getPromocion()).isEqualTo(presupuesto.detalles().get(0).getPromocion());
+        assertThat(stockDe(gaseosa)).isEqualByComparingTo("8");
+        assertThat(movimientosDeCaja(cajaId)).hasSize(1);
+        assertThat(ventaService.obtener(venta.getId()).getPresupuestoId()).isEqualTo(presupuesto.id());
+
+        PresupuestoDto convertido = presupuestoService.obtener(presupuesto.id());
+        assertThat(convertido.estado()).isEqualTo(EstadoPresupuesto.CONVERTIDO);
+        assertThat(convertido.ventaId()).isEqualTo(venta.getId());
+        assertThat(convertido.ventaComprobante()).isEqualTo(venta.getComprobante());
+
+        // Una sola vez, y convertido ya no se anula.
+        assertThatThrownBy(() -> ventaService.registrar(ventaDe(presupuesto, renglon(yerba, "1"))))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> presupuestoService.paraVender(presupuesto.id())).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> presupuestoService.anular(presupuesto.id(), "Error"))
+                .isInstanceOf(BusinessException.class);
+        assertThat(stockDe(yerba)).isEqualByComparingTo("9");
+    }
+
+    @Test
+    @DisplayName("Con otra cantidad se mantiene el precio ofrecido; lo agregado va al precio actual")
+    void convertirConCambios() {
+        abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1000.00", "10", UnidadMedida.UNIDAD, true);
+        Long yerba = crearProducto("Yerba", "3000.00", "10", UnidadMedida.UNIDAD, true);
+        PresupuestoDto presupuesto =
+                presupuestoService.guardar(venta(null, renglon(gaseosa, "2")), EN_UNA_SEMANA, null);
+        cambiarPrecio(gaseosa, "5000.00");
+        cambiarPrecio(yerba, "3500.00");
+
+        VentaDto venta = ventaService.registrar(ventaDe(presupuesto, renglon(gaseosa, "3"), renglon(yerba, "1")));
+
+        assertThat(venta.getTotal()).isEqualByComparingTo("6500");
+    }
+
+    @Test
+    @DisplayName("Vencido se convierte con los precios actuales; si se mostró el anterior, no se registra")
+    void convertirVencido() {
+        abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1000.00", "10", UnidadMedida.UNIDAD, true);
+        PresupuestoDto presupuesto =
+                presupuestoService.guardar(venta(null, renglon(gaseosa, "2")), EN_UNA_SEMANA, null);
+        cambiarPrecio(gaseosa, "1200.00");
+        vencer(presupuesto.id());
+
+        assertThat(presupuestoService.paraVender(presupuesto.id()).presupuesto().estado())
+                .isEqualTo(EstadoPresupuesto.VENCIDO);
+        assertThat(presupuestoService.listar(null, null, EstadoPresupuesto.VENCIDO))
+                .extracting(PresupuestoDto::id).contains(presupuesto.id());
+
+        DetalleVentaDto viejo = renglon(gaseosa, "2");
+        viejo.setPrecioUnitario(new BigDecimal("1000"));
+        assertThatThrownBy(() -> ventaService.registrar(ventaDe(presupuesto, viejo)))
+                .isInstanceOf(ValidationException.class);
+
+        VentaDto venta = ventaService.registrar(ventaDe(presupuesto, renglon(gaseosa, "2")));
+
+        assertThat(venta.getTotal()).isEqualByComparingTo("2400");
+        assertThat(presupuestoService.obtener(presupuesto.id()).estado()).isEqualTo(EstadoPresupuesto.CONVERTIDO);
+    }
+
+    @Test
+    @DisplayName("Al convertir se controla el stock: si falta, no se registra y el presupuesto sigue pendiente")
+    void convertirSinStock() {
+        abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1000.00", "1", UnidadMedida.UNIDAD, true);
+        PresupuestoDto presupuesto =
+                presupuestoService.guardar(venta(null, renglon(gaseosa, "2")), EN_UNA_SEMANA, null);
+
+        assertThatThrownBy(() -> ventaService.registrar(ventaDe(presupuesto, renglon(gaseosa, "2"))))
+                .isInstanceOf(BusinessException.class);
+
+        assertThat(presupuestoService.obtener(presupuesto.id()).estado()).isEqualTo(EstadoPresupuesto.PENDIENTE);
+        assertThat(stockDe(gaseosa)).isEqualByComparingTo("1");
+    }
+
+    @Test
+    @DisplayName("Un presupuesto de un cliente no se vende a otro; anulado no se convierte")
+    void otroClienteYAnulado() {
+        abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1000.00", "10", UnidadMedida.UNIDAD, true);
+        VentaDto carrito = venta(null, renglon(gaseosa, "1"));
+        carrito.setClienteId(crearCliente(EstadoRegistro.ACTIVO));
+        PresupuestoDto presupuesto = presupuestoService.guardar(carrito, LocalDate.now(), null);
+
+        VentaDto sinCliente = ventaDe(presupuesto, renglon(gaseosa, "1"));
+        sinCliente.setClienteId(null);
+        assertThatThrownBy(() -> ventaService.registrar(sinCliente)).isInstanceOf(ValidationException.class);
+
+        assertThatThrownBy(() -> presupuestoService.anular(presupuesto.id(), " "))
+                .isInstanceOf(BusinessException.class);
+        PresupuestoDto anulado = presupuestoService.anular(presupuesto.id(), "No lo aceptó");
+        assertThat(anulado.estado()).isEqualTo(EstadoPresupuesto.ANULADO);
+        assertThat(anulado.motivoAnulacion()).isEqualTo("No lo aceptó");
+        assertThatThrownBy(() -> ventaService.registrar(ventaDe(presupuesto, renglon(gaseosa, "1"))))
+                .isInstanceOf(ValidationException.class);
+    }
+
+    @Test
+    @DisplayName("No se guarda con validez pasada, sin productos, repetidos o con importe de etiqueta de balanza")
+    void presupuestoInvalido() {
+        Long gaseosa = crearProducto("Gaseosa", "1000.00", "10", UnidadMedida.UNIDAD, true);
+        DetalleVentaDto deBalanza = renglon(gaseosa, "1");
+        deBalanza.setImporteEtiqueta(new BigDecimal("1000.00"));
+
+        assertThatThrownBy(() -> presupuestoService.guardar(
+                venta(null, renglon(gaseosa, "1")), LocalDate.now().minusDays(1), null))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> presupuestoService.guardar(venta(null), EN_UNA_SEMANA, null))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> presupuestoService.guardar(
+                venta(null, renglon(gaseosa, "1"), renglon(gaseosa, "2")), EN_UNA_SEMANA, null))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> presupuestoService.guardar(venta(null, deBalanza), EN_UNA_SEMANA, null))
+                .isInstanceOf(ValidationException.class);
+    }
+
+    @Test
+    @DisplayName("Cobrado con QR se convierte al registrar la venta; si ya se convirtió, la venta se registra igual")
+    void presupuestoCobradoConQr() {
+        Long cajaId = abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1500.00", "10", UnidadMedida.UNIDAD, true);
+        PresupuestoDto presupuesto =
+                presupuestoService.guardar(venta(null, renglon(gaseosa, "2")), EN_UNA_SEMANA, null);
+        Long primero = crearCobroQr(EstadoCobroQr.ACREDITADO, cajaId, gaseosa);
+        Long segundo = crearCobroQr(EstadoCobroQr.ACREDITADO, cajaId, gaseosa);
+        transaccion.executeWithoutResult(status -> List.of(primero, segundo).forEach(id ->
+                entityManager.find(CobroQr.class, id).setPresupuesto(
+                        entityManager.getReference(Presupuesto.class, presupuesto.id()))));
+
+        VentaDto venta = ventaService.registrarCobroQr(primero);
+        VentaDto otra = ventaService.registrarCobroQr(segundo);
+
+        assertThat(venta.getPresupuestoId()).isEqualTo(presupuesto.id());
+        assertThat(otra.getPresupuestoId()).isNull();
+        assertThat(ventaDelCobro(segundo)).isEqualTo(otra.getId());
+        assertThat(presupuestoService.obtener(presupuesto.id()).ventaId()).isEqualTo(venta.getId());
+    }
+
+    @Test
+    @DisplayName("Dos ventas a la vez no convierten el mismo presupuesto: una se revierte entera")
+    void convertirALaVez() throws Exception {
+        abrirCaja();
+        Long gaseosa = crearProducto("Gaseosa", "1000.00", "10", UnidadMedida.UNIDAD, true);
+        PresupuestoDto presupuesto =
+                presupuestoService.guardar(venta(null, renglon(gaseosa, "1")), EN_UNA_SEMANA, null);
+
+        AtomicInteger registradas = new AtomicInteger();
+        List<Thread> hilos = new ArrayList<>();
+
+        for (int i = 0; i < 2; i++) {
+            Thread hilo = new Thread(() -> {
+                try {
+                    ventaService.registrar(ventaDe(presupuesto, renglon(gaseosa, "1")));
+                    registradas.incrementAndGet();
+                } catch (RuntimeException e) {
+                    // La que llega segunda.
+                }
+            });
+            hilos.add(hilo);
+            hilo.start();
+        }
+
+        for (Thread hilo : hilos) {
+            hilo.join();
+        }
+
+        assertThat(registradas).hasValue(1);
+        assertThat(stockDe(gaseosa)).isEqualByComparingTo("9");
     }
 
 }

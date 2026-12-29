@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.gestionComercio.repository.CajaRepository;
 import org.gestionComercio.service.BackupService;
+import org.gestionComercio.service.CopiaExternaService;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -19,6 +20,9 @@ import java.util.function.Predicate;
  * de hoy, o si se cerró alguna caja (en cualquier PC) después de la última.
  * Así la copia diaria se hace aunque la PC haya estado apagada a la hora
  * habitual. Conserva las últimas {@code backup.retencion} copias.</p>
+ *
+ * <p>Después lleva a la carpeta externa, si hay una configurada, las que
+ * falten. Son pasos independientes: que uno falle no impide el otro.</p>
  */
 @Slf4j
 @Component
@@ -27,10 +31,25 @@ import java.util.function.Predicate;
 public class BackupAutomatico {
 
     private final BackupService backupService;
+    private final CopiaExternaService copiaExternaService;
     private final CajaRepository cajaRepository;
 
     @Scheduled(initialDelayString = "PT1M", fixedDelayString = "PT5M")
     public void revisar() {
+        copiarEnEstaPc();
+        copiarAfuera();
+    }
+
+    private void copiarAfuera() {
+        try {
+            copiaExternaService.sincronizar();
+        } catch (RuntimeException ex) {
+            // Se reintenta en la próxima revisión.
+            log.error("No se pudo revisar la copia fuera de la PC", ex);
+        }
+    }
+
+    private void copiarEnEstaPc() {
 
         try {
             String motivo = motivo(

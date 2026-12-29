@@ -305,7 +305,10 @@ public class CobrosQrController extends AbstractController {
 
             List<String> renglones = cobro.getDetalles().stream()
                     .map(d -> CantidadUtils.formatear(d.getCantidad()) + " × " + d.getProductoNombre() + " a "
-                            + CurrencyUtils.format(d.getPrecioUnitario()) + " = " + CurrencyUtils.format(d.getSubtotal()))
+                            + CurrencyUtils.format(d.getPrecioUnitario())
+                            + (d.conPromocion() ? " − " + CurrencyUtils.format(d.getDescuentoPromocion())
+                                    + " (" + d.getPromocion() + ")" : "")
+                            + " = " + CurrencyUtils.format(d.getSubtotal()))
                     .toList();
 
             String introduccion = "Cobro de " + CurrencyUtils.format(cobro.getImporte()) + " del "

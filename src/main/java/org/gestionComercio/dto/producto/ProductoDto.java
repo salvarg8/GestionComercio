@@ -25,6 +25,9 @@ public class ProductoDto extends BaseDto {
     /** Opcional y único. Vacío se guarda como null. */
     private String codigoBarras;
 
+    /** Código (PLU) del producto en la balanza. Opcional y único. */
+    private Integer codigoBalanza;
+
     private String nombre;
 
     private String descripcion;

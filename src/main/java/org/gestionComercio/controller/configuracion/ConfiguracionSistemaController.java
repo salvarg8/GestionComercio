@@ -7,14 +7,17 @@ import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
+import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import lombok.RequiredArgsConstructor;
+import org.gestionComercio.balanza.FormatoEtiquetaBalanza;
 import org.gestionComercio.controller.base.AbstractController;
 import org.gestionComercio.controller.base.ErroresPorCampo;
 import org.gestionComercio.controller.venta.ImpresionComprobante;
 import org.gestionComercio.dto.configuracion.ConfiguracionDto;
 import org.gestionComercio.dto.configuracion.DatosInicialesResultado;
 import org.gestionComercio.enums.ComprobantePorDefecto;
+import org.gestionComercio.enums.ContenidoBalanza;
 import org.gestionComercio.enums.FormaPago;
 import org.gestionComercio.enums.FormatoTicket;
 import org.gestionComercio.enums.PermisoCodigo;
@@ -35,6 +38,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.IntStream;
 
 /**
  * Parámetros del sistema (compartidos por todas las PC), impresora de esta PC
@@ -73,6 +77,33 @@ public class ConfiguracionSistemaController extends AbstractController {
 
     @FXML
     private ComboBox<Redondeo> cmbRedondeo;
+
+    @FXML
+    private CheckBox chkBalanza;
+
+    @FXML
+    private HBox boxBalanza;
+
+    @FXML
+    private ComboBox<Integer> cmbBalanzaPrefijo;
+
+    @FXML
+    private ComboBox<Integer> cmbBalanzaPosicion;
+
+    @FXML
+    private ComboBox<Integer> cmbBalanzaCodigoDigitos;
+
+    @FXML
+    private ComboBox<Integer> cmbBalanzaValorDigitos;
+
+    @FXML
+    private ComboBox<ContenidoBalanza> cmbBalanzaContenido;
+
+    @FXML
+    private Label lblBalanzaFormato;
+
+    @FXML
+    private Label lblErrorBalanza;
 
     @FXML
     private CheckBox chkStockNegativo;
@@ -142,6 +173,14 @@ public class ConfiguracionSistemaController extends AbstractController {
         cmbFormatoTicket.getItems().setAll(FormatoTicket.values());
         cmbRubro.getItems().setAll(Rubro.values());
 
+        numeros(cmbBalanzaPrefijo, FormatoEtiquetaBalanza.PREFIJO_MIN, FormatoEtiquetaBalanza.PREFIJO_MAX);
+        numeros(cmbBalanzaPosicion, FormatoEtiquetaBalanza.POSICION_MIN, 6);
+        numeros(cmbBalanzaCodigoDigitos, FormatoEtiquetaBalanza.CODIGO_DIGITOS_MIN,
+                FormatoEtiquetaBalanza.CODIGO_DIGITOS_MAX);
+        numeros(cmbBalanzaValorDigitos, FormatoEtiquetaBalanza.VALOR_DIGITOS_MIN,
+                FormatoEtiquetaBalanza.VALOR_DIGITOS_MAX);
+        cmbBalanzaContenido.getItems().setAll(ContenidoBalanza.values());
+
         lblLogo.setText("El logo se elige en Datos de la empresa.");
 
         errores
@@ -159,7 +198,12 @@ public class ConfiguracionSistemaController extends AbstractController {
         }
 
         actualizarContadorPie();
+        mostrarFormatoBalanza();
         mostrarCategoriasDelRubro();
+    }
+
+    private static void numeros(ComboBox<Integer> combo, int desde, int hasta) {
+        combo.getItems().setAll(IntStream.rangeClosed(desde, hasta).boxed().toList());
     }
 
     @Override
@@ -176,6 +220,12 @@ public class ConfiguracionSistemaController extends AbstractController {
 
         txtPie.textProperty().addListener((obs, o, n) -> actualizarContadorPie());
 
+        chkBalanza.selectedProperty().addListener((obs, o, n) -> mostrarFormatoBalanza());
+        for (ComboBox<?> combo : List.of(cmbBalanzaPrefijo, cmbBalanzaPosicion, cmbBalanzaCodigoDigitos,
+                cmbBalanzaValorDigitos, cmbBalanzaContenido)) {
+            combo.valueProperty().addListener((obs, o, n) -> mostrarFormatoBalanza());
+        }
+
         btnActualizarImpresoras.setOnAction(e -> cargarImpresoras());
         btnProbar.setOnAction(e -> imprimirPrueba());
 
@@ -188,7 +238,7 @@ public class ConfiguracionSistemaController extends AbstractController {
 
         puedeEditar = sesionUsuario.tienePermiso(PermisoCodigo.CONFIGURACION_EDITAR);
 
-        for (Node control : List.<Node>of(chkVentaExigeCaja, cmbFormaPago, cmbComprobante, cmbRedondeo,
+        for (Node control : List.<Node>of(chkVentaExigeCaja, cmbFormaPago, cmbComprobante, cmbRedondeo, chkBalanza, boxBalanza,
                 chkStockNegativo, cmbUnidadMedida, cmbFormatoTicket, chkImprimirLogo, cmbImpresora,
                 btnActualizarImpresoras)) {
             control.setDisable(!puedeEditar);
@@ -216,7 +266,29 @@ public class ConfiguracionSistemaController extends AbstractController {
         chkImprimirLogo.setSelected(!Boolean.FALSE.equals(configuracion.getImprimirLogo()));
         txtPie.setText(Objects.toString(configuracion.getPieComprobante(), ""));
 
+        chkBalanza.setSelected(configuracion.getBalanzaPrefijo() != null);
+        cmbBalanzaPrefijo.setValue(Objects.requireNonNullElse(
+                configuracion.getBalanzaPrefijo(), FormatoEtiquetaBalanza.PREFIJO_MIN));
+        cmbBalanzaPosicion.setValue(configuracion.getBalanzaCodigoPosicion());
+        cmbBalanzaCodigoDigitos.setValue(configuracion.getBalanzaCodigoDigitos());
+        cmbBalanzaValorDigitos.setValue(configuracion.getBalanzaValorDigitos());
+        cmbBalanzaContenido.setValue(configuracion.getBalanzaContenido());
+
         errores.limpiar();
+    }
+
+    /** Explica el formato elegido con los trece dígitos de una etiqueta, o por qué no es posible. */
+    private void mostrarFormatoBalanza() {
+
+        mostrar(boxBalanza, chkBalanza.isSelected());
+
+        Optional<FormatoEtiquetaBalanza> formato = FormatoEtiquetaBalanza.de(formulario());
+        String error = formato.map(FormatoEtiquetaBalanza::error).orElse(null);
+
+        mostrar(lblErrorBalanza, error != null);
+        lblErrorBalanza.setText(Objects.toString(error, ""));
+        mostrar(lblBalanzaFormato, formato.isPresent() && error == null);
+        lblBalanzaFormato.setText(formato.isPresent() && error == null ? formato.get().ejemplo() : "");
     }
 
     /** Lo que muestra el formulario, todavía sin guardar. */
@@ -232,6 +304,11 @@ public class ConfiguracionSistemaController extends AbstractController {
                 .formatoTicket(cmbFormatoTicket.getValue())
                 .imprimirLogo(chkImprimirLogo.isSelected())
                 .pieComprobante(txtPie.getText())
+                .balanzaPrefijo(chkBalanza.isSelected() ? cmbBalanzaPrefijo.getValue() : null)
+                .balanzaCodigoPosicion(cmbBalanzaPosicion.getValue())
+                .balanzaCodigoDigitos(cmbBalanzaCodigoDigitos.getValue())
+                .balanzaValorDigitos(cmbBalanzaValorDigitos.getValue())
+                .balanzaContenido(cmbBalanzaContenido.getValue())
                 .build();
     }
 

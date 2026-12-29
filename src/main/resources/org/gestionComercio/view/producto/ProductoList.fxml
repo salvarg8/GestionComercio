@@ -40,6 +40,9 @@
                        promptText="Buscar por nombre, código o código de barras..."
                        prefWidth="340"/>
 
+            <Button fx:id="btnImportar" styleClass="btn-secondary"
+                    text="Importar"/>
+
             <Button fx:id="btnNuevo" styleClass="btn-primary"
                     text="Nuevo"/>
 

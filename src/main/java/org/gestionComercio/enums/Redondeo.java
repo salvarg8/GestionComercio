@@ -6,7 +6,7 @@ import java.math.RoundingMode;
 /**
  * Múltiplo al que se redondean los importes: el total de las ventas (siempre
  * hacia abajo, la diferencia se descuenta) y los precios de la actualización
- * masiva (al más cercano).
+ * masiva y de las listas de precios (al más cercano).
  */
 public enum Redondeo implements Descriptible {
 
@@ -51,6 +51,18 @@ public enum Redondeo implements Descriptible {
         }
 
         return redondeado;
+    }
+
+    /**
+     * Redondeo de un precio calculado por una lista de precios: al múltiplo más
+     * cercano, salvo que el precio sea menor que el múltiplo (se multiplicaría
+     * o quedaría en cero); en ese caso no se redondea. Ej.: a los 100 pesos,
+     * 1.275 → 1.300, pero 60 → 60.
+     */
+    public BigDecimal precioDeLista(BigDecimal precio) {
+        return multiplo != null && precio.compareTo(multiplo) < 0
+                ? precio.setScale(2, RoundingMode.HALF_UP)
+                : alMasCercano(precio);
     }
 
     /**

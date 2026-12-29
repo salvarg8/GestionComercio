@@ -47,6 +47,10 @@ public final class LicenciasDePrueba {
         return ClaveLicencia.firmar(licencia, PAR.getPrivate());
     }
 
+    public static String codigoSoporte(String solicitud, String usuario) {
+        return CodigoSoporte.firmar(solicitud, usuario, PAR.getPrivate());
+    }
+
     private static KeyPair generar() {
         try {
             return KeyPairGenerator.getInstance("Ed25519").generateKeyPair();

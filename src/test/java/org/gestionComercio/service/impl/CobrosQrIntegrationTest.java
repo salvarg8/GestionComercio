@@ -47,7 +47,13 @@ import org.gestionComercio.mercadopago.VerificadorMercadoPago;
 import org.gestionComercio.mercadopago.VerificadorMercadoPagoSimulado;
 import org.gestionComercio.dto.mercadopago.PruebaConexionMercadoPago;
 import org.gestionComercio.dto.mercadopago.PruebaConexionMercadoPago.Resultado;
+import org.gestionComercio.entity.DetallePresupuesto;
+import org.gestionComercio.entity.Presupuesto;
+import org.gestionComercio.entity.Promocion;
 import org.gestionComercio.enums.AmbienteMercadoPago;
+import org.gestionComercio.enums.EstadoRegistro;
+import org.gestionComercio.enums.TipoPromocion;
+import org.gestionComercio.precio.PreciosVigentes;
 import org.gestionComercio.repository.CobroQrRepository;
 import org.gestionComercio.repository.EmpresaRepository;
 import org.gestionComercio.security.SesionUsuario;
@@ -111,6 +117,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         AlmacenClaveTokenEnMemoria.class,
         AlmacenCajaMercadoPagoEnMemoria.class,
         VentaValidator.class,
+        PreciosVigentes.class,
         ConfiguracionServiceImpl.class,
         ConfiguracionMapperImpl.class,
         ControlEfectivoCaja.class,
@@ -276,6 +283,32 @@ class CobrosQrIntegrationTest {
                 .detalles(new java.util.ArrayList<>(List.of(DetalleVentaDto.builder()
                         .productoId(productoId).cantidad(new BigDecimal(cantidad)).build())))
                 .build();
+    }
+
+    @Test
+    @DisplayName("Al cobrar un presupuesto con QR se piden sus precios y queda guardado en el cobro")
+    void cobrarPresupuesto() {
+        Long productoId = crearProducto("1000");
+        Long presupuestoId = transaccion.execute(status -> {
+            Presupuesto presupuesto = Presupuesto.builder()
+                    .fecha(LocalDateTime.now()).validoHasta(LocalDate.now()).usuario(entityManager.merge(usuario))
+                    .subtotal(new BigDecimal("1600.00")).descuento(BigDecimal.ZERO).total(new BigDecimal("1600.00"))
+                    .build();
+            presupuesto.getDetalles().add(DetallePresupuesto.builder()
+                    .presupuesto(presupuesto).producto(entityManager.find(Producto.class, productoId))
+                    .cantidad(new BigDecimal("2")).precioUnitario(new BigDecimal("800.00"))
+                    .subtotal(new BigDecimal("1600.00")).build());
+            entityManager.persist(presupuesto);
+            return presupuesto.getId();
+        });
+        VentaDto venta = venta(productoId, "2", null);
+        venta.setPresupuestoId(presupuestoId);
+
+        CobroQrDto cobro = cobros.iniciar(venta);
+
+        assertThat(cobro.getImporte()).isEqualByComparingTo("1600");
+        assertThat(jdbc.queryForObject("select presupuesto_id from cobros_qr where id = ?", Long.class,
+                cobro.getId())).isEqualTo(presupuestoId);
     }
 
     private CobroQrDto cobroEsperandoPago() {
@@ -610,6 +643,31 @@ class CobrosQrIntegrationTest {
         assertThat(cobro.getUsuarioId()).isEqualTo(usuario.getId());
         assertThat(cobro.getVentaId()).isNull();
         assertThat(cobro.getVencimiento()).isAfter(LocalDateTime.now());
+    }
+
+    @Test
+    @DisplayName("la promoción queda fija en el cobro aunque después se dé de baja")
+    void promocionFija() {
+        Long productoId = crearProducto("1000");
+        Promocion promocion = transaccion.execute(status -> {
+            Promocion p = Promocion.builder()
+                    .nombre("Promo").tipo(TipoPromocion.PORCENTAJE).porcentaje(new BigDecimal("50"))
+                    .producto(entityManager.find(Producto.class, productoId)).desde(LocalDate.now()).build();
+            entityManager.persist(p);
+            return p;
+        });
+
+        CobroQrDto cobro = cobros.iniciar(venta(productoId, "3", null));
+        transaccion.executeWithoutResult(status ->
+                entityManager.merge(promocion).setEstadoRegistro(EstadoRegistro.INACTIVO));
+
+        CobroQrDto leido = cobros.obtener(cobro.getId());
+
+        assertThat(leido.getImporte()).isEqualByComparingTo("1500.00");
+        assertThat(leido.getDetalles()).singleElement().satisfies(renglon -> {
+            assertThat(renglon.getPromocion()).isEqualTo("Promo");
+            assertThat(renglon.getDescuentoPromocion()).isEqualByComparingTo("1500.00");
+        });
     }
 
     @Test

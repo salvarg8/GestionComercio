@@ -13,12 +13,14 @@ import java.util.List;
  *                        (null = {@link CodigoFaltante#GENERAR_EAN13})
  * @param posicionInicial en hoja A4, la primera posición libre de la primera hoja, desde 1 y por
  *                        filas, para aprovechar una hoja ya empezada; en rollo térmico se ignora
+ * @param listaPrecioId   lista de la que sale el precio impreso; null = el precio de venta
  */
 public record SolicitudEtiquetas(
         Long formatoId,
         List<Item> items,
         CodigoFaltante codigoFaltante,
-        int posicionInicial) {
+        int posicionInicial,
+        Long listaPrecioId) {
 
     /** Etiquetas de un mismo producto en un pedido. */
     public static final int COPIAS_MAX = 500;
@@ -28,6 +30,11 @@ public record SolicitudEtiquetas(
 
     /** @param cantidad etiquetas de ese producto */
     public record Item(Long productoId, int cantidad) {
+    }
+
+    /** Con el precio de venta. */
+    public SolicitudEtiquetas(Long formatoId, List<Item> items, CodigoFaltante codigoFaltante, int posicionInicial) {
+        this(formatoId, items, codigoFaltante, posicionInicial, null);
     }
 
     public SolicitudEtiquetas {

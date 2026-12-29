@@ -5,10 +5,13 @@ import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.dto.producto.ProductoDto;
 import org.gestionComercio.dto.venta.AutorizacionCredito;
 import org.gestionComercio.dto.venta.DetalleVentaDto;
+import org.gestionComercio.dto.venta.EtiquetaBalanzaDto;
 import org.gestionComercio.dto.venta.ResumenVentas;
 import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.dto.venta.VentasPorCaja;
 import org.gestionComercio.enums.EstadoVenta;
+import org.gestionComercio.precio.PreciosLista;
+import org.gestionComercio.promocion.ReglaPromocion;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -204,8 +207,35 @@ public interface VentaService {
      */
     Optional<ProductoDto> buscarProductoPorCodigo(String codigo);
 
+    /**
+     * Interpreta un código impreso por la balanza, según el formato de la
+     * configuración.
+     *
+     * @return vacío si no es una etiqueta de balanza (o no se usan)
+     * @throws org.gestionComercio.exception.BusinessException si es una etiqueta pero está mal leída, su código
+     *         no es de ningún producto activo o su valor no sirve para ese producto
+     */
+    Optional<EtiquetaBalanzaDto> leerEtiquetaBalanza(String codigo);
+
     /** Clientes activos, ordenados por apellido y nombre. */
     List<ClienteDto> listarClientes();
+
+    /** Las promociones que valen hoy, para mostrarlas mientras se carga la venta. */
+    List<ReglaPromocion> promocionesVigentes();
+
+    /**
+     * Los precios que le corresponden al cliente: los de su lista o, si no
+     * tiene (o con null, consumidor final), el precio de venta. Requiere VENTA_CREAR.
+     */
+    PreciosLista preciosDelCliente(Long clienteId);
+
+    /**
+     * Los precios para vender un presupuesto: los que se ofrecieron en él, si no
+     * venció, y los del cliente para lo demás. Requiere VENTA_CREAR.
+     *
+     * @param clienteId null para consumidor final
+     */
+    PreciosLista preciosDelPresupuesto(Long clienteId, Long presupuestoId);
 
     /**
      * Controla el stock actual de los renglones sin registrar nada (los

@@ -13,7 +13,9 @@ public enum TipoMovimientoCuentaCorriente implements Descriptible {
     PAGO("Pago", -1),
     ANULACION_VENTA("Anulación de venta", -1),
     ANULACION_PAGO("Anulación de pago", 1),
-    RECARGO("Recargo", 1);
+    RECARGO("Recargo", 1),
+    /** Parte de una venta que el cliente devolvió. */
+    DEVOLUCION_VENTA("Devolución de venta", -1);
 
     private final String descripcion;
 
@@ -45,20 +47,20 @@ public enum TipoMovimientoCuentaCorriente implements Descriptible {
         return this == ANULACION_VENTA || this == ANULACION_PAGO;
     }
 
-    /** @return true si el movimiento corresponde a una venta (el de la venta o su anulación). */
+    /** @return true si el movimiento corresponde a una venta (el de la venta, su anulación o una devolución). */
     public boolean esDeVenta() {
-        return this == VENTA || this == ANULACION_VENTA;
+        return this == VENTA || this == ANULACION_VENTA || this == DEVOLUCION_VENTA;
     }
 
     /**
      * El tipo del movimiento que anula a uno de este tipo; null si no se
-     * puede anular (las anulaciones y los recargos).
+     * puede anular (las anulaciones, los recargos y las devoluciones).
      */
     public TipoMovimientoCuentaCorriente anulacion() {
         return switch (this) {
             case VENTA -> ANULACION_VENTA;
             case PAGO -> ANULACION_PAGO;
-            case ANULACION_VENTA, ANULACION_PAGO, RECARGO -> null;
+            case ANULACION_VENTA, ANULACION_PAGO, RECARGO, DEVOLUCION_VENTA -> null;
         };
     }
 

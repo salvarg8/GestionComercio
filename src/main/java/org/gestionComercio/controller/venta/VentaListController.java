@@ -23,10 +23,12 @@ import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.enums.EstadoVenta;
 import org.gestionComercio.enums.PermisoCodigo;
 import org.gestionComercio.exception.BusinessException;
+import org.gestionComercio.exception.ErroresInesperados;
 import org.gestionComercio.navigation.AppView;
 import org.gestionComercio.navigation.Navigator;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.CobroQrService;
+import org.gestionComercio.service.DevolucionService;
 import org.gestionComercio.service.FacturacionElectronicaService;
 import org.gestionComercio.service.VentaService;
 import org.gestionComercio.util.DateUtils;
@@ -64,6 +66,9 @@ public class VentaListController extends AbstractController {
 
     @FXML
     private Button btnCobrosQr;
+
+    @FXML
+    private Button btnPresupuestos;
 
     @FXML
     private Button btnNuevaVenta;
@@ -105,7 +110,7 @@ public class VentaListController extends AbstractController {
     private TableColumn<VentaDto, String> colTotal;
 
     @FXML
-    private TableColumn<VentaDto, EstadoVenta> colEstado;
+    private TableColumn<VentaDto, VentaDto> colEstado;
 
     @FXML
     private TableColumn<VentaDto, VentaDto> colFactura;
@@ -129,6 +134,7 @@ public class VentaListController extends AbstractController {
     private final FacturacionElectronicaService facturacion;
     private final AutorizacionComprobantes autorizacion;
     private final CobroQrService cobroQrService;
+    private final DevolucionService devolucionService;
 
     /** Ventas del período y estado elegidos, antes de filtrar por cliente. */
     private List<VentaDto> consultadas = List.of();
@@ -149,6 +155,10 @@ public class VentaListController extends AbstractController {
         btnNuevaVenta.setVisible(puedeVender);
         btnNuevaVenta.setManaged(puedeVender);
 
+        boolean vePresupuestos = navigator.puedeAcceder(AppView.PRESUPUESTO_LIST);
+        btnPresupuestos.setVisible(vePresupuestos);
+        btnPresupuestos.setManaged(vePresupuestos);
+
         actualizandoFiltros = true;
         dpDesde.setValue(LocalDate.now());
         dpHasta.setValue(LocalDate.now());
@@ -166,6 +176,7 @@ public class VentaListController extends AbstractController {
         txtCliente.textProperty().addListener((obs, o, n) -> filtrarPorCliente());
         btnLimpiar.setOnAction(e -> limpiarFiltros());
         btnNuevaVenta.setOnAction(e -> navigator.navigate(AppView.PUNTO_VENTA));
+        btnPresupuestos.setOnAction(e -> navigator.navigate(AppView.PRESUPUESTO_LIST));
         btnPendientesCae.setOnAction(e -> navigator.navigate(AppView.FACTURACION_PENDIENTES));
         btnCobrosQr.setOnAction(e -> navigator.navigate(AppView.COBROS_QR));
     }
@@ -199,16 +210,16 @@ public class VentaListController extends AbstractController {
         colCliente.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getClienteNombre()));
         colVendedor.setCellValueFactory(c -> new SimpleStringProperty(
                 VentaFormato.usuario(c.getValue().getUsuarioNombreCompleto(), c.getValue().getUsuarioNombre())));
-        colFormaPago.setCellValueFactory(c -> new SimpleStringProperty(Objects.toString(c.getValue().getFormaPago(), "")));
+        colFormaPago.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getFormaPagoDescripcion()));
         colTotal.setCellValueFactory(c -> new SimpleStringProperty(VentaFormato.importe(c.getValue().getTotal())));
 
-        colEstado.setCellValueFactory(c -> new SimpleObjectProperty<>(c.getValue().getEstadoVenta()));
+        colEstado.setCellValueFactory(c -> new SimpleObjectProperty<>(c.getValue()));
         colEstado.setCellFactory(column -> new TableCell<>() {
 
             @Override
-            protected void updateItem(EstadoVenta estado, boolean empty) {
-                super.updateItem(estado, empty);
-                setGraphic(empty || estado == null ? null : VentaFormato.badgeEstado(estado));
+            protected void updateItem(VentaDto venta, boolean empty) {
+                super.updateItem(venta, empty);
+                setGraphic(empty || venta == null ? null : VentaFormato.badgeEstado(venta));
             }
         });
 
@@ -251,7 +262,8 @@ public class VentaListController extends AbstractController {
 
         if (sesionUsuario.tienePermiso(PermisoCodigo.VENTA_ANULAR)) {
             acciones.add(new Accion<>(FontAwesomeSolid.BAN, "Anular", "btn-icon-delete",
-                    venta -> VentaFormato.anulable(venta.getEstadoVenta()), this::anular));
+                    venta -> VentaFormato.anulable(venta.getEstadoVenta()) && !venta.tieneDevoluciones(),
+                    this::anular));
         }
 
         if (sesionUsuario.tienePermiso(PermisoCodigo.FACTURACION_REINTENTAR)) {
@@ -281,8 +293,24 @@ public class VentaListController extends AbstractController {
         boolean puedeReembolsar = sesionUsuario.tienePermiso(PermisoCodigo.VENTA_ANULAR)
                 || sesionUsuario.tienePermiso(PermisoCodigo.COBRO_QR_RESOLVER);
 
-        execute(() -> new VentaDetalleDialog(ventaService.obtener(venta.getId()),
-                puedeReembolsar ? cobroQrService::reembolsar : null, this::cargar).mostrar());
+        boolean puedeDevolver = sesionUsuario.tienePermiso(PermisoCodigo.VENTA_DEVOLVER);
+
+        execute(() -> {
+            VentaDto completa = ventaService.obtener(venta.getId());
+
+            new VentaDetalleDialog(completa,
+                    puedeReembolsar ? cobroQrService::reembolsar : null, this::cargar,
+                    puedeDevolver && VentaFormato.anulable(completa.getEstadoVenta())
+                            && FormularioDevolucion.quedaAlgo(completa) ? () -> devolver(completa) : null,
+                    puedeDevolver || sesionUsuario.tienePermiso(PermisoCodigo.COBRO_QR_RESOLVER)
+                            ? devolucionService::reembolsar : null).mostrar();
+        });
+    }
+
+    private void devolver(VentaDto venta) {
+        new FlujoDevolucion(devolucionService, autorizacion, this::cargar,
+                credito -> navigator.navigate(AppView.PUNTO_VENTA, AperturaPuntoVenta.conCredito(credito)))
+                .iniciar(venta, navigator.puedeAcceder(AppView.PUNTO_VENTA));
     }
 
     /** Imprime o reimprime el comprobante; si la venta está anulada sale marcado como ANULADA. */
@@ -391,6 +419,7 @@ public class VentaListController extends AbstractController {
             try {
                 sinResolver = cobroQrService.listarSinResolver().size();
             } catch (RuntimeException e) {
+                ErroresInesperados.registrar("consultar los cobros con QR sin resolver", e);
                 sinResolver = 0;
             }
         }
@@ -409,6 +438,7 @@ public class VentaListController extends AbstractController {
             try {
                 pendientes = facturacion.listarSinAutorizar().size();
             } catch (RuntimeException e) {
+                ErroresInesperados.registrar("consultar los comprobantes sin CAE", e);
                 pendientes = 0;
             }
         }
@@ -436,10 +466,10 @@ public class VentaListController extends AbstractController {
 
         lblCantidad.setText("Total: " + ventas.size() + (ventas.size() == 1 ? " venta" : " ventas"));
 
-        // Las ventas anuladas o canceladas no suman al importe vendido.
+        // Las ventas anuladas o canceladas no suman al importe vendido, ni lo que se devolvió de las demás.
         BigDecimal importe = ventas.stream()
                 .filter(v -> VentaFormato.sumaAlImporte(v.getEstadoVenta()))
-                .map(VentaDto::getTotal)
+                .map(VentaDto::getTotalNeto)
                 .filter(Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 

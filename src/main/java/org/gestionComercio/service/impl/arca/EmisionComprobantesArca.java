@@ -2,9 +2,11 @@ package org.gestionComercio.service.impl.arca;
 
 import lombok.RequiredArgsConstructor;
 import org.gestionComercio.arca.ArcaProperties;
+import org.gestionComercio.arca.ImportesArca;
 import org.gestionComercio.arca.ReglasFacturacion;
 import org.gestionComercio.entity.Cliente;
 import org.gestionComercio.entity.ComprobanteArca;
+import org.gestionComercio.entity.Devolucion;
 import org.gestionComercio.entity.IvaComprobanteArca;
 import org.gestionComercio.entity.Venta;
 import org.gestionComercio.enums.CondicionIVA;
@@ -16,6 +18,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -30,6 +33,9 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Transactional(propagation = Propagation.MANDATORY)
 public class EmisionComprobantesArca {
+
+    /** Diferencia por redondeo que se admite entre la factura y su nota de crédito. */
+    private static final BigDecimal TOLERANCIA = new BigDecimal("0.05");
 
     private final ConfiguracionArcaVigente configuracion;
     private final ComprobanteArcaRepository repository;
@@ -103,6 +109,80 @@ public class EmisionComprobantesArca {
             }
 
             default -> throw new IllegalStateException("Estado desconocido: " + factura.getEstado());
+        }
+    }
+
+    /**
+     * Si la venta está facturada, deja pendiente de CAE la nota de crédito por
+     * lo que se devuelve, asociada a la factura original.
+     *
+     * @return null si la venta no es una factura o no se devuelve ningún importe
+     * @throws BusinessException si la factura todavía no está autorizada, o si no
+     *         se puede armar una nota de crédito que corresponda con ella
+     */
+    public ComprobanteArca registrarDevolucion(Devolucion devolucion) {
+
+        Venta venta = devolucion.getVenta();
+        ComprobanteArca factura = venta.getFacturaArca();
+
+        if (factura == null) {
+            return null;
+        }
+
+        if (factura.getEstado() != EstadoComprobanteArca.AUTORIZADO) {
+            throw new BusinessException("La factura de la venta no está autorizada por ARCA: no se puede hacer la "
+                    + "nota de crédito de la devolución. Reintente la autorización o, si no corresponde, anule la "
+                    + "venta.");
+        }
+
+        if (devolucion.getImporte().signum() == 0) {
+            return null;
+        }
+
+        TipoComprobante tipo = factura.getTipoComprobante().notaDeCredito();
+
+        ImportesArca.Importes importes = ImportesArca.calcular(tipo,
+                devolucion.getDetalles().stream()
+                        .map(d -> new ImportesArca.Renglon(
+                                d.getDetalleVenta().getProducto().getAlicuotaIVA(), d.getSubtotal()))
+                        .toList(),
+                devolucion.getSubtotal().subtract(devolucion.getImporte()));
+
+        verificarAlicuotas(factura, importes);
+
+        ComprobanteArca nota = notaDeCredito(factura);
+        nota.setDevolucion(devolucion);
+        nota.setImporteTotal(importes.total());
+        nota.setImporteNeto(importes.neto());
+        nota.setImporteIva(importes.iva());
+        nota.setImporteExento(importes.exento());
+        nota.setAlicuotas(importes.alicuotas().stream()
+                .map(a -> new IvaComprobanteArca(a.id(), a.baseImponible(), a.importe()))
+                .collect(Collectors.toCollection(ArrayList::new)));
+
+        nota = repository.save(nota);
+        venta.getComprobantesArca().add(nota);
+
+        return nota;
+    }
+
+    /**
+     * La factura guarda el IVA por alícuota y no por producto: si a un producto
+     * se le cambió la alícuota después de facturarlo, la nota de crédito
+     * saldría con una que la factura no tiene.
+     */
+    private static void verificarAlicuotas(ComprobanteArca factura, ImportesArca.Importes importes) {
+
+        boolean corresponden = importes.alicuotas().stream().allMatch(a -> factura.getAlicuotas().stream()
+                .anyMatch(f -> f.getAlicuotaArca().equals(a.id())
+                        && f.getBaseImponible().add(TOLERANCIA).compareTo(a.baseImponible()) >= 0))
+                && (importes.exento().signum() == 0 || factura.getImporteExento() != null
+                        && factura.getImporteExento().add(TOLERANCIA).compareTo(importes.exento()) >= 0);
+
+        if (!corresponden) {
+            throw new BusinessException("El IVA de los productos devueltos no coincide con el de la factura: "
+                    + "probablemente se cambió la alícuota de alguno después de la venta. Corrija la alícuota del "
+                    + "producto mientras registra la devolución, o anule la venta completa.");
         }
     }
 

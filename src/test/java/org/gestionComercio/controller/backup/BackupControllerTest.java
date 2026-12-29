@@ -3,16 +3,20 @@ package org.gestionComercio.controller.backup;
 import javafx.application.Platform;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Node;
+import javafx.scene.control.Label;
+import org.gestionComercio.dto.backup.EstadoCopiaExterna;
 import org.gestionComercio.entity.Usuario;
 import org.gestionComercio.enums.PermisoCodigo;
 import org.gestionComercio.navigation.AppView;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.BackupService;
+import org.gestionComercio.service.CopiaExternaService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
+import java.time.LocalDateTime;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -66,7 +70,27 @@ class BackupControllerTest {
         assertThat(visible(vista, "panelRestaurar")).isTrue();
     }
 
+    @Test
+    @DisplayName("la copia externa se configura sólo en la PC servidor; el estado se ve en todas")
+    void copiaExterna() throws Exception {
+        EnumSet<PermisoCodigo> permisos = EnumSet.of(PermisoCodigo.BACKUP_CREAR);
+
+        Map<String, Object> servidor = cargar(permisos, true);
+        Map<String, Object> otraPc = cargar(permisos, false);
+
+        assertThat(visible(servidor, "panelConfigurarExterna")).isTrue();
+        assertThat(visible(otraPc, "panelConfigurarExterna")).isFalse();
+        assertThat(visible(otraPc, "lblErrorExterna")).isTrue();
+        assertThat(((Label) otraPc.get("lblExterna")).getText()).contains("27/12/2026 20:15");
+        assertThat(visible(cargar(EnumSet.of(PermisoCodigo.BACKUP_RESTAURAR), true), "panelConfigurarExterna"))
+                .isFalse();
+    }
+
     private static Map<String, Object> cargar(EnumSet<PermisoCodigo> permisos) throws Exception {
+        return cargar(permisos, false);
+    }
+
+    private static Map<String, Object> cargar(EnumSet<PermisoCodigo> permisos, boolean servidor) throws Exception {
 
         SesionUsuario sesion = new SesionUsuario();
         sesion.iniciarSesion(Usuario.builder().usuario("u").build(), permisos);
@@ -74,6 +98,11 @@ class BackupControllerTest {
         BackupService servicio = mock(BackupService.class);
         when(servicio.getCarpetaAutomatica()).thenReturn(Path.of("data", "backups").toAbsolutePath());
         when(servicio.getRetencion()).thenReturn(14);
+        when(servicio.isAutomaticoHabilitado()).thenReturn(servidor);
+        CopiaExternaService externa = mock(CopiaExternaService.class);
+        LocalDateTime ultima = LocalDateTime.of(2026, 12, 27, 20, 15);
+        when(externa.obtener()).thenReturn(new EstadoCopiaExterna("E:\\copias", 30, ultima, ultima,
+                "la carpeta no está disponible", ultima));
         when(servicio.listarBackupsAutomaticos()).thenReturn(List.of());
 
         CompletableFuture<Map<String, Object>> vista = new CompletableFuture<>();
@@ -81,7 +110,7 @@ class BackupControllerTest {
         Platform.runLater(() -> {
             try {
                 FXMLLoader loader = new FXMLLoader(BackupControllerTest.class.getResource(AppView.BACKUP.getFxml()));
-                loader.setControllerFactory(tipo -> new BackupController(servicio, sesion));
+                loader.setControllerFactory(tipo -> new BackupController(servicio, externa, sesion));
                 loader.load();
                 vista.complete(loader.getNamespace());
             } catch (Exception ex) {

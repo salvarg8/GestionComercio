@@ -22,6 +22,7 @@ import org.gestionComercio.enums.AlicuotaIVA;
 import org.hibernate.annotations.ColumnDefault;
 import org.gestionComercio.enums.UnidadMedida;
 import org.gestionComercio.util.CantidadUtils;
+import org.hibernate.Hibernate;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -60,6 +61,9 @@ public class Producto extends BaseEntity {
 
     @Column(name = "codigo_barras", length = 20)
     private String codigoBarras;
+
+    /** Código (PLU) con el que la balanza lo imprime en sus etiquetas; único entre los activos. */
+    private Integer codigoBalanza;
 
     @Column(nullable = false, precision = 12, scale = 2)
     @Builder.Default
@@ -168,7 +172,8 @@ public class Producto extends BaseEntity {
 
         Objects.requireNonNull(movimiento, "El movimiento es obligatorio.");
 
-        if (movimiento.getProducto() != this) {
+        // Si la transacción ya tenía el producto sin cargar, el movimiento tiene su proxy.
+        if (Hibernate.unproxy(movimiento.getProducto()) != this) {
             throw new IllegalStateException("El movimiento corresponde a otro producto.");
         }
 

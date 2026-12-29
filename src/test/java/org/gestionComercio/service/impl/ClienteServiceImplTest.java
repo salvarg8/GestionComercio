@@ -2,6 +2,7 @@ package org.gestionComercio.service.impl;
 
 import org.gestionComercio.dto.cliente.ClienteDto;
 import org.gestionComercio.entity.Cliente;
+import org.gestionComercio.entity.ListaPrecio;
 import org.gestionComercio.entity.Usuario;
 import org.gestionComercio.enums.CondicionIVA;
 import org.gestionComercio.enums.EstadoRegistro;
@@ -13,6 +14,7 @@ import org.gestionComercio.exception.EntityNotFoundException;
 import org.gestionComercio.exception.ValidationException;
 import org.gestionComercio.mapper.ClienteMapper;
 import org.gestionComercio.repository.ClienteRepository;
+import org.gestionComercio.repository.ListaPrecioRepository;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.validation.ClienteValidator;
 import org.gestionComercio.validation.ValidationResult;
@@ -28,6 +30,8 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -47,6 +51,9 @@ class ClienteServiceImplTest {
     private ClienteRepository clienteRepository;
 
     @Mock
+    private ListaPrecioRepository listaPrecioRepository;
+
+    @Mock
     private ClienteMapper clienteMapper;
 
     @Mock
@@ -62,9 +69,36 @@ class ClienteServiceImplTest {
         loguearCon(EnumSet.allOf(PermisoCodigo.class));
 
         clienteService = new ClienteServiceImpl(
-                clienteRepository, clienteMapper, clienteValidator, sesionUsuario);
+                clienteRepository, listaPrecioRepository, clienteMapper, clienteValidator, sesionUsuario);
 
         lenient().when(clienteValidator.validate(any())).thenReturn(new ValidationResult());
+    }
+
+    @Test
+    @DisplayName("Cambiar la lista de precios exige su permiso; dejar la que tenía, no")
+    void listaDePrecios() {
+        ListaPrecio lista = ListaPrecio.builder().nombre("Mayorista").build();
+        lista.setId(5L);
+        Cliente cliente = cliente(1L, "Juan");
+        when(clienteRepository.findByIdAndEstadoRegistro(1L, EstadoRegistro.ACTIVO)).thenReturn(Optional.of(cliente));
+        when(listaPrecioRepository.findByIdAndEstadoRegistro(5L, EstadoRegistro.ACTIVO))
+                .thenReturn(Optional.of(lista));
+        ClienteDto dto = dtoValido();
+        dto.setId(1L);
+        dto.setListaPrecioId(5L);
+
+        clienteService.update(dto);
+        assertThat(cliente.getListaPrecio()).isSameAs(lista);
+
+        loguearCon(EnumSet.of(PermisoCodigo.CLIENTE_EDITAR));
+        clienteService.update(dto);
+        dto.setListaPrecioId(null);
+        assertThatThrownBy(() -> clienteService.update(dto)).isInstanceOf(AuthorizationException.class);
+        assertThat(cliente.getListaPrecio()).isSameAs(lista);
+
+        loguearCon(EnumSet.allOf(PermisoCodigo.class));
+        clienteService.update(dto);
+        assertThat(cliente.getListaPrecio()).isNull();
     }
 
     private void loguearCon(EnumSet<PermisoCodigo> permisos) {

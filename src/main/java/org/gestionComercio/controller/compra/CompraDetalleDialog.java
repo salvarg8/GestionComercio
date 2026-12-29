@@ -54,7 +54,9 @@ class CompraDetalleDialog {
         grid.addRow(0, new Label("Proveedor:"), new Label(Objects.toString(compra.getProveedorNombre(), "")),
                 new Label("Factura:"), new Label(CompraFormato.factura(compra.getNumeroFactura())));
         grid.addRow(1, new Label("Fecha:"), new Label(DateUtils.format(compra.getFecha())),
-                new Label("Forma de pago:"), new Label(Objects.toString(compra.getFormaPago(), "")));
+                new Label("Forma de pago:"), new Label(Objects.toString(compra.getFormaPago(), "")
+                        + (compra.getFechaVencimiento() == null ? ""
+                                : " (vence el " + DateUtils.format(compra.getFechaVencimiento()) + ")")));
         grid.addRow(2, new Label("Registró:"),
                 new Label(CompraFormato.usuario(compra.getUsuarioNombreCompleto(), compra.getUsuarioNombre())),
                 new Label("Estado:"), CompraFormato.badgeEstado(compra.getEstadoCompra()));

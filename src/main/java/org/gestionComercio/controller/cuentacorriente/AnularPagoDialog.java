@@ -15,6 +15,7 @@ import javafx.scene.layout.GridPane;
 import javafx.scene.layout.VBox;
 import org.gestionComercio.dto.cuentacorriente.MovimientoCuentaCorrienteDto;
 import org.gestionComercio.exception.BusinessException;
+import org.gestionComercio.exception.ErroresInesperados;
 import org.gestionComercio.exception.ValidationException;
 import org.gestionComercio.service.CuentaCorrienteService;
 import org.gestionComercio.util.DateUtils;
@@ -141,6 +142,7 @@ class AnularPagoDialog {
 
         } catch (Exception ex) {
 
+            ErroresInesperados.registrar("anular el pago", ex);
             lblError.setText("No se pudo anular el pago. Si el problema persiste, comuníquese con soporte.");
             return false;
         }

@@ -16,11 +16,14 @@ import org.mapstruct.ReportingPolicy;
 public interface ClienteMapper extends BaseMapper<ClienteDto, Cliente> {
 
     @Override
+    @Mapping(target = "listaPrecioId", source = "listaPrecio.id")
+    @Mapping(target = "listaPrecioNombre", source = "listaPrecio.nombre")
     ClienteDto toDto(Cliente entity);
 
     @Override
     @Mapping(target = "estadoRegistro", ignore = true)
     @Mapping(target = "ventas", ignore = true)
+    @Mapping(target = "listaPrecio", ignore = true)
     Cliente toEntity(ClienteDto dto);
 
     /*
@@ -34,6 +37,7 @@ public interface ClienteMapper extends BaseMapper<ClienteDto, Cliente> {
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "estadoRegistro", ignore = true)
     @Mapping(target = "ventas", ignore = true)
+    @Mapping(target = "listaPrecio", ignore = true)
     void updateEntity(
             ClienteDto dto,
             @MappingTarget Cliente entity

@@ -48,7 +48,7 @@ class AutorizadorEncargado {
             throw new BusinessException("Para " + accion + " ingrese el usuario y la contraseña del encargado.");
         }
 
-        Usuario encargado = authenticationService.authenticate(usuario.trim(), password);
+        Usuario encargado = authenticationService.authenticateEncargado(usuario.trim(), password);
 
         boolean puede = encargado.getEstadoRegistro() == EstadoRegistro.ACTIVO
                 && encargado.getRol() != null

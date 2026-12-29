@@ -21,8 +21,8 @@ mvn javafx:run            # compila y abre la aplicación
 ```
 
 En el primer arranque se crean las tablas y los datos iniciales. Ingresar con
-el usuario **`admin`** y la contraseña **`admin123`**, y cambiarla desde
-el perfil (Cambiar contraseña).
+el usuario **`admin`** y la contraseña **`admin123`**: el sistema pide elegir
+una nueva antes de entrar.
 
 ## Compilar
 
@@ -621,6 +621,21 @@ java -cp target/classes scripts/licencias/GenerarLicencia.java emitir \
 # Verificar un archivo con la clave pública de la aplicación
 java -cp target/classes scripts/licencias/GenerarLicencia.java ver licencia_don_jose.lic
 ```
+
+### Recuperar la contraseña de un administrador (herramienta interna)
+
+Si el único administrador olvidó la contraseña y no tiene email o internet, en
+el login usa **¿Olvidó su contraseña? > Pedir ayuda a soporte** y pasa el número
+de solicitud. **Después de confirmar quién lo pide**, se le envía el código que
+devuelve:
+
+```bash
+java -cp target/classes scripts/licencias/CodigoRecuperacion.java \
+     <ruta>/licencias-privada.key K7QX-M2PD-9RTA admin
+```
+
+Sirve una sola vez, sólo para ese usuario y esa solicitud, dentro de las 48
+horas. Se firma con la misma clave privada que las licencias.
 
 La **clave privada** (`licencias-privada.key`) no se versiona ni se distribuye
 (`*.key` y `*.lic` están en `.gitignore`). Hay que guardarla con copia de

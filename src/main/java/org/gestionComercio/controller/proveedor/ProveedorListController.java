@@ -185,6 +185,12 @@ public class ProveedorListController extends AbstractController {
 
         List<Accion<ProveedorDto>> acciones = new ArrayList<>();
 
+        if (navigator.puedeAcceder(AppView.CUENTA_PROVEEDOR)) {
+            acciones.add(new Accion<>(FontAwesomeSolid.FILE_INVOICE_DOLLAR, "Ver cuenta corriente",
+                    "btn-icon-edit", proveedor -> true,
+                    proveedor -> navigator.navigate(AppView.CUENTA_PROVEEDOR, proveedor)));
+        }
+
         if (sesionUsuario.tienePermiso(PermisoCodigo.PROVEEDOR_EDITAR)) {
             acciones.add(new Accion<>(FontAwesomeSolid.EDIT, "Editar",
                     "btn-icon-edit", ProveedorDto::isActivo, this::editar));

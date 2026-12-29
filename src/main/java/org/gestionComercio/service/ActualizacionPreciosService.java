@@ -41,4 +41,10 @@ public interface ActualizacionPreciosService {
     /** Los precios anteriores y nuevos de cada producto de una actualización. */
     List<PrecioActualizadoDto> detalle(Long actualizacionId);
 
+    /**
+     * Si hay listas de precios con precios fijos, que no cambian solos al
+     * actualizar el precio de venta. Requiere PRODUCTO_ACTUALIZAR_PRECIOS.
+     */
+    boolean hayFijosEnListas();
+
 }

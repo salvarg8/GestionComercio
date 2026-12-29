@@ -525,6 +525,10 @@ public class CuentaCorrienteServiceImpl implements CuentaCorrienteService {
             throw new BusinessException("Un pago no se puede hacer en cuenta corriente.");
         }
 
+        if (formaPago == FormaPago.CREDITO_DEVOLUCION) {
+            throw new BusinessException("El crédito de una devolución sólo se usa para pagar otra venta.");
+        }
+
         return formaPago;
     }
 

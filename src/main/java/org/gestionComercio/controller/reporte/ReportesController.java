@@ -70,6 +70,9 @@ public class ReportesController extends AbstractController {
     private Label lblDetalle;
 
     @FXML
+    private Label lblAviso;
+
+    @FXML
     private TableView<List<Object>> tblReporte;
 
     @FXML
@@ -171,6 +174,11 @@ public class ReportesController extends AbstractController {
     private void mostrarReporte(Reporte nuevo) {
 
         reporte = nuevo;
+
+        String aviso = nuevo == null ? null : nuevo.aviso();
+        lblAviso.setText(aviso);
+        lblAviso.setVisible(aviso != null);
+        lblAviso.setManaged(aviso != null);
 
         tblReporte.getColumns().clear();
         tblReporte.getItems().clear();

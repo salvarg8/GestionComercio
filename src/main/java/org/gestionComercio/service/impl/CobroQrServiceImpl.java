@@ -8,7 +8,6 @@ import org.gestionComercio.dto.venta.VentaDto;
 import org.gestionComercio.entity.Caja;
 import org.gestionComercio.entity.CobroQr;
 import org.gestionComercio.entity.DetalleCobroQr;
-import org.gestionComercio.entity.DetalleVenta;
 import org.gestionComercio.entity.Producto;
 import org.gestionComercio.entity.Usuario;
 import org.gestionComercio.enums.EstadoCaja;
@@ -28,10 +27,17 @@ import org.gestionComercio.mercadopago.MercadoPagoException;
 import org.gestionComercio.mercadopago.MercadoPagoProperties;
 import org.gestionComercio.mercadopago.OrderMercadoPago;
 import org.gestionComercio.mercadopago.PedidoOrder;
+import org.gestionComercio.precio.PreciosLista;
+import org.gestionComercio.precio.PreciosVigentes;
+import org.gestionComercio.promocion.ImporteRenglon;
+import org.gestionComercio.promocion.ImporteRenglon.ProductoVendido;
+import org.gestionComercio.promocion.ReglaPromocion;
 import org.gestionComercio.repository.CajaRepository;
 import org.gestionComercio.repository.ClienteRepository;
 import org.gestionComercio.repository.CobroQrRepository;
+import org.gestionComercio.repository.PresupuestoRepository;
 import org.gestionComercio.repository.ProductoRepository;
+import org.gestionComercio.repository.PromocionRepository;
 import org.gestionComercio.security.SesionUsuario;
 import org.gestionComercio.service.CobroQrService;
 import org.gestionComercio.service.ConfiguracionService;
@@ -102,6 +108,9 @@ public class CobroQrServiceImpl implements CobroQrService {
     private final CobroQrRepository cobroRepository;
     private final ProductoRepository productoRepository;
     private final ClienteRepository clienteRepository;
+    private final PromocionRepository promocionRepository;
+    private final PreciosVigentes preciosVigentes;
+    private final PresupuestoRepository presupuestoRepository;
     private final CajaRepository cajaRepository;
     private final VentaValidator ventaValidator;
     private final ConfiguracionService configuracionService;
@@ -115,6 +124,9 @@ public class CobroQrServiceImpl implements CobroQrService {
     public CobroQrServiceImpl(CobroQrRepository cobroRepository,
                               ProductoRepository productoRepository,
                               ClienteRepository clienteRepository,
+                              PromocionRepository promocionRepository,
+                              PreciosVigentes preciosVigentes,
+                              PresupuestoRepository presupuestoRepository,
                               CajaRepository cajaRepository,
                               VentaValidator ventaValidator,
                               ConfiguracionService configuracionService,
@@ -127,6 +139,9 @@ public class CobroQrServiceImpl implements CobroQrService {
         this.cobroRepository = cobroRepository;
         this.productoRepository = productoRepository;
         this.clienteRepository = clienteRepository;
+        this.promocionRepository = promocionRepository;
+        this.preciosVigentes = preciosVigentes;
+        this.presupuestoRepository = presupuestoRepository;
         this.cajaRepository = cajaRepository;
         this.ventaValidator = ventaValidator;
         this.configuracionService = configuracionService;
@@ -460,6 +475,10 @@ public class CobroQrServiceImpl implements CobroQrService {
             throw new BusinessException("El cobro con QR es sólo para ventas con forma de pago Mercado Pago.");
         }
 
+        if (dto.getPagos() != null && !dto.getPagos().isEmpty()) {
+            throw new BusinessException("El cobro con QR no se puede combinar con otras formas de pago.");
+        }
+
         dto.setFormaPago(FormaPago.MERCADO_PAGO);
 
         if (dto.getTipoComprobante() == null) {
@@ -476,7 +495,8 @@ public class CobroQrServiceImpl implements CobroQrService {
     }
 
     /**
-     * Arma el cobro con el precio actual de cada producto y los totales
+     * Arma el cobro con el precio actual de cada producto (el de la lista del
+     * cliente, si tiene) y los totales
      * calculados como en la venta: el total se redondea hacia abajo según la
      * configuración y la diferencia se suma al descuento.
      */
@@ -501,24 +521,32 @@ public class CobroQrServiceImpl implements CobroQrService {
                 .cliente(dto.getClienteId() == null ? null : clienteRepository.getReferenceById(dto.getClienteId()))
                 .build();
 
+        PreciosLista precios = preciosVigentes.deVenta(dto.getClienteId(), dto.getPresupuestoId());
+        cobro.setListaPrecios(precios.nombre());
+        cobro.setPresupuesto(dto.getPresupuestoId() == null
+                ? null : presupuestoRepository.getReferenceById(dto.getPresupuestoId()));
+
+        List<ReglaPromocion> promociones = promocionRepository.reglasDeHoy();
         BigDecimal subtotal = BigDecimal.ZERO.setScale(2);
 
         for (DetalleVentaDto renglon : dto.getDetalles()) {
 
             Producto producto = productos.get(renglon.getProductoId());
             BigDecimal cantidad = CantidadUtils.normalizar(renglon.getCantidad());
-            BigDecimal precio = producto.getPrecioVenta().setScale(2);
-            BigDecimal importe = DetalleVenta.calcularSubtotal(cantidad, precio);
+            ImporteRenglon importe = ImporteRenglon.calcular(promociones, precios, ProductoVendido.de(producto),
+                    cantidad, producto.getPrecioVenta().setScale(2), renglon.getImporteEtiqueta());
 
             cobro.getDetalles().add(DetalleCobroQr.builder()
                     .cobro(cobro)
                     .producto(producto)
                     .cantidad(cantidad)
-                    .precioUnitario(precio)
-                    .subtotal(importe)
+                    .precioUnitario(importe.precio())
+                    .subtotal(importe.subtotal())
+                    .promocion(importe.promocion())
+                    .descuentoPromocion(importe.descuento())
                     .build());
 
-            subtotal = subtotal.add(importe);
+            subtotal = subtotal.add(importe.subtotal());
         }
 
         BigDecimal descuento = dto.getDescuento().setScale(2);
@@ -774,6 +802,8 @@ public class CobroQrServiceImpl implements CobroQrService {
                                 .cantidad(d.getCantidad())
                                 .precioUnitario(d.getPrecioUnitario())
                                 .subtotal(d.getSubtotal())
+                                .promocion(d.getPromocion())
+                                .descuentoPromocion(d.getDescuentoPromocion())
                                 .build())
                         .collect(Collectors.toCollection(ArrayList::new)))
                 .build();

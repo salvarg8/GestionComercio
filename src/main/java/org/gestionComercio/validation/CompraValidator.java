@@ -7,6 +7,7 @@ import org.gestionComercio.entity.DetalleCompra;
 import org.gestionComercio.entity.Producto;
 import org.gestionComercio.enums.EstadoCompra;
 import org.gestionComercio.enums.EstadoRegistro;
+import org.gestionComercio.enums.FormaPago;
 import org.gestionComercio.repository.CompraRepository;
 import org.gestionComercio.repository.ProductoRepository;
 import org.gestionComercio.repository.ProveedorRepository;
@@ -50,8 +51,18 @@ public class CompraValidator implements Validator<CompraDto> {
 
         ValidationUtils.notNull(dto.getFormaPago(), "formaPago", "Debe seleccionar la forma de pago.", result);
 
+        if (dto.getFormaPago() == FormaPago.CREDITO_DEVOLUCION) {
+            result.addError("formaPago", "Una compra no se paga con el crédito de una devolución.");
+        }
+
         validarEstado(dto.getEstadoCompra(), result);
         validarFecha(dto.getFecha(), result);
+
+        if (dto.getFechaVencimiento() != null && dto.getFecha() != null
+                && dto.getFechaVencimiento().isBefore(dto.getFecha().toLocalDate())) {
+            result.addError("fechaVencimiento", "El vencimiento no puede ser anterior a la compra.");
+        }
+
 
         BigDecimal total = validarDetalles(dto.getDetalles(), result);
 

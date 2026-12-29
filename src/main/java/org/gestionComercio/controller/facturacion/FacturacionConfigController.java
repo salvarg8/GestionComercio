@@ -29,6 +29,7 @@ import org.gestionComercio.dto.empresa.EmpresaDto;
 import org.gestionComercio.enums.AmbienteArca;
 import org.gestionComercio.enums.OrigenClaveArca;
 import org.gestionComercio.exception.BusinessException;
+import org.gestionComercio.exception.ErroresInesperados;
 import org.gestionComercio.navigation.AppView;
 import org.gestionComercio.navigation.Navigator;
 import org.gestionComercio.service.ConfiguracionArcaService;
@@ -399,6 +400,7 @@ public class FacturacionConfigController extends AbstractController {
             }
 
         } catch (RuntimeException ex) {
+            ErroresInesperados.registrar("guardar la clave del certificado en esta PC", ex);
             TareaEnSegundoPlano.mostrarError(ex);
         }
     }
@@ -543,6 +545,7 @@ public class FacturacionConfigController extends AbstractController {
             pasoEmpresa.estado("Sin verificar", false);
             return;
         } catch (RuntimeException e) {
+            ErroresInesperados.registrar("consultar los datos de la empresa", e);
             lblEmpresa.setText("No se pudieron consultar los datos de la empresa.");
             pasoEmpresa.estado("Sin verificar", false);
             return;

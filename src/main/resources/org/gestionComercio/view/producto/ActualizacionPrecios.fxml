@@ -2,6 +2,7 @@
 
 <?import javafx.geometry.Insets?>
 <?import javafx.scene.control.Button?>
+<?import javafx.scene.control.CheckBox?>
 <?import javafx.scene.control.ComboBox?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.ScrollPane?>
@@ -101,6 +102,9 @@
                     </children>
                 </HBox>
 
+                <CheckBox fx:id="chkFijosDeListas"
+                          text="Actualizar también los precios fijos de esos productos en las listas de precios"/>
+
                 <HBox spacing="10" alignment="CENTER_RIGHT">
                     <children>
                         <Button fx:id="btnPrevisualizar" styleClass="btn-secondary" text="Vista previa"/>
@@ -126,6 +130,7 @@
                     <columns>
                         <TableColumn fx:id="colCodigo" text="Código" prefWidth="90"/>
                         <TableColumn fx:id="colProducto" text="Producto" prefWidth="240"/>
+                        <TableColumn fx:id="colLista" text="Lista" prefWidth="100"/>
                         <TableColumn fx:id="colCategoria" text="Categoría" prefWidth="120"/>
                         <TableColumn fx:id="colCompraAnterior" text="Compra actual" prefWidth="105"/>
                         <TableColumn fx:id="colCompraNueva" text="Compra nueva" prefWidth="105"/>
