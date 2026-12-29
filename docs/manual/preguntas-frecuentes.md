@@ -14,16 +14,33 @@ puede conectar con la base de datos** con el motivo:
 - *Rechazó el usuario o la contraseña:* los datos de conexión no coinciden con
   los del servidor. Pídale a quien instaló el sistema la clave de conexión.
 
+**"Sin conexión con la base de datos" mientras se usa el sistema.** Se cortó la
+conexión con la PC servidor. Verifique que esté encendida y que esta PC tenga red,
+y vuelva a intentar. Revise si lo último que estaba haciendo quedó registrado.
+
 **"Usuario o contraseña incorrectos".** Revise que la tecla Bloq Mayús no esté
-activada y use **Mostrar contraseña** para ver lo que escribe. Si la olvidó, un
-administrador le asigna una nueva (capítulo **Primeros pasos**, *Usuarios y
-roles*).
+activada y use **Mostrar contraseña** para ver lo que escribe. Si la olvidó,
+use **¿Olvidó su contraseña?** (capítulo **Primeros pasos**, *Si olvidó su
+contraseña*).
+
+**"Demasiados intentos fallidos".** Después de 5 intentos seguidos con una
+contraseña equivocada, ese usuario queda bloqueado 5 minutos en todas las PC.
+Espere lo que indica el mensaje: el bloqueo se levanta solo.
+
+**No me llega el código para recuperar la contraseña.** Revise el correo no
+deseado y que haya escrito bien su usuario. Si no tiene un email cargado en **Mi
+perfil**, pídale a un administrador que le asigne una contraseña nueva.
 
 **"El usuario no está activo".** Un administrador lo desactivó: pídale que
 cambie su estado a Activo.
 
-**El administrador olvidó su contraseña y no hay otro administrador.**
-Comuníquese con soporte.
+**El administrador olvidó su contraseña y no hay otro administrador.** Si tiene
+un email cargado, puede recuperarla con **¿Olvidó su contraseña?** Si no, use ahí
+**Pedir ayuda a soporte** (capítulo **Primeros pasos**, *Si olvidó su
+contraseña*).
+
+**Aparece "Hay que actualizar el sistema en esta PC".** Otra PC ya usa una versión
+más nueva. Puede seguir trabajando, pero instale la misma versión en esta PC.
 
 **Al abrir el sistema avisa que se está restaurando una copia de seguridad.**
 Otra PC está restaurando una copia. Espere a que termine y vuelva a abrir
@@ -61,6 +78,12 @@ stock (capítulo **Inventario**) y vuelva a confirmar.
 
 **Me equivoqué en una venta ya registrada.** Anúlela desde el listado de
 ventas y cárguela de nuevo (capítulo **Ventas**, *Anular una venta*).
+
+**El cliente devuelve o cambia sólo un producto.** Use **Devolver productos** en el
+detalle de la venta (capítulo **Ventas**, *Devolver o cambiar productos*).
+
+**No puedo anular una venta que tiene devoluciones.** Devuelva los productos que
+quedan, con **Devolver productos**.
 
 **"Para vender en cuenta corriente elija el cliente (F4)".** La cuenta
 corriente es por cliente: elíjalo en **Cliente** (**F4**) antes de confirmar.

@@ -4,10 +4,14 @@ introduccion.md
 primeros-pasos.md
 caja.md
 ventas.md
+presupuestos.md
 cuenta-corriente.md
 productos.md
+promociones.md
+listas-de-precios.md
 inventario.md
 compras.md
+cuenta-de-proveedores.md
 facturacion-electronica.md
 cobros-qr-mercado-pago.md
 reportes.md

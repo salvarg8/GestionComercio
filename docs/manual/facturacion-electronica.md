@@ -188,6 +188,12 @@ crédito** asociada (A, B o C) y pide su CAE. Si la factura no se había enviado
 a ARCA, simplemente se cancela. Ver *Anular una venta* en el capítulo
 **Ventas**.
 
+Al devolver sólo algunos productos se emite una nota de crédito por lo devuelto
+(capítulo **Ventas**, *Devolver o cambiar productos*).
+
+Para entregarle los comprobantes del mes al contador, use el reporte **Libro IVA
+ventas** (capítulo **Reportes**).
+
 ## Certificado por vencer
 
 El certificado de ARCA vence (normalmente a los dos años). Treinta días antes,

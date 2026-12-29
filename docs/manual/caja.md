@@ -37,7 +37,10 @@ Se suman solos a la caja:
 - Las ventas en **efectivo** (tipo *Venta*). Las ventas con tarjeta,
   transferencia o Mercado Pago no suman: ese dinero no está en el cajón.
 - Las anulaciones de ventas en efectivo (*Anulación de venta*), que restan.
-- Los pagos en efectivo a proveedores (*Pago a proveedor*), que restan.
+- Las devoluciones de productos que se pagan en efectivo (*Devolución de
+  venta*), que restan.
+- Los pagos en efectivo a proveedores (*Pago a proveedor*), al comprar o desde
+  la **Cuenta de proveedores**, que restan.
 - Los pagos en efectivo de los clientes a su cuenta corriente (*Cobro*), y su
   anulación (*Anulación de cobro*), que resta. Las ventas en cuenta corriente
   y los recargos no suman: el cliente todavía no pagó (capítulo **Cuenta
